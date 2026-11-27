@@ -11,7 +11,7 @@ const foreign={url:'https://outro-projeto.supabase.co',chave:'sb_publishable_oth
 
 function renderError(config,hostname='www.iadcrm.com.br',motivo='Não foi possível falar com o servidor.'){
  const win={
-   IADPlaybook:{DIMENSOES:[]},IADStore:{},IADEngine:{},
+   IADPlaybook:{DIMENSOES:[],NIVEIS_DA_ESCADA:[],ETAPAS:[],CANAIS:[],FORCAS:[],FAIXAS_POTENCIAL:[],PAPEIS:[]},IADStore:{},IADEngine:{},
    IADUI:{esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')},
    IADConfig:{supabase:official},IADNuvem:{config:()=>config},
    location:{hostname}
