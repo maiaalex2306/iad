@@ -88,9 +88,9 @@
       : '';
     return '<div class="card" style="max-width:640px;margin:40px auto">' +
       '<h1 style="margin-top:0">Sem conexão com o servidor</h1>' +
-      '<p>O IAD guarda a carteira no servidor, e não neste computador. Sem falar com ele ' +
-      'não há o que mostrar — e mostrar uma tela vazia seria pior, porque pareceria que ' +
-      'a sua carteira sumiu. Ela não sumiu: está lá.</p>' +
+      '<p>A carteira já confirmada fica no servidor. Não foi possível carregá-la agora; ' +
+      'isso não comprova perda de registros. Alterações ainda não sincronizadas podem ' +
+      'estar protegidas somente neste dispositivo. Não limpe os dados do navegador.</p>' +
       '<p class="small muted">A comunicação falhou: ' + esc(motivo || 'sem detalhe') + '</p>' +
       avisoConfig +
       '<div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap">' +
