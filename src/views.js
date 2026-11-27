@@ -76,7 +76,7 @@
     const nuvem=global.IADNuvem, base=(global.IADConfig||{}).supabase||{};
     const atual=nuvem&&nuvem.config?nuvem.config():{};
     const foraDoPadrao=!!(base.url&&atual.url&&
-      (String(base.url).replace(/\\/+$/,'')!==String(atual.url).replace(/\\/+$/,'')||
+      (String(base.url).replace(/\/+$/,'')!==String(atual.url).replace(/\/+$/,'')||
        String(base.chave||'')!==String(atual.chave||'')));
     const noDominioOficial=global.location&&global.location.hostname==='www.iadcrm.com.br';
     const avisoConfig=foraDoPadrao&&noDominioOficial
