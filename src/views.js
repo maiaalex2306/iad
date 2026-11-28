@@ -71,17 +71,36 @@
         'guarde a cópia no seu computador e procure suporte. Não apague dados do site nem descarte ' +
         'as alterações. A cópia contém informações comerciais: não a compartilhe publicamente.</p></div>';
     }
+    /* P0 v286.110: não atribuir uma falha local ao servidor sem diagnóstico.
+       O navegador pode ter endpoint/chave próprios diferentes do projeto oficial. */
+    const nuvem=global.IADNuvem, base=(global.IADConfig||{}).supabase||{};
+    const atual=nuvem&&nuvem.config?nuvem.config():{};
+    const foraDoPadrao=!!(base.url&&atual.url&&
+      (String(base.url).replace(/\/+$/,'')!==String(atual.url).replace(/\/+$/,'')||
+       String(base.chave||'')!==String(atual.chave||'')));
+    const noDominioOficial=global.location&&global.location.hostname==='www.iadcrm.com.br';
+    const avisoConfig=foraDoPadrao&&noDominioOficial
+      ? '<p class="aviso" role="alert">Este navegador usa uma configuração do Supabase diferente da oficial. '+
+        'Ela pode explicar a falha, mesmo quando o servidor oficial estiver funcionando.</p>'
+      : '';
+    const recuperarConfig=foraDoPadrao&&noDominioOficial
+      ? '<button type="button" class="btn ghost" onclick="App.restaurarConexaoOficial()">Usar servidor oficial com confirmação</button>'
+      : '';
     return '<div class="card" style="max-width:640px;margin:40px auto">' +
       '<h1 style="margin-top:0">Sem conexão com o servidor</h1>' +
-      '<p>O IAD guarda a carteira no servidor, e não neste computador. Sem falar com ele ' +
-      'não há o que mostrar — e mostrar uma tela vazia seria pior, porque pareceria que ' +
-      'a sua carteira sumiu. Ela não sumiu: está lá.</p>' +
-      '<p class="small muted">O que o servidor respondeu: ' + esc(motivo || 'sem detalhe') + '</p>' +
-      '<div class="row" style="margin-top:14px">' +
-      '<button class="btn" onclick="location.reload()">Tentar de novo</button></div>' +
-      '<p class="tiny muted" style="margin-top:14px">Se isto continuar com a internet funcionando, ' +
-      'o problema é do servidor ou da sua permissão nele — não do aparelho, e trocar de ' +
-      'computador não vai adiantar.</p></div>';
+      '<p>A carteira já confirmada fica no servidor. Não foi possível carregá-la agora; ' +
+      'isso não comprova perda de registros. Alterações ainda não sincronizadas podem ' +
+      'estar protegidas somente neste dispositivo. Não limpe os dados do navegador.</p>' +
+      '<p class="small muted">A comunicação falhou: ' + esc(motivo || 'sem detalhe') + '</p>' +
+      avisoConfig +
+      '<div class="row" style="margin-top:14px;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn" onclick="location.reload()">Tentar de novo</button>' +
+      '<button type="button" class="btn ghost" onclick="App.diagnosticarConexao()">Diagnosticar conexão</button>' +
+      recuperarConfig + '</div>' +
+      '<p id="diagnostico-conexao" role="status" aria-live="polite" class="small muted" style="margin-top:10px"></p>' +
+      '<p class="tiny muted" style="margin-top:14px">A falha pode estar no navegador, na rede, na ' +
+      'configuração do projeto, na autenticação ou no próprio servidor. ' +
+      'O diagnóstico não altera a carteira. Não apague os dados do site nem descarte edições pendentes.</p></div>';
   }
 
   function acesso() {

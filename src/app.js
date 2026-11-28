@@ -6288,6 +6288,63 @@
     },
 
     /* ---------- Nuvem ---------- */
+    diagnosticarConexao: async function () {
+      const alvo=document.getElementById('diagnostico-conexao');
+      if(!alvo)return;
+      const padrao=(global.IADConfig||{}).supabase||{};
+      const N=global.IADNuvem;
+      const atual=N&&N.config?N.config():{};
+      const hospedar=function(url) {
+        try{return new URL(url).hostname;}catch(e){return 'endereço inválido';}
+      };
+      const oficial=hospedar(padrao.url),emUso=hospedar(atual.url);
+      const divergente=String(padrao.url||'').replace(/\/+$/,'')!==
+        String(atual.url||'').replace(/\/+$/,'')||
+        String(padrao.chave||'')!==String(atual.chave||'');
+      const aviso=divergente
+        ? 'Este navegador não usa integralmente a configuração oficial. '
+        : 'O navegador usa a configuração oficial. ';
+      alvo.textContent='Verificando a conexão diretamente com o Supabase oficial...';
+      try {
+        if(!padrao.url||!padrao.chave)throw Error('Configuração oficial ausente');
+        const response=await fetch(padrao.url.replace(/\/+$/,'')+'/auth/v1/health',{
+          method:'GET',headers:{apikey:padrao.chave},cache:'no-store',mode:'cors'
+        });
+        if(!alvo.isConnected)return;
+        alvo.textContent=aviso+'Projeto oficial: '+oficial+
+          '. Servidor configurado neste navegador: '+emUso+
+          '. O navegador recebeu HTTP '+response.status+
+          ' do servidor oficial. Isso comprova comunicação com essa origem, não valida a sua sessão nem a carteira. '+
+          (divergente?'Use a recuperação guiada do servidor oficial somente após conferir edições pendentes.':
+            'Se o erro persistir, pode envolver sessão, permissões ou outra consulta do CRM.');
+      } catch(e) {
+        if(!alvo.isConnected)return;
+        alvo.textContent=aviso+'Projeto oficial: '+oficial+
+          '. Servidor configurado: '+emUso+
+          '. O navegador não conseguiu concluir a consulta oficial. Confira rede, DNS, VPN, extensões e antivírus; '+
+          'a carteira e as edições locais não foram alteradas.';
+      }
+    },
+    restaurarConexaoOficial: function () {
+      const N=global.IADNuvem,oficial=(global.IADConfig||{}).supabase||{};
+      if(global.location.hostname!=='www.iadcrm.com.br'||!N||!oficial.url||!oficial.chave)return;
+      const atual=N.config();
+      if(atual.url===oficial.url&&atual.chave===oficial.chave){
+        alert('A configuração do servidor já é a oficial. Use Diagnosticar conexão.');return;
+      }
+      const cas=N.diagnosticoPendenciasCAS?N.diagnosticoPendenciasCAS():null;
+      const sinc=global.IADSincronia&&global.IADSincronia.estado?global.IADSincronia.estado():null;
+      if(!cas||!cas.disponivel||cas.quantidade>0||(sinc&&sinc.naFila)){
+        alert('A conexão NÃO foi alterada: existem edições ainda não confirmadas ou a fila local não pôde ser verificada. '+
+          'Antes de mudar o servidor, salve uma cópia das edições e procure a recuperação CAS. '+
+          'Não limpe os dados do navegador.');return;
+      }
+      if(!U.confirmar('Este navegador está configurado para outro servidor Supabase.\n\n'+
+        'Restaurar a conexão oficial do IaD CRM? Isso modifica somente o endereço e a chave pública deste navegador. '+
+        'Não apaga sua carteira, cookies ou filas locais. Poderá ser necessário entrar novamente.'))return;
+      N.salvarConfig({url:oficial.url,chave:oficial.chave});
+      location.reload();
+    },
     configurarNuvem: function () {
       const N = global.IADNuvem;
       U.formulario('Conectar ao Supabase', [

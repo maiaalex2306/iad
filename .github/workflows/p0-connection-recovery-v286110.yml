@@ -1,0 +1,42 @@
+name: P0 connection recovery — v286.110
+on:
+  pull_request:
+    paths:
+      - 'src/views.js'
+      - 'src/app.js'
+      - 'src/config.js'
+      - 'sw.js'
+      - 'scripts/p0-connection-recovery.test.cjs'
+      - '.github/workflows/p0-connection-recovery-v286110.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safe-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax of app shell
+        run: |
+          node --check src/views.js
+          node --check src/app.js
+          node --check src/nuvem.js
+          node --check scripts/p0-connection-recovery.test.cjs
+      - name: Recovery tests — no data deletion / cross-project protection
+        run: node --test scripts/p0-connection-recovery.test.cjs
+      - name: PWA deploy coherency
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const cfg=fs.readFileSync('src/config.js','utf8');
+          const sw=fs.readFileSync('sw.js','utf8');
+          if(!cfg.includes("numero: 'v286.110'")||
+             !sw.includes("const CACHE = 'iad-crm-v286.110'"))
+            throw Error('Version divergence in PWA');
+          if(!sw.includes("./src/views.js")||!sw.includes("./src/app.js"))
+            throw Error('App recovery files not precached');
+          NODE
