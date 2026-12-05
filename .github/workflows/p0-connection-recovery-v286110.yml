@@ -1,4 +1,4 @@
-name: P0 connection recovery — v286.110
+name: P0 connection recovery — PWA release integrity
 on:
   pull_request:
     paths:
@@ -7,6 +7,7 @@ on:
       - 'src/config.js'
       - 'sw.js'
       - 'scripts/p0-connection-recovery.test.cjs'
+      - 'scripts/verificar-versao-shell.cjs'
       - '.github/workflows/p0-connection-recovery-v286110.yml'
   workflow_dispatch:
 permissions:
@@ -28,15 +29,12 @@ jobs:
           node --check scripts/p0-connection-recovery.test.cjs
       - name: Recovery tests — no data deletion / cross-project protection
         run: node --test scripts/p0-connection-recovery.test.cjs
-      - name: PWA deploy coherency
+      - name: PWA deploy coherency — version-independent and offline precache
         run: |
+          node scripts/verificar-versao-shell.cjs
           node - <<'NODE'
           const fs=require('node:fs');
-          const cfg=fs.readFileSync('src/config.js','utf8');
           const sw=fs.readFileSync('sw.js','utf8');
-          if(!cfg.includes("numero: 'v286.110'")||
-             !sw.includes("const CACHE = 'iad-crm-v286.110'"))
-            throw Error('Version divergence in PWA');
-          if(!sw.includes("./src/views.js")||!sw.includes("./src/app.js"))
+          if(!sw.includes("'./src/views.js'")||!sw.includes("'./src/app.js'"))
             throw Error('App recovery files not precached');
           NODE
