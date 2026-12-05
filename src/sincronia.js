@@ -130,8 +130,9 @@
 
   function contextoOffline(){
     const N=global.IADNuvem,s=N&&N.sessao&&N.sessao();
-    const dono=(s&&s.user&&s.user.id)||'',tenant=(s&&s.perfil&&s.perfil.tenant_id)||'';
-    return {dono,tenant,key:JSON.stringify([tenant,dono])};
+    const dono=(s&&s.user&&s.user.id)||'',p=s&&s.perfil;
+    const tenant=p&&p.papel==='admin'?'@admin:'+String(p.tenant_id||''):(p&&p.tenant_id)||'';
+    return {dono,tenant,key:JSON.stringify([tenant,dono,String(p&&p.papel||'')])};
   }
   function donoAtual(){return contextoOffline().dono;}
 
@@ -282,6 +283,9 @@
            existir CAS não confirmado, ainda que as tabelas independentes
            tenham subido corretamente. */
         if(conflitoCAS)throw conflitoCAS;
+        const pend=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(pend&&(!pend.disponivel||pend.quantidade>0))
+          throw Error('CAS ainda não conciliado; backup offline preservado.');
         pararDeTentar();atrasadas=(r&&r.atrasadas)||[];
         if(contextoOffline().key!==ctxEnvio.key)throw Error('Sessão alterada; fila preservada.');
         if(pedidoNovo||geracaoLocal!==geracaoEnvio){pedidoNovo=true;return false;}

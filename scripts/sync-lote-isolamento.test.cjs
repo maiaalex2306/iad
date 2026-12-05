@@ -54,3 +54,14 @@ test('troca de sessão durante resposta rejeitada não dispara novos POSTs nem g
  const a=boot(src,101,49);a.changeSession();await assert.rejects(a.N.empurrar(),/Contexto/);
  assert.equal(a.calls.length,1);assert.equal(a.marks(),null);
 });
+test('coluna desconhecida: nenhum reenvio truncado nem marca de sucesso',async()=>{
+ const a=boot(src,10,-1);
+ let attempts=0;
+ a.N.__trocarChamar((url,o)=>{
+  attempts++;const e=new Error("Could not find the 'nome' column of 'contas' in the schema cache");
+  e.status=400;e.codigoPostgrest='PGRST204';return Promise.reject(e);
+ });
+ await assert.rejects(a.N.empurrar(),/nome/);
+ assert.equal(attempts,1);assert.ok(a.N.haMudancas());
+ assert.equal(Object.keys(a.marks()?.tabelas?.contas||{}).length,0);
+});

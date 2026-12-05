@@ -1813,6 +1813,9 @@
       if (Store.restaurarBasesRemotasPendentes)
         Store.restaurarBasesRemotasPendentes(fila.basesCAS || []);
       return N.empurrar().then(function (r) {
+        const pend=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(pend&&(!pend.disponivel||pend.quantidade>0))
+          throw Error('CAS ainda não conciliado; backup offline preservado.');
         return S.limparFila().then(function (ok) {
           if(ok===false)throw Error('Geração offline mudou; cópia preservada.');
           /* ---------- SÓ FALA SE ALGUMA COISA SUBIU ----------

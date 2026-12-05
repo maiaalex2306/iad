@@ -102,6 +102,14 @@
   function guardar(estado,donoId,basesCAS,tenantId){
     if(!disponivel()||!estado||!donoId||!tenantId)return Promise.resolve(false);
     const k=chave(donoId,tenantId);
+    /* Capturar antes da primeira espera: a UI pode editar ou trocar de
+       identidade enquanto outra transação IndexedDB estiver em andamento. */
+    let snapshot,bases;
+    try{
+      const clonar=global.structuredClone||function(x){return JSON.parse(JSON.stringify(x));};
+      snapshot=clonar(estado);
+      bases=clonar(Array.isArray(basesCAS)?basesCAS:[]);
+    }catch(e){return Promise.reject(Error('Não foi possível capturar alterações offline.'));}
     return sequenciar(k,()=>abrir().then(db=>new Promise((resolve,reject)=>{
       const tx=db.transaction([LOJA],'readwrite'),loja=tx.objectStore(LOJA);
       const req=loja.get(k);let novo,conflito=false;
@@ -110,8 +118,7 @@
         conflito=ramificacoes.has(k)||!!(atual&&!igual(recibo(atual),ultimos.get(k)));
         if(conflito&&!ramificacoes.has(k))ramificacoes.set(k,k+'|conflito|'+token());
         novo={id:conflito?ramificacoes.get(k):k,geracao:token(),quando:new Date().toISOString(),
-          donoId,tenantId,versao:(global.IADVersao||{}).numero||'',estado,
-          basesCAS:Array.isArray(basesCAS)?basesCAS:[]};
+          donoId,tenantId,versao:(global.IADVersao||{}).numero||'',estado:snapshot,basesCAS:bases};
         loja.put(novo);
         if(conflito)loja.put({id:k+'|bloqueio',donoId,tenantId});
       };
@@ -124,7 +131,8 @@
     })));
   }
   function ler(donoId,tenantId){
-    if(!disponivel()||!donoId||!tenantId)return Promise.resolve(null);
+    if(!donoId)return Promise.resolve(null);
+    if(!disponivel()||!tenantId)return Promise.reject(Error('Não foi possível validar a identidade da fila offline.'));
     const k=chave(donoId,tenantId);
     return sequenciar(k,()=>abrir().then(db=>{
       const loja=db.transaction([LOJA],'readonly').objectStore(LOJA);

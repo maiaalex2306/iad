@@ -19,3 +19,34 @@ jobs:
           node --check src/sincronia.js
           node --check src/app.js
           node --test scripts/p0-offline-scope.test.cjs scripts/sync-lote-isolamento.test.cjs scripts/p0-cas-independent-sync.test.cjs nuvem/testes/perf-03d-offline-create.test.cjs
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node scripts/p0-offline-scope-browser.cjs
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql 'postgresql://postgres:postgres@127.0.0.1:5432/postgres' -X -v ON_ERROR_STOP=1 -f nuvem/testes/perf41-nutricao-append-only.sql

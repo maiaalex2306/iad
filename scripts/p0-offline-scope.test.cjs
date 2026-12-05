@@ -48,3 +48,8 @@ test('legado preservado e escopo comprovado antes de recuperar',async()=>{
 test('sem identidade não grava nem apaga',async()=>{
  const p=disk().boot();assert.equal(await p.guardar(state('a','x'),'u',[],''),false);assert.equal(await p.limpar('u','a'),false);
 });
+test('snapshot capturado antes de mutação posterior',async()=>{
+ const d=disk(),p=d.boot(),s=state('a','before');
+ const save=p.guardar(s,'u',[],'a');s.contas[0].id='after';
+ await save;assert.equal((await p.ler('u','a')).estado.contas[0].id,'before');
+});
