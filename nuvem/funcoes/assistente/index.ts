@@ -76,6 +76,16 @@ export const CATALOGO: Record<string, {
 
 function segredo(nome: string): string { return (Deno.env.get(nome) || '').trim(); }
 
+/* Evita que um secret antigo de Opus se imponha sobre a decisão deste release.
+   Um uso explícito de Opus continua possível com IA_PERMITIR_OPUS=true.
+   Nunca altera os modelos de outros provedores. */
+export function resolverModeloPrincipal(id: string, configurado: string, permitirOpus: boolean): string {
+  if (id === 'anthropic' && /^claude-opus-/.test(configurado) && !permitirOpus) {
+    return CATALOGO.anthropic.modelo;
+  }
+  return configurado || CATALOGO[id].modelo;
+}
+
 function montarProvedores(): Provedor[] {
   const porId: Record<string, Provedor> = {};
 
@@ -85,7 +95,7 @@ function montarProvedores(): Provedor[] {
     if (!chave) return;
     porId[id] = {
       id, nome: CATALOGO[id].nome, chave,
-      modelo: segredo('IA_MODELO_' + sufixo) || CATALOGO[id].modelo,
+      modelo: resolverModeloPrincipal(id, segredo('IA_MODELO_' + sufixo), segredo('IA_PERMITIR_OPUS') === 'true'),
       modeloRapido: segredo('IA_MODELO_RAPIDO_' + sufixo) || CATALOGO[id].rapido
     };
   });
@@ -98,7 +108,7 @@ function montarProvedores(): Provedor[] {
   if (velhaChave && CATALOGO[velhoId] && !porId[velhoId]) {
     porId[velhoId] = {
       id: velhoId, nome: CATALOGO[velhoId].nome, chave: velhaChave,
-      modelo: segredo('IA_MODELO') || CATALOGO[velhoId].modelo,
+      modelo: resolverModeloPrincipal(velhoId, segredo('IA_MODELO'), segredo('IA_PERMITIR_OPUS') === 'true'),
       modeloRapido: segredo('IA_MODELO_RAPIDO') || CATALOGO[velhoId].rapido
     };
   }
