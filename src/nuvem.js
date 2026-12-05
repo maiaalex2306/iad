@@ -227,9 +227,12 @@
           ['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(k)>=0; })) {
       return Promise.reject(new Error('Argumentos inválidos para atualização CAS.'));
     }
+    const seguro = protegerPatchHistorico(patch);
+    if (!Object.keys(seguro).length) return Promise.reject(new Error(
+      'Patch de historico vazio ou invalido; edicao local preservada.'));
     return chamar('/rest/v1/rpc/iad_oportunidade_cas', {
       metodo: 'POST',
-      corpo: {p_id:id,p_tenant_id:tenantId,p_revisao:revisao,p_patch:patch}
+      corpo: {p_id:id,p_tenant_id:tenantId,p_revisao:revisao,p_patch:seguro}
     }).then(function(resposta) {
       const resultado = Array.isArray(resposta) ? resposta[0] : null;
       if (!resultado || resultado.estado !== 'ok' || !Number.isSafeInteger(Number(resultado.revisao_atual))) {
@@ -296,7 +299,7 @@
       const validada=global.IADCAS.operation({
         tenantId:op.tenantId||p.tenant_id,userId:u.id,table:'oportunidades',
         recordId:op.recordId,expectedRevision:op.expectedRevision,
-        operationId:op.operationId,patch:op.patch
+        operationId:op.operationId,patch:protegerPatchHistorico(op.patch)
       });
       if (Object.keys(validada.patch).some(function(k) {
         return ['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(k)>=0;
@@ -1411,6 +1414,35 @@
      meses sem abrir o app. */
   const IGNORAR_AO_ENVIAR = ['donoId', 'criadaAgora'];
 
+  /* Historico de nutricao e append-only: um aparelho antigo pode nao ter
+     esse campo, ou tê-lo como null/''/[] apesar de o servidor ter eventos.
+     NUNCA transportar esses valores: omitir respeita o default de INSERT
+     e preserva a coluna existente em atualizacoes parciais. */
+  function historicoNutricaoParaEnvio(valor) {
+    return Array.isArray(valor) && valor.length ? valor : null;
+  }
+
+  function historicoNutricaoParaCAS(anterior, novo) {
+    const origem = Array.isArray(anterior) ? anterior : [];
+    const historico = historicoNutricaoParaEnvio(novo);
+    if (!historico) return null;
+    /* Uma revisao CAS so permite anexar eventos. Remover ou reescrever
+       o passado e conflito, nao uma limpeza automatica. */
+    if (historico.length < origem.length || origem.some(function(evento, i) {
+      return JSON.stringify(evento) !== JSON.stringify(historico[i]);
+    })) throw new Error('Historico de nutricao divergente; edicao local preservada para revisao.');
+    return historico;
+  }
+
+  function protegerPatchHistorico(patch) {
+    const copia = Object.assign({}, patch);
+    if (Object.prototype.hasOwnProperty.call(copia, 'historico_nutricao') &&
+        !historicoNutricaoParaEnvio(copia.historico_nutricao)) {
+      delete copia.historico_nutricao;
+    }
+    return copia;
+  }
+
   function paraBanco(registro, tenantId, donoId) {
     const saida = {};
     Object.keys(registro).forEach(function (campo) {
@@ -1422,6 +1454,11 @@
          porque é aqui que ela é cobrada. */
       if (campo.charAt(0) === '_') return;
       const valor = registro[campo];
+      if (campo === 'historicoNutricao' || campo === 'historico_nutricao') {
+        const valido = historicoNutricaoParaEnvio(valor);
+        if (valido) saida.historico_nutricao = valido;
+        return;
+      }
       if (valor === undefined) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
@@ -1457,7 +1494,9 @@
     const saida = {};
     Object.keys(linha).forEach(function (coluna) {
       if (coluna === 'atualizado_em') return;
-      saida[paraCampo(coluna)] = linha[coluna] === null ? '' : linha[coluna];
+      saida[paraCampo(coluna)] = coluna === 'historico_nutricao'
+        ? (Array.isArray(linha[coluna]) ? linha[coluna] : [])
+        : (linha[coluna] === null ? '' : linha[coluna]);
     });
     return saida;
   }
@@ -2066,6 +2105,16 @@
             const mudancas={};
             for(const k of keys){
               if(ignorados.has(k)||k.charAt(0)==='_') continue;
+              if(k==='historicoNutricao'||k==='historico_nutricao'){
+                const antes=base.historicoNutricao || base.historico_nutricao;
+                const depois=registro && (registro.historicoNutricao || registro.historico_nutricao);
+                let historico;
+                try { historico=historicoNutricaoParaCAS(antes,depois); }
+                catch(e) { return Promise.reject(e); }
+                if(historico && JSON.stringify(historico)!==JSON.stringify(antes||[]))
+                  mudancas.historico_nutricao=historico;
+                continue;
+              }
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)
