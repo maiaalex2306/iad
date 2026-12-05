@@ -2215,7 +2215,35 @@
         comEmpresa.length === 1 ? '1 empresa' : comEmpresa.length + ' empresas';
 
       espera.querySelector('h2').textContent = 'Lendo as empresas e as conversas…';
-      IA.classificarSegmentos(comEmpresa.map(function (l) {
+      /* RI-48 — fast track sem perda de dados.
+         A chamada de IA pode demorar vários minutos por limites de TPM.
+         Oferecer revisão IMEDIATA por escolha explícita do usuário, sem
+         disparar importação, baixa na ponte ou gravação automática.
+         Se a IA terminar depois da escolha rápida, a resposta tardia é
+         ignorada: nunca reabrir o modal nem sobrescrever a revisão humana. */
+      const inicioDaClassificacao = performance.now();
+      let revisaoRapidaAtivada = false;
+      const botaoRapido=document.createElement('button');
+      botaoRapido.type='button';
+      botaoRapido.id='iad-lh-revisao-rapida';
+      botaoRapido.className='btn ghost';
+      botaoRapido.textContent='Revisar agora (sem esperar a IA)';
+      const explicacao=document.createElement('p');
+      explicacao.className='small muted';
+      explicacao.textContent='Você pode conferir e importar os leads agora. '+
+        'A classificação aprofundada da IA não será aplicada nesta revisão; '+
+        'nenhum registro será gravado sem sua confirmação.';
+      const corpoDaEspera=espera.querySelector('.corpo')||espera;
+      corpoDaEspera.appendChild(botaoRapido);
+      corpoDaEspera.appendChild(explicacao);
+      const escolhaRapida = new Promise(function (resolve) {
+        botaoRapido.onclick=function () {
+          revisaoRapidaAtivada=true;
+          botaoRapido.disabled=true;
+          resolve({modo:'rapido'});
+        };
+      });
+      const analiseIA=IA.classificarSegmentos(comEmpresa.map(function (l) {
         return {
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
@@ -2226,9 +2254,25 @@
               quando:l.respostaEm||'',nosso:false}] : [])
         };
       }), function (aviso) {
+        if(revisaoRapidaAtivada)return;
         const linha = espera.querySelector('p');
         if (linha) linha.textContent = aviso;
-      }).then(function (r) {
+      }).then(function (r) { return {modo:'ia', resultado:r}; });
+      return Promise.race([analiseIA,escolhaRapida]).then(function (escolha) {
+        if(espera.parentNode && escolha.modo==='rapido') {
+          return sinaisLocaisProntos.then(function () {
+            console.info('IAD_LH_IMPORT_CLASSIFICACAO', {
+              modo:'revisao_imediata',leads:lista.length,
+              duracaoMs:Math.round(performance.now()-inicioDaClassificacao)
+            });
+            espera.close(); espera.remove();
+            marcarContasCandidatas(lista);
+            return App.revisarImportacao(lista,
+              'Revisão imediata escolhida: a classificação da IA não foi aplicada. '+
+              'Confira manualmente segmento, papel e empresa antes de importar.');
+          });
+        }
+        const r=escolha.resultado;
         comEmpresa.forEach(function (l, i) {
           const achado = r.mapa[i];
           if (!achado) return;
@@ -2258,12 +2302,16 @@
           l.pergunta = achado.pergunta || '';
         });
         return sinaisLocaisProntos.then(function () {
+          console.info('IAD_LH_IMPORT_CLASSIFICACAO', {
+            modo:'ia_completa',leads:lista.length,
+            duracaoMs:Math.round(performance.now()-inicioDaClassificacao)
+          });
           espera.close(); espera.remove();
           marcarContasCandidatas(lista);
-          App.revisarImportacao(lista, r.motivo);
+          return App.revisarImportacao(lista, r.motivo);
         });
     }).catch(function (e) {
-      espera.close(); espera.remove();
+      if(espera.parentNode){espera.close(); espera.remove();}
       alert(e.message);
     });
   }
