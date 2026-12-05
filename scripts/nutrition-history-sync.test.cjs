@@ -13,9 +13,9 @@ const s=source.indexOf('            const ignorados=new Set(',end);
 const e=source.indexOf('            if(!Object.keys(mudancas).length)',s);
 assert.ok(s>=0&&e>s,'rotina diferencial CAS encontrada');
 const diferencas=new Function('base','registro','paraColuna',source.slice(s,e)+'\nreturn mudancas;');
-test('criação com historicoNutricao null transmite array vazio',()=>{
+test('criação com historicoNutricao null omite a coluna para utilizar default SQL sem risco de sobrescrita',()=>{
  const row=paraBanco({id:'op-teste',historicoNutricao:null,nota:'mantida'},'tenant-teste',null);
- assert.deepEqual(row.historico_nutricao,[]);
+ assert.equal(Object.hasOwn(row,'historico_nutricao'),false);
  assert.equal(row.nota,'mantida');
 });
 test('criação sem campo de histórico não injeta null artificial',()=>{
