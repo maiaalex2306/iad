@@ -126,3 +126,53 @@ test('142 operações independentes não ficam atrás de um único registro em c
  assert.deepEqual(q.pending().map(x=>x.operationId),['op-0']);
  assert.equal(q.pendingAcks().length,141);
 });
+
+test('cross-tenant restore drains independent queues before surfacing remaining conflicts',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync(require('node:path').join(__dirname,'../src/nuvem.js'),'utf8');
+ const start=source.indexOf('  function retomarFilaCAS() {');
+ const end=source.indexOf('  /* CAS P0: reenvios simultâneos',start);
+ assert.ok(start>0&&end>start,'retomarFilaCAS exported from protected source');
+ const disk=storage(),calls=[],reads=[];
+ const a=Queue.create(disk,{tenantId:'tenant-a',userId:'admin'},async x=>{
+  calls.push(x.tenantId+':'+x.operationId);return {estado:'conflito_ou_inacessivel'};
+ });
+ const b=Queue.create(disk,{tenantId:'tenant-b',userId:'admin'},async x=>{
+  calls.push(x.tenantId+':'+x.operationId);return {estado:'ok',revisao_atual:12};
+ });
+ a.enqueue(op('a1','record-a','tenant-a','admin',11));
+ b.enqueue(op('b1','record-b','tenant-b','admin',11));
+ const local=[{id:'record-b',tenantId:'tenant-b',revisao:11}];
+ const ctx={
+  Promise,Error,String,Number,encodeURIComponent,
+  tenantsComFilaCAS:()=>['tenant-a','tenant-b'],
+  filaCASDaSessao:tenant=>tenant==='tenant-a'?a:b,
+  chamar:async url=>{
+   reads.push(url);
+   if(!url.includes('tenant_id=eq.tenant-b'))throw Error('Cross-tenant read');
+   return [{id:'record-b',tenant_id:'tenant-b',tenantId:'tenant-b',revisao:12}];
+  },
+  paraApp:r=>r,
+  Store:{obter:()=>({oportunidades:local}),memorizarRevisoesRemotas:()=>{}}
+ };
+ vm.runInNewContext(source.slice(start,end)+'globalThis.go=retomarFilaCAS;',ctx);
+ await assert.rejects(ctx.go(),/Conflito de revisão no servidor/);
+ assert.deepEqual(calls,['tenant-a:op-a1','tenant-b:op-b1']);
+ assert.equal(a.pending().length,1);
+ assert.equal(b.pending().length,0);
+ assert.equal(b.pendingAcks().length,0,'second tenant ACK reconciled');
+ assert.equal(local[0].revisao,12);
+ assert.equal(reads.length,1);
+});
+test('legacy flush remains fail-closed for unaffected consumers',async()=>{
+ const disk=storage(),seen=[];
+ const q=Queue.create(disk,{tenantId:'tenant-a',userId:'user-a'},async x=>{
+  seen.push(x.operationId);
+  return x.operationId==='op-1'?{estado:'conflito'}:{estado:'ok',revisao_atual:5};
+ });
+ q.enqueue(op(1,'a'));q.enqueue(op(2,'b'));
+ const r=await q.flush();
+ assert.equal(r.blocked,true);
+ assert.deepEqual(seen,['op-1']);
+ assert.equal(q.pending().length,2);
+});
