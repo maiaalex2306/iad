@@ -356,8 +356,9 @@
                   resumo.conflitos+=(Number(r.gruposBloqueados)||1);
                   return resumo;
                 }
-                throw new Error('Operação CAS ainda sem confirmação do servidor. '+
-                  'Edições pendentes preservadas; não limpe os dados do navegador.');
+                const detalhe='Operação CAS ainda sem confirmação do servidor.';
+                throw new Error(detalhe+' Edições pendentes preservadas; '+
+                  'não limpe os dados do navegador.');
               }
               return resumo;
             });
