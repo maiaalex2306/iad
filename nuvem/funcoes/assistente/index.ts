@@ -237,6 +237,13 @@ const FORMATOS: Record<string, Record<string, Regra>> = {
     nome:        { como: 'texto', max: 80 },
     razaoSocial: { como: 'texto', max: 120 },
     cnpj:        { como: 'texto', max: 20 },
+    cep:         { como: 'texto', max: 10 },
+    logradouro:  { como: 'texto', max: 200 },
+    numero:      { como: 'texto', max: 40 },
+    complemento: { como: 'texto', max: 140 },
+    bairro:      { como: 'texto', max: 140 },
+    codigoIbge:  { como: 'texto', max: 7 },
+
     segmento:    { como: 'lista', opcoes: [] },   /* preenchido com os segmentos do tenant */
     telefone:    { como: 'texto', max: 24 },
     porte:       { como: 'texto', max: 60 },
@@ -557,6 +564,7 @@ Nada mais.`;
 Tarefa: extraia os dados cadastrais da empresa cliente do texto.
 
 Campos: nome, razaoSocial, cnpj, segmento, descricao, necessidades, telefone,
+cep, logradouro, numero, complemento, bairro, codigoIbge,
 porte, cidade, uf, pais, site, linkedin.
 
 segmento: escolha o MAIS PRÓXIMO da lista fechada acima, usando julgamento
@@ -581,6 +589,9 @@ precisa, não para o que ela é no papel.
 - cnpj e telefone: formatados no padrão brasileiro, só se estiverem no texto.
 - segmento: escolha ${segmentos ? `um destes, exatamente: ${segmentos}` : 'nada — não há segmentos cadastrados, omita'}. Nunca crie um segmento novo.
 - cidade e uf: se o texto citar a cidade, devolva também a sigla da UF correspondente.
+- Endereço do ESTABELECIMENTO comprovado no material: cep, logradouro (incluindo Rua/Avenida),
+  numero, complemento, bairro, cidade, uf e codigoIbge. Não crie número ou CEP ausente.
+  Endereço da matriz não é endereço da fábrica ou filial sem evidência explícita.
 - Quando o material trouxer um bloco "[Receita Federal, consulta pública]", ele MANDA em razão social, CNPJ, cidade, UF e telefone — é cadastro oficial, e vence o site e o documento em qualquer divergência. O resto da ficha (descrição, necessidades, porte, segmento) continua saindo do material, que é quem conhece o negócio.
 - A UNIDADE de que o material trata, nunca a matriz no exterior. Um dossiê sobre a operação brasileira de uma multinacional traz o endereço da fábrica ou do escritório daqui — é esse que vale. A sede global entra só quando o material fala DELA. Se o texto só der o endereço estrangeiro, devolva cidade e uf vazios: ficha em branco se corrige em dez segundos; "Eberbach" gravado como município do cliente vira fato para quem abrir a conta amanhã, e ninguém mais desconfia.
 - porte: faturamento ou número de funcionários, como o texto disser.
@@ -699,7 +710,7 @@ ${listaForcas()}
 
 Cada item de "contatos" é uma pessoa do lado do cliente que apareceu no documento: {nome, cargo, papel, email, telefone, sentimento, influencia, frase}. papel é um de ${PAPEIS.join(' | ')}. sentimento é um de ${SENTIMENTOS.join(' | ')} e só quando o documento mostrar como a pessoa reagiu. influencia é "1" opina, "2" influencia, "3" decide. Devolva email e telefone só se aparecerem no material. Inclua também quem JÁ está cadastrado, quando o documento disser algo novo sobre a pessoa — cargo, papel, contato: o app usa isso para completar o que está em branco na ficha dela.
 
-"empresa" é o que o material diz sobre a EMPRESA CLIENTE, e só o que ele diz: {descricao, necessidades, porte, cidade, uf, site, telefone, cnpj}. Omita todo campo que o material não informar. "necessidades" é o que o cliente precisa resolver, com as palavras dele. Nada de suposição: o app usa isto para completar campos vazios da ficha, e um palpite gravado ali vira fato para quem abrir a conta amanhã.
+"empresa" é o que o material diz sobre a EMPRESA CLIENTE, e só o que ele diz: {descricao, necessidades, porte, cidade, uf, site, telefone, cnpj, cep, logradouro, numero, complemento, bairro, codigoIbge}. Omita todo campo que o material não informar. "necessidades" é o que o cliente precisa resolver, com as palavras dele. Nada de suposição: o app usa isto para completar campos vazios da ficha, e um palpite gravado ali vira fato para quem abrir a conta amanhã.
 
 "negocio" é o que o material diz sobre o NEGÓCIO em si. Devolva apenas os campos que o material realmente informa; omita o resto. Nunca invente número, data nem etapa.
 - valor: o valor deste negócio para nós, em reais, só o número (ex.: 91379.04). É o que o cliente pagaria em doze meses. Quando o material é uma proposta com implantação e mensalidade, valor é a implantação mais DOZE mensalidades — sempre doze, mesmo que o documento mostre um cálculo com menos (é comum a tabela de ROI usar seis por causa de carência; esse número é do cálculo de retorno, não do contrato). Economia estimada, benefício, ROI e payback NÃO são o valor do negócio — são argumento de venda; não os devolva aqui.
