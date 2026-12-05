@@ -5,7 +5,8 @@ const fs=require('node:fs'),http=require('node:http'),path=require('node:path');
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'..'),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const scripts=[...html.matchAll(/<script\s+defer\s+src="(src\/[^"]+\.js)"><\/script>/g)].map(m=>m[1]);
-assert.equal(scripts.length,35,'PERF-36B1 shell carrega 35 scripts defer');
+assert.equal(scripts.length,36,'PERF-36B1 shell carrega 36 scripts defer; inclusao de empresa-cadastro.js validada');
+assert.ok(scripts.includes('src/empresa-cadastro.js'),'cadastro de empresa presente no boot');
 assert.ok(!scripts.includes('src/documentos.js'),'leitor de arquivos só por ação');
 assert.ok(!scripts.includes('src/seed.js'),'demonstração só por ação');
 const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
@@ -56,7 +57,7 @@ const pct=(values,p)=>{const v=values.filter(Number.isFinite).sort((a,b)=>a-b);r
       assert.equal(m.storeReady,true,'Store não iniciou');
       assert.equal(m.optionalDocs,false,'Documentos parseado no boot sem ação');
       assert.equal(m.optionalSeed,false,'Seed parseado no boot sem ação');
-      assert.equal(m.jsFiles,35,'O boot não pode buscar scripts opcionais');
+      assert.equal(m.jsFiles,scripts.length,'O boot não pode buscar scripts opcionais');
       assert.deepEqual(errors,[],'JavaScript errors: '+errors.slice(0,3).join(' | '));
       samples.push({wallMs,...m});
       if(i===0) {
