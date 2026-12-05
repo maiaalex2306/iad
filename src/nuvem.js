@@ -1422,6 +1422,11 @@
          porque é aqui que ela é cobrada. */
       if (campo.charAt(0) === '_') return;
       const valor = registro[campo];
+      /* Histórico de nutrição: omitir valor ausente, nunca apagar o registro
+         persistido com null em upsert. Em INSERT, o default do banco é [].
+         Eventos reais em arrays continuam sendo enviados normalmente. */
+      if ((campo === 'historicoNutricao' || campo === 'historico_nutricao') &&
+          (valor === null || valor === '' || valor === undefined)) return;
       if (valor === undefined) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
@@ -2070,6 +2075,10 @@
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)
                   return Promise.reject(new Error('Campo protegido na atualização CAS: '+k));
+                /* Alteração de outros campos não pode transformar histórico
+                   ausente em limpeza remota. Mantém a base e o journal CAS. */
+                if (coluna === 'historico_nutricao' &&
+                    (registro[k] === null || registro[k] === '' || registro[k] === undefined)) continue;
                 mudancas[coluna]=registro[k]===undefined?null:registro[k];
               }
             }
