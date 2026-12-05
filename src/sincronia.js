@@ -168,7 +168,13 @@
     if (!P.disponivel()) return Promise.reject(new Error('IndexedDB indisponível; não é seguro fechar a aba com alterações offline.'));
 
     const N = global.IADNuvem;
-    if (N && N.haMudancas && !N.haMudancas()) return limparFila();
+    /* Jamais remover o backup offline enquanto houver CAS sem ACK
+       conciliado, mesmo quando haMudancas() detectar nenhuma diferença
+       no Store corrente. A fila CAS e a carteira local têm ciclos distintos. */
+    const cas=N&&N.diagnosticoPendenciasCAS?N.diagnosticoPendenciasCAS():null;
+    const casProtegido=!!(cas&&(!cas.disponivel||cas.quantidade>0));
+    if (N && N.haMudancas && !N.haMudancas() && !casProtegido)
+      return limparFila();
 
     const estado = Store.obter();
     if (!temMovimento(estado)) return Promise.resolve();
