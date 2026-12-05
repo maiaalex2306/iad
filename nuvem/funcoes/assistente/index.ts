@@ -37,8 +37,8 @@
      IA_CHAVE_ANTHROPIC  IA_MODELO_ANTHROPIC  IA_MODELO_RAPIDO_ANTHROPIC
      IA_CHAVE_GROQ       IA_MODELO_GROQ       IA_MODELO_RAPIDO_GROQ
 
-   E IA_ORDEM diz quem vem primeiro: "openai,anthropic". Sem ela, a ordem
-   padrão é openai, anthropic, groq, pulando quem não tem chave.
+   E IA_ORDEM diz quem vem primeiro: "anthropic,openai,groq". Sem ela,
+   a ordem padrão é Anthropic, OpenAI, Groq, pulando quem não tem chave.
 
    A CONFIGURAÇÃO ANTIGA CONTINUA VALENDO, e isto não é gentileza: é o que
    impede esta mudança de desligar o assistente de quem já o tinha no ar.
@@ -3095,8 +3095,23 @@ Deno.serve(async (req: Request) => {
       return responder(corpo, status);
     };
 
-    let bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), usaRapido, quem);
+    /* Escalonamento conservador: não repetir respostas válidas. Só ativa o
+       Sonnet para entradas complexas que antes iriam ao Haiku, ou para resposta
+       rápida sem JSON utilizável. Não substitui validação posterior nem grava
+       qualquer dado no CRM. Reversível: IA_ESCALONAMENTO=false. */
+    const escalonamentoAtivo = segredo('IA_ESCALONAMENTO').toLowerCase() !== 'false';
+    const complexa = usaRapido && tipo !== 'segmentos' &&
+      (tipo === 'pessoas' || tipo === 'plano' || tipo === 'linkedin_comment_draft') &&
+      entrada.length > 10000;
+    const primeiroRapido = usaRapido && !(escalonamentoAtivo && complexa);
+    let bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), primeiroRapido, quem);
     let json = lerJSON(bruto);
+    if (escalonamentoAtivo && primeiroRapido && !json) {
+      /* Uma única segunda tentativa: evita converter erro de formato em
+         classificação vazia e não cria loop em indisponibilidade. */
+      bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), false, quem);
+      json = lerJSON(bruto);
+    }
 
     /* Segunda passada para empresa, e só quando a primeira achou de quem se
        trata. Ordem importa: primeiro leio o documento e descubro o nome e o
