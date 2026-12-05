@@ -1,0 +1,38 @@
+name: Nutrição — proteção do histórico na sincronização
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'scripts/nutricao-sync-null.test.cjs'
+      - 'src/config.js'
+      - 'sw.js'
+      - '.github/workflows/nutricao-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nutricao-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: JavaScript syntax and nutrition history regression
+        run: |
+          node --check src/nuvem.js
+          node --check scripts/nutricao-sync-null.test.cjs
+          node --test scripts/nutricao-sync-null.test.cjs
+      - name: Web release pair must be identical
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const conf=fs.readFileSync('src/config.js','utf8');
+          const sw=fs.readFileSync('sw.js','utf8');
+          const a=/window\.IADVersao\s*=\s*\{\s*numero:\s*'(v[0-9.]+)'/.exec(conf);
+          const b=/const CACHE = 'iad-crm-(v[0-9.]+)'/.exec(sw);
+          assert.ok(a&&b,'frontend version must be declared');
+          assert.equal(a[1],b[1]);
+          NODE
