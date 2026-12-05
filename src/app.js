@@ -2259,8 +2259,9 @@
         if (linha) linha.textContent = aviso;
       }).then(function (r) { return {modo:'ia', resultado:r}; });
       return Promise.race([analiseIA,escolhaRapida]).then(function (escolha) {
-        if(espera.parentNode && escolha.modo==='rapido') {
+        if(escolha.modo==='rapido') {
           return sinaisLocaisProntos.then(function () {
+            if(!espera.isConnected)return;
             console.info('IAD_LH_IMPORT_CLASSIFICACAO', {
               modo:'revisao_imediata',leads:lista.length,
               duracaoMs:Math.round(performance.now()-inicioDaClassificacao)
@@ -2272,6 +2273,7 @@
               'Confira manualmente segmento, papel e empresa antes de importar.');
           });
         }
+        if(!espera.isConnected)return;
         const r=escolha.resultado;
         comEmpresa.forEach(function (l, i) {
           const achado = r.mapa[i];
