@@ -1391,7 +1391,7 @@ export function valeOutroProvedor(_status: number): boolean {
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
 async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string }): Promise<string> {
+                        marca?: { provedor?: string; modelo?: string }): Promise<string> {
   if (!PROVEDORES.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
       'IA_CHAVE_ANTHROPIC) nos Secrets da função e publique de novo.');
@@ -1402,7 +1402,7 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
     const prov = PROVEDORES[i];
     try {
       const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido);
-      if (marca) marca.provedor = prov.nome;
+      if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
       return texto;
     } catch (e) {
       const erro = e as RecusaDaIA;
@@ -3087,10 +3087,11 @@ Deno.serve(async (req: Request) => {
     /* Local, nunca global: num isolate que atende dois pedidos ao mesmo tempo,
        uma variável de módulo devolveria o nome do provedor do pedido do
        vizinho — e nome errado é pior do que nome nenhum. */
-    const quem: { provedor?: string } = {};
+    const quem: { provedor?: string; modelo?: string } = {};
     const responderIA = (corpo: unknown, status = 200) => {
       if (status === 200 && corpo && typeof corpo === 'object' && quem.provedor) {
         (corpo as Record<string, unknown>).provedor = quem.provedor;
+        (corpo as Record<string, unknown>).modelo = quem.modelo;
       }
       return responder(corpo, status);
     };
