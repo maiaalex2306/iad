@@ -190,3 +190,14 @@ test('ambiguous conflict or record inaccessible cannot release independent pendi
  assert.deepEqual(seen,['op-1'],'no independent writes before proof of authenticated revision');
  assert.equal(q.pending().length,2);
 });
+
+test('ACK de sucesso sem revisão numérica monotônica nunca remove uma edição',async()=>{
+ for(const revision of [undefined,null,4,'n/a',Number.MAX_SAFE_INTEGER+1]){
+  const disk=storage();
+  const q=Queue.create(disk,{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:revision}));
+  q.enqueue(op('invalid','record-a','tenant-a','user-a',4));
+  await assert.rejects(q.flushIndependentes(),/ACK sem revisão válida/);
+  assert.equal(q.pending().length,1,'operação sem prova precisa permanecer');
+  assert.equal(q.pendingAcks().length,0,'recibo não pode ser fabricado');
+ }
+});

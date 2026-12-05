@@ -303,6 +303,14 @@
             return {sent,blocked:true,reason:res&&res.estado||'sem_confirmacao',
               acks,gruposBloqueados:bloqueados.size};
           }
+          /* A palavra ok sem uma revisão MONOTÔNICA não é prova de
+             gravação. Manter a operação pendente, inclusive se a resposta
+             HTTP veio incompleta ou o recibo antigo está corrompido. */
+          const novaRevisao=res.revisao_atual==null?NaN:Number(res.revisao_atual);
+          if(!Number.isSafeInteger(novaRevisao)||
+             !Number.isSafeInteger(Number(op.expectedRevision))||
+             novaRevisao<=Number(op.expectedRevision))
+            throw Error('CAS ACK sem revisão válida; operação preservada.');
           const latest=load();
           const indice=latest.findIndex(function(x) {return x.operationId===op.operationId;});
           if(indice<0||JSON.stringify(latest[indice])!==JSON.stringify(op))
@@ -312,11 +320,11 @@
           if(latest.slice(0,indice).some(function(x) {
             return x.table===op.table&&x.recordId===op.recordId;
           }))throw Error('Ordem do registro CAS alterada; operação preservada.');
-          persistReceipt(op,res.revisao_atual);
+          persistReceipt(op,novaRevisao);
           latest.splice(indice,1);
           save(latest);
           sent++;
-          acks.push({operationId:op.operationId,revisaoAtual:res.revisao_atual});
+          acks.push({operationId:op.operationId,revisaoAtual:novaRevisao});
         }
         return {sent,blocked:bloqueados.size>0,
           reason:bloqueados.size?'conflito':'',

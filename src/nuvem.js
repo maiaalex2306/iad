@@ -372,7 +372,7 @@
               resumo.sent+=Number(r&&r.sent||0);
               if(r && (r.blocked||r.busy)) {
                 const motivo=String(r.reason||'').toLowerCase();
-                if(!r.busy&&(motivo==='conflito'||motivo==='conflito_ou_inacessivel')) {
+                if(!r.busy&&motivo==='conflito') {
                   /* A edição conflitante fica na fila. Continuar as demais
                      empresas; o erro somente sobe após a conciliação dos ACKs. */
                   resumo.conflitos+=(Number(r.gruposBloqueados)||1);
