@@ -282,7 +282,8 @@
       })) throw new Error('Campo protegido no CAS SQL.');
       const fila=filaCASDaSessao(validada.tenantId);
       fila.enqueue(validada);
-      return fila.flush();
+      /* Uma oportunidade bloqueada não impede o ACK de outra. */
+      return fila.flushIndependentes?fila.flushIndependentes():fila.flush();
     } catch(e) { return Promise.reject(e); }
   }
   function tenantsComFilaCAS() {
@@ -2065,12 +2066,16 @@
               operationId:'cas-'+hash.toString(16)+'-'+String(linha.id),
               patch:mudancas
             }).then(function(resultado){
-              if(!resultado || resultado.blocked || resultado.busy ||
-                  !Array.isArray(resultado.acks) || !resultado.acks.length)
+              if(!resultado || resultado.busy || !Array.isArray(resultado.acks))
                 throw new Error('CAS não confirmado; operação protegida na fila local.');
+              /* Se outro registro está em conflito, só interessa o ACK
+                 verificável DESTA operação. Não rejeitar um sucesso real
+                 porque o lote contém conflito independente. */
               const ack=resultado.acks.filter(function(x){
                 return x.operationId==='cas-'+hash.toString(16)+'-'+String(linha.id);
               })[0];
+              if(!ack)
+                throw new Error('CAS desta oportunidade não confirmado; edição local preservada.');
               const novaRevisao=ack && Number(ack.revisaoAtual);
               if(!Number.isSafeInteger(novaRevisao))
                 throw new Error('Confirmação CAS incompleta; sincronização requer revisão.');
