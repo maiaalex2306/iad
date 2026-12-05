@@ -31,7 +31,7 @@ jobs:
           const fs=require('node:fs');
           const config=fs.readFileSync('src/config.js','utf8');
           const sw=fs.readFileSync('sw.js','utf8');
-          const app=/window\\.IADVersao\\s*=\\s*\\{[^}]*numero:\\s*'([^']+)'/.exec(config);
-          const cache=/const CACHE\\s*=\\s*'iad-crm-([^']+)'/.exec(sw);
+          const app=/window\.IADVersao\s*=\s*\{[^}]*numero:\s*'([^']+)'/.exec(config);
+          const cache=/const CACHE\s*=\s*'iad-crm-([^']+)'/.exec(sw);
           if(!app||!cache||app[1]!==cache[1])process.exit(1);
           NODE
