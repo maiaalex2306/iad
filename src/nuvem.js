@@ -1423,14 +1423,12 @@
       if (campo.charAt(0) === '_') return;
       const valor = registro[campo];
       if (valor === undefined) return;
-      /* Histórico é append-only: um cliente antigo pode armazenar null, mas
-         jamais envia NULL para a coluna NOT NULL. Em criação, [] representa
-         histórico ainda vazio; na edição CAS, a proteção abaixo impede
-         apagar eventos já confirmados no servidor. */
-      if (campo === 'historicoNutricao' && valor === null) {
-        saida.historico_nutricao = [];
-        return;
-      }
+      /* HISTÓRICO APPEND-ONLY: ausência/null de um navegador legado NÃO
+         significa "apagar". Não converter null em []: um upsert pode
+         sobrescrever eventos já confirmados no servidor. Omitir deixa
+         a coluna intacta no merge; no INSERT o default SQL fornece [].
+         O CAS adiante somente aceita arrays com prefixo remoto intacto. */
+      if (campo === 'historicoNutricao' && !Array.isArray(valor)) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
     saida.tenant_id = tenantId;
