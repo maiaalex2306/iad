@@ -2077,8 +2077,18 @@
               /* Cliente legado: null/ausência não é um pedido de apagar o
                  histórico de nutrição. Mantém o histórico remoto e só envia
                  arrays explícitos. Não altera as demais diferenças CAS. */
-              if(k==='historicoNutricao' && (!registro ||
-                 registro[k]===null || registro[k]===undefined)) continue;
+              if(k==='historicoNutricao') {
+                const anterior=Array.isArray(base[k])?base[k]:[];
+                const recebido=registro && registro[k];
+                /* Histórico confirmado nunca encolhe nem tem eventos antigos
+                   substituídos por cache desatualizado. Só aceita acréscimos
+                   com o prefixo remoto intacto. */
+                if(!Array.isArray(recebido) ||
+                   recebido.length<anterior.length ||
+                   anterior.some(function(evento,i) {
+                     return JSON.stringify(evento)!==JSON.stringify(recebido[i]);
+                   })) continue;
+              }
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)
