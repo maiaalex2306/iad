@@ -1431,7 +1431,9 @@
          devem obedecer à mesma regra; nunca transmitir NULL explícito para
          o histórico obrigatório. Atualizações existentes usam CAS append-only. */
       if (paraColuna(campo) === 'historico_nutricao' && valor === null) {
-        saida.historico_nutricao = [];
+        /* Se o mesmo registro inclui os dois aliases, NULL legado jamais
+           substitui um array valido ja encontrado durante a serializacao. */
+        if (!Array.isArray(saida.historico_nutricao)) saida.historico_nutricao = [];
         return;
       }
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
@@ -2080,9 +2082,13 @@
               /* Cliente legado: null/ausência não é um pedido de apagar o
                  histórico de nutrição. Mantém o histórico remoto e só envia
                  arrays explícitos. Não altera as demais diferenças CAS. */
-              if(k==='historicoNutricao') {
-                const anterior=Array.isArray(base[k])?base[k]:[];
+              if(k==='historicoNutricao' || k==='historico_nutricao') {
+                const anterior=Array.isArray(base.historicoNutricao) ? base.historicoNutricao :
+                  Array.isArray(base.historico_nutricao) ? base.historico_nutricao : [];
                 const recebido=registro && registro[k];
+                /* Em dados mistos, o campo canonico vence a copia legada.
+                   O alias legado isolado deve ter o mesmo guard append-only. */
+                if(k==='historico_nutricao' && Array.isArray(registro && registro.historicoNutricao)) continue;
                 /* Histórico confirmado nunca encolhe nem tem eventos antigos
                    substituídos por cache desatualizado. Só aceita acréscimos
                    com o prefixo remoto intacto. */
@@ -2090,7 +2096,8 @@
                    recebido.length<anterior.length ||
                    anterior.some(function(evento,i) {
                      return JSON.stringify(evento)!==JSON.stringify(recebido[i]);
-                   })) continue;
+                   }) ||
+                   JSON.stringify(anterior)===JSON.stringify(recebido)) continue;
               }
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
