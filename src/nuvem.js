@@ -264,7 +264,28 @@
           corpo:{ p_id:op.recordId, p_tenant_id:op.tenantId,
             p_revisao:op.expectedRevision, p_patch:op.patch,
             p_operation_id:op.operationId }
-        }).then(function(r) { return Array.isArray(r) ? r[0] : null; });
+        }).then(function(r) {
+          const resultado=Array.isArray(r)?r[0]:null;
+          if(!resultado||resultado.estado!=='conflito_ou_inacessivel')
+            return resultado;
+          /* SECURITY: a RPC retorna o mesmo estado para revisão antiga OU
+             falta de acesso. Sem leitura remota AUTORIZADA e prova de que a
+             revisão avançou, não liberar outras gravações da sessão como se
+             fosse apenas concorrência legítima. A leitura respeita RLS e
+             nunca tenta escrita, rebase ou mudança de tenant. */
+          const busca='/rest/v1/oportunidades?select=id,tenant_id,revisao'+
+            '&id=eq.'+encodeURIComponent(op.recordId)+
+            '&tenant_id=eq.'+encodeURIComponent(op.tenantId)+'&limit=1';
+          return chamar(busca).then(function(linhas) {
+            const remoto=Array.isArray(linhas)&&linhas.length===1?linhas[0]:null;
+            const revisao=remoto&&Number(remoto.revisao);
+            if(remoto&&String(remoto.id)===String(op.recordId)&&
+              String(remoto.tenant_id)===String(op.tenantId)&&
+              Number.isSafeInteger(revisao)&&revisao>op.expectedRevision)
+              return {estado:'conflito'};
+            return {estado:'permissao_ou_registro_indisponivel'};
+          });
+        });
       });
   }
   function enfileirarEdicaoCAS(op) {
