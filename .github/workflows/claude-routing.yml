@@ -1,0 +1,24 @@
+name: Claude 5.5 — routing contract
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'nuvem/funcoes/assistente/index.ts'
+      - 'scripts/claude-routing.test.cjs'
+      - '.github/workflows/claude-routing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate Claude model defaults and fallback
+        run: |
+          node --check scripts/claude-routing.test.cjs
+          node --test scripts/claude-routing.test.cjs
