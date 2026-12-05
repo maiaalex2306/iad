@@ -21,7 +21,7 @@ test('seis operações: um registro em conflito não bloqueia outros; mesma opor
  const disk=storage(),sent=[];
  const q=Queue.create(disk,{tenantId:'tenant-a',userId:'user-a'},async o=>{
   sent.push(o.operationId);
-  if(o.recordId==='registro-conflitante')return {estado:'conflito_ou_inacessivel'};
+  if(o.recordId==='registro-conflitante')return {estado:'conflito'};
   return {estado:'ok',revisao_atual:o.expectedRevision+1};
  });
  const all=[op(1,'registro-conflitante'),op(2,'registro-b'),op(3,'registro-c'),
@@ -135,7 +135,7 @@ test('cross-tenant restore drains independent queues before surfacing remaining 
  assert.ok(start>0&&end>start,'retomarFilaCAS exported from protected source');
  const disk=storage(),calls=[],reads=[];
  const a=Queue.create(disk,{tenantId:'tenant-a',userId:'admin'},async x=>{
-  calls.push(x.tenantId+':'+x.operationId);return {estado:'conflito_ou_inacessivel'};
+  calls.push(x.tenantId+':'+x.operationId);return {estado:'conflito'};
  });
  const b=Queue.create(disk,{tenantId:'tenant-b',userId:'admin'},async x=>{
   calls.push(x.tenantId+':'+x.operationId);return {estado:'ok',revisao_atual:12};
@@ -174,5 +174,19 @@ test('legacy flush remains fail-closed for unaffected consumers',async()=>{
  const r=await q.flush();
  assert.equal(r.blocked,true);
  assert.deepEqual(seen,['op-1']);
+ assert.equal(q.pending().length,2);
+});
+
+test('ambiguous conflict or record inaccessible cannot release independent pending writes',async()=>{
+ const disk=storage(),seen=[];
+ const q=Queue.create(disk,{tenantId:'tenant-a',userId:'user-a'},async x=>{
+  seen.push(x.operationId);
+  return x.operationId==='op-1'?{estado:'conflito_ou_inacessivel'}:{estado:'ok',revisao_atual:5};
+ });
+ q.enqueue(op(1,'registro-a'));q.enqueue(op(2,'registro-b'));
+ const r=await q.flushIndependentes();
+ assert.equal(r.blocked,true);
+ assert.equal(r.reason,'conflito_ou_inacessivel');
+ assert.deepEqual(seen,['op-1'],'no independent writes before proof of authenticated revision');
  assert.equal(q.pending().length,2);
 });
