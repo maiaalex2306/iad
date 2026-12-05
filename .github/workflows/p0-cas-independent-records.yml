@@ -1,0 +1,41 @@
+name: P0 CAS — independent records and durable acknowledgements
+on:
+  pull_request:
+    paths:
+      - 'src/cas-queue.js'
+      - 'src/nuvem.js'
+      - 'src/sincronia.js'
+      - 'scripts/p0-cas-independent-records.test.cjs'
+      - '.github/workflows/p0-cas-independent-records.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  independent-records:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Static syntax — CAS and synchronization
+        run: |
+          node --check src/cas-queue.js
+          node --check src/nuvem.js
+          node --check src/sincronia.js
+          node --check scripts/p0-cas-independent-records.test.cjs
+      - name: New concurrency regressions — six and 142 operations, RLS separation, ACK
+        run: node --test scripts/p0-cas-independent-records.test.cjs
+      - name: Existing CAS regression suite
+        run: |
+          node --test scripts/p0-cas-cross-instance.test.cjs \
+                      scripts/p0-cas-durable-receipts.test.cjs \
+                      scripts/p0-cas-partial-ack.test.cjs \
+                      scripts/p0-cas-failclosed.test.cjs \
+                      scripts/p0-cas-inspector.test.cjs \
+                      scripts/p0-cas-proven-satisfied.test.cjs \
+                      scripts/p0-cas-local-reapply.test.cjs \
+                      scripts/p0-cas-readonly-portfolio.test.cjs \
+                      scripts/p0-cas-diagnostics.test.cjs \
+                      scripts/p0-cas-missing-base.test.cjs
