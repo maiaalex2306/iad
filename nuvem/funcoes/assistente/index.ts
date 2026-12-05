@@ -37,8 +37,8 @@
      IA_CHAVE_ANTHROPIC  IA_MODELO_ANTHROPIC  IA_MODELO_RAPIDO_ANTHROPIC
      IA_CHAVE_GROQ       IA_MODELO_GROQ       IA_MODELO_RAPIDO_GROQ
 
-   E IA_ORDEM diz quem vem primeiro: "openai,anthropic". Sem ela, a ordem
-   padrão é openai, anthropic, groq, pulando quem não tem chave.
+   E IA_ORDEM diz quem vem primeiro: "anthropic,openai,groq". Sem ela,
+   a ordem padrão é Anthropic, OpenAI, Groq, pulando quem não tem chave.
 
    A CONFIGURAÇÃO ANTIGA CONTINUA VALENDO, e isto não é gentileza: é o que
    impede esta mudança de desligar o assistente de quem já o tinha no ar.
@@ -66,7 +66,7 @@ export const CATALOGO: Record<string, {
   },
   anthropic: {
     nome: 'Anthropic', prefixo: 'sk-ant-', base: 'https://api.anthropic.com/v1',
-    modelo: 'claude-opus-5', rapido: 'claude-haiku-5-5'
+    modelo: 'claude-sonnet-5-5', rapido: 'claude-haiku-5-5'
   },
   groq: {
     nome: 'Groq', prefixo: 'gsk_', base: 'https://api.groq.com/openai/v1',
@@ -105,7 +105,10 @@ function montarProvedores(): Provedor[] {
 
   const pedida = segredo('IA_ORDEM').toLowerCase().split(',')
     .map((x) => x.trim()).filter(Boolean);
-  const ordem = pedida.length ? pedida : ['openai', 'anthropic', 'groq'];
+  /* Anthropic principal para o IaD CRM. Chaves ausentes são ignoradas;
+     os provedores restantes continuam disponíveis para contingência.
+     IA_ORDEM tem precedência para reversão operacional sem redeploy. */
+  const ordem = pedida.length ? pedida : ['anthropic', 'openai', 'groq'];
 
   const lista = ordem.map((id) => porId[id]).filter(Boolean) as Provedor[];
   /* Quem tem chave e ficou fora da ordem escrita entra no fim: configurar uma
@@ -234,6 +237,13 @@ const FORMATOS: Record<string, Record<string, Regra>> = {
     nome:        { como: 'texto', max: 80 },
     razaoSocial: { como: 'texto', max: 120 },
     cnpj:        { como: 'texto', max: 20 },
+    cep:         { como: 'texto', max: 10 },
+    logradouro:  { como: 'texto', max: 200 },
+    numero:      { como: 'texto', max: 40 },
+    complemento: { como: 'texto', max: 140 },
+    bairro:      { como: 'texto', max: 140 },
+    codigoIbge:  { como: 'texto', max: 7 },
+
     segmento:    { como: 'lista', opcoes: [] },   /* preenchido com os segmentos do tenant */
     telefone:    { como: 'texto', max: 24 },
     porte:       { como: 'texto', max: 60 },
@@ -554,6 +564,7 @@ Nada mais.`;
 Tarefa: extraia os dados cadastrais da empresa cliente do texto.
 
 Campos: nome, razaoSocial, cnpj, segmento, descricao, necessidades, telefone,
+cep, logradouro, numero, complemento, bairro, codigoIbge,
 porte, cidade, uf, pais, site, linkedin.
 
 segmento: escolha o MAIS PRÓXIMO da lista fechada acima, usando julgamento
@@ -578,6 +589,9 @@ precisa, não para o que ela é no papel.
 - cnpj e telefone: formatados no padrão brasileiro, só se estiverem no texto.
 - segmento: escolha ${segmentos ? `um destes, exatamente: ${segmentos}` : 'nada — não há segmentos cadastrados, omita'}. Nunca crie um segmento novo.
 - cidade e uf: se o texto citar a cidade, devolva também a sigla da UF correspondente.
+- Endereço do ESTABELECIMENTO comprovado no material: cep, logradouro (incluindo Rua/Avenida),
+  numero, complemento, bairro, cidade, uf e codigoIbge. Não crie número ou CEP ausente.
+  Endereço da matriz não é endereço da fábrica ou filial sem evidência explícita.
 - Quando o material trouxer um bloco "[Receita Federal, consulta pública]", ele MANDA em razão social, CNPJ, cidade, UF e telefone — é cadastro oficial, e vence o site e o documento em qualquer divergência. O resto da ficha (descrição, necessidades, porte, segmento) continua saindo do material, que é quem conhece o negócio.
 - A UNIDADE de que o material trata, nunca a matriz no exterior. Um dossiê sobre a operação brasileira de uma multinacional traz o endereço da fábrica ou do escritório daqui — é esse que vale. A sede global entra só quando o material fala DELA. Se o texto só der o endereço estrangeiro, devolva cidade e uf vazios: ficha em branco se corrige em dez segundos; "Eberbach" gravado como município do cliente vira fato para quem abrir a conta amanhã, e ninguém mais desconfia.
 - porte: faturamento ou número de funcionários, como o texto disser.
@@ -696,7 +710,7 @@ ${listaForcas()}
 
 Cada item de "contatos" é uma pessoa do lado do cliente que apareceu no documento: {nome, cargo, papel, email, telefone, sentimento, influencia, frase}. papel é um de ${PAPEIS.join(' | ')}. sentimento é um de ${SENTIMENTOS.join(' | ')} e só quando o documento mostrar como a pessoa reagiu. influencia é "1" opina, "2" influencia, "3" decide. Devolva email e telefone só se aparecerem no material. Inclua também quem JÁ está cadastrado, quando o documento disser algo novo sobre a pessoa — cargo, papel, contato: o app usa isso para completar o que está em branco na ficha dela.
 
-"empresa" é o que o material diz sobre a EMPRESA CLIENTE, e só o que ele diz: {descricao, necessidades, porte, cidade, uf, site, telefone, cnpj}. Omita todo campo que o material não informar. "necessidades" é o que o cliente precisa resolver, com as palavras dele. Nada de suposição: o app usa isto para completar campos vazios da ficha, e um palpite gravado ali vira fato para quem abrir a conta amanhã.
+"empresa" é o que o material diz sobre a EMPRESA CLIENTE, e só o que ele diz: {descricao, necessidades, porte, cidade, uf, site, telefone, cnpj, cep, logradouro, numero, complemento, bairro, codigoIbge}. Omita todo campo que o material não informar. "necessidades" é o que o cliente precisa resolver, com as palavras dele. Nada de suposição: o app usa isto para completar campos vazios da ficha, e um palpite gravado ali vira fato para quem abrir a conta amanhã.
 
 "negocio" é o que o material diz sobre o NEGÓCIO em si. Devolva apenas os campos que o material realmente informa; omita o resto. Nunca invente número, data nem etapa.
 - valor: o valor deste negócio para nós, em reais, só o número (ex.: 91379.04). É o que o cliente pagaria em doze meses. Quando o material é uma proposta com implantação e mensalidade, valor é a implantação mais DOZE mensalidades — sempre doze, mesmo que o documento mostre um cálculo com menos (é comum a tabela de ROI usar seis por causa de carência; esse número é do cálculo de retorno, não do contrato). Economia estimada, benefício, ROI e payback NÃO são o valor do negócio — são argumento de venda; não os devolva aqui.
@@ -1210,7 +1224,7 @@ async function explicarRecusa(r: Response, modelo: string, prov: Provedor): Prom
     const nomes = await modelosVivos(prov);
     if (prov.id === 'anthropic') {
       return 'O modelo "' + modelo + '" não existe na Anthropic. ' +
-        'Use claude-opus-5, claude-sonnet-5-5 ou claude-haiku-5-5 no segredo ' +
+        'Use claude-sonnet-5-5 ou claude-haiku-5-5 no segredo ' +
         segredoModelo + ' e publique a função de novo.';
     }
     return 'O modelo "' + modelo + '" não existe na ' + prov.nome + '. ' +
@@ -1388,7 +1402,7 @@ export function valeOutroProvedor(_status: number): boolean {
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
 async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string }): Promise<string> {
+                        marca?: { provedor?: string; modelo?: string }): Promise<string> {
   if (!PROVEDORES.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
       'IA_CHAVE_ANTHROPIC) nos Secrets da função e publique de novo.');
@@ -1399,7 +1413,7 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
     const prov = PROVEDORES[i];
     try {
       const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido);
-      if (marca) marca.provedor = prov.nome;
+      if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
       return texto;
     } catch (e) {
       const erro = e as RecusaDaIA;
@@ -3084,16 +3098,32 @@ Deno.serve(async (req: Request) => {
     /* Local, nunca global: num isolate que atende dois pedidos ao mesmo tempo,
        uma variável de módulo devolveria o nome do provedor do pedido do
        vizinho — e nome errado é pior do que nome nenhum. */
-    const quem: { provedor?: string } = {};
+    const quem: { provedor?: string; modelo?: string } = {};
     const responderIA = (corpo: unknown, status = 200) => {
       if (status === 200 && corpo && typeof corpo === 'object' && quem.provedor) {
         (corpo as Record<string, unknown>).provedor = quem.provedor;
+        (corpo as Record<string, unknown>).modelo = quem.modelo;
       }
       return responder(corpo, status);
     };
 
-    let bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), usaRapido, quem);
+    /* Escalonamento conservador: não repetir respostas válidas. Só ativa o
+       Sonnet para entradas complexas que antes iriam ao Haiku, ou para resposta
+       rápida sem JSON utilizável. Não substitui validação posterior nem grava
+       qualquer dado no CRM. Reversível: IA_ESCALONAMENTO=false. */
+    const escalonamentoAtivo = segredo('IA_ESCALONAMENTO').toLowerCase() !== 'false';
+    const complexa = usaRapido && tipo !== 'segmentos' &&
+      (tipo === 'pessoas' || tipo === 'plano' || tipo === 'linkedin_comment_draft') &&
+      entrada.length > 10000;
+    const primeiroRapido = usaRapido && !(escalonamentoAtivo && complexa);
+    let bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), primeiroRapido, quem);
     let json = lerJSON(bruto);
+    if (escalonamentoAtivo && primeiroRapido && !json) {
+      /* Uma única segunda tentativa: evita converter erro de formato em
+         classificação vazia e não cria loop em indisponibilidade. */
+      bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), false, quem);
+      json = lerJSON(bruto);
+    }
 
     /* Segunda passada para empresa, e só quando a primeira achou de quem se
        trata. Ordem importa: primeiro leio o documento e descubro o nome e o
