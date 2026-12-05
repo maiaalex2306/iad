@@ -66,7 +66,7 @@ export const CATALOGO: Record<string, {
   },
   anthropic: {
     nome: 'Anthropic', prefixo: 'sk-ant-', base: 'https://api.anthropic.com/v1',
-    modelo: 'claude-opus-5', rapido: 'claude-haiku-5-5'
+    modelo: 'claude-sonnet-5-5', rapido: 'claude-haiku-5-5'
   },
   groq: {
     nome: 'Groq', prefixo: 'gsk_', base: 'https://api.groq.com/openai/v1',
@@ -105,7 +105,10 @@ function montarProvedores(): Provedor[] {
 
   const pedida = segredo('IA_ORDEM').toLowerCase().split(',')
     .map((x) => x.trim()).filter(Boolean);
-  const ordem = pedida.length ? pedida : ['openai', 'anthropic', 'groq'];
+  /* Anthropic principal para o IaD CRM. Chaves ausentes são ignoradas;
+     os provedores restantes continuam disponíveis para contingência.
+     IA_ORDEM tem precedência para reversão operacional sem redeploy. */
+  const ordem = pedida.length ? pedida : ['anthropic', 'openai', 'groq'];
 
   const lista = ordem.map((id) => porId[id]).filter(Boolean) as Provedor[];
   /* Quem tem chave e ficou fora da ordem escrita entra no fim: configurar uma
@@ -1210,7 +1213,7 @@ async function explicarRecusa(r: Response, modelo: string, prov: Provedor): Prom
     const nomes = await modelosVivos(prov);
     if (prov.id === 'anthropic') {
       return 'O modelo "' + modelo + '" não existe na Anthropic. ' +
-        'Use claude-opus-5, claude-sonnet-5-5 ou claude-haiku-5-5 no segredo ' +
+        'Use claude-sonnet-5-5 ou claude-haiku-5-5 no segredo ' +
         segredoModelo + ' e publique a função de novo.';
     }
     return 'O modelo "' + modelo + '" não existe na ' + prov.nome + '. ' +
