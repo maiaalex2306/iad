@@ -7,6 +7,7 @@ on:
       - 'src/sincronia.js'
       - 'scripts/p0-cas-independent-records.test.cjs'
       - 'scripts/p0-cas-independent-sync.test.cjs'
+      - 'scripts/p0-cas-authorized-conflict-proof.test.cjs'
       - '.github/workflows/p0-cas-independent-records.yml'
   workflow_dispatch:
 permissions:
@@ -27,8 +28,9 @@ jobs:
           node --check src/sincronia.js
           node --check scripts/p0-cas-independent-records.test.cjs
           node --check scripts/p0-cas-independent-sync.test.cjs
+          node --check scripts/p0-cas-authorized-conflict-proof.test.cjs
       - name: New concurrency regressions — six and 142 operations, RLS separation, ACK
-        run: node --test scripts/p0-cas-independent-records.test.cjs scripts/p0-cas-independent-sync.test.cjs
+        run: node --test scripts/p0-cas-independent-records.test.cjs scripts/p0-cas-independent-sync.test.cjs scripts/p0-cas-authorized-conflict-proof.test.cjs
       - name: Existing CAS regression suite
         run: |
           node --test scripts/p0-cas-cross-instance.test.cjs \
