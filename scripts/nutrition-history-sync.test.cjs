@@ -51,3 +51,23 @@ test('CAS nunca reduz nem reescreve eventos de histórico previamente confirmado
   assert.equal(patch.titulo,'Atual');
  }
 });
+
+test('CAS legado snake_case nunca apaga historico remoto; acrescimos validos funcionam',()=>{
+ const confirmado={motivo:'Sem orçamento neste ciclo',revisarEm:'2027-02-14'};
+ const base={id:'op',historicoNutricao:[confirmado],titulo:'Antigo'};
+ for(const historico_nutricao of [null,[],[{motivo:'alterado'}],undefined]){
+  const patch=diferencas(base,{id:'op',historico_nutricao,titulo:'Novo'},paraColuna);
+  assert.equal(Object.hasOwn(patch,'historico_nutricao'),false);
+  assert.equal(patch.titulo,'Novo');
+ }
+ const novo={motivo:'Retomada',revisarEm:'2027-03-01'};
+ const patch=diferencas(base,{id:'op',historico_nutricao:[confirmado,novo],titulo:'Novo'},paraColuna);
+ assert.deepEqual(patch.historico_nutricao,[confirmado,novo]);
+});
+test('CAS campo canonico tem prioridade sobre alias legado em registro misto',()=>{
+ const confirmado={motivo:'historico confirmado'};
+ const adicional={motivo:'novo evento'};
+ const base={id:'op',historicoNutricao:[confirmado]};
+ const patch=diferencas(base,{id:'op',historicoNutricao:[confirmado,adicional],historico_nutricao:[]},paraColuna);
+ assert.deepEqual(patch.historico_nutricao,[confirmado,adicional]);
+});

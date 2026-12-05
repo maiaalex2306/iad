@@ -31,5 +31,10 @@ jobs:
           const fs=require('node:fs');
           const config=fs.readFileSync('src/config.js','utf8');
           const sw=fs.readFileSync('sw.js','utf8');
-          if(!config.includes("v286.113")||!sw.includes("iad-crm-v286.113"))process.exit(1);
+          const cfg=config.match(/numero:\s*['"]([^'"]+)['"]/);
+          const cache=sw.match(/const\s+CACHE\s*=\s*['"]iad-crm-([^'"]+)['"]/);
+          if(!cfg||!cache||cfg[1]!==cache[1]){
+            console.error('Versao app/service worker diverge:',cfg&&cfg[1],cache&&cache[1]);
+            process.exit(1);
+          }
           NODE
