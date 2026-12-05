@@ -1423,6 +1423,14 @@
       if (campo.charAt(0) === '_') return;
       const valor = registro[campo];
       if (valor === undefined) return;
+      /* Histórico é append-only: um cliente antigo pode armazenar null, mas
+         jamais envia NULL para a coluna NOT NULL. Em criação, [] representa
+         histórico ainda vazio; na edição CAS, a proteção abaixo impede
+         apagar eventos já confirmados no servidor. */
+      if (campo === 'historicoNutricao' && valor === null) {
+        saida.historico_nutricao = [];
+        return;
+      }
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
     saida.tenant_id = tenantId;
@@ -2066,6 +2074,11 @@
             const mudancas={};
             for(const k of keys){
               if(ignorados.has(k)||k.charAt(0)==='_') continue;
+              /* Cliente legado: null/ausência não é um pedido de apagar o
+                 histórico de nutrição. Mantém o histórico remoto e só envia
+                 arrays explícitos. Não altera as demais diferenças CAS. */
+              if(k==='historicoNutricao' && (!registro ||
+                 registro[k]===null || registro[k]===undefined)) continue;
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)
