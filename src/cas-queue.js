@@ -296,7 +296,7 @@
              nunca transformar erro de comunicação em conflito de revisão. */
           const res=prior?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
           if(!res||res.estado!=='ok') {
-            if(res&&(res.estado==='conflito'||res.estado==='conflito_ou_inacessivel')) {
+            if(res&&res.estado==='conflito') {
               bloqueados.add(grupo);
               continue;
             }
