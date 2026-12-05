@@ -1423,6 +1423,11 @@
       if (campo.charAt(0) === '_') return;
       const valor = registro[campo];
       if (valor === undefined) return;
+      /* Nunca enviar historico_nutricao:null: em um UPSERT parcial isto
+         pode apagar o histórico confirmado ou violar NOT NULL. Omissão
+         preserva a coluna do servidor; um array explícito continua válido.
+         A proteção de banco cobre clientes antigos ainda em cache. */
+      if (campo === 'historicoNutricao' && valor === null) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
     saida.tenant_id = tenantId;

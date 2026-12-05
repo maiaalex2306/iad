@@ -1,0 +1,27 @@
+name: RI hotfix — historico nutricao sem perdas
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'src/config.js'
+      - 'sw.js'
+      - 'scripts/historico-nutricao-sync.test.cjs'
+      - '.github/workflows/historico-nutricao-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar serializacao nao destrutiva e versao PWA
+        run: |
+          node --check src/nuvem.js
+          node --test scripts/historico-nutricao-sync.test.cjs
+          node -e "const fs=require('fs');const a=fs.readFileSync('src/config.js','utf8'),b=fs.readFileSync('sw.js','utf8');if(!a.includes(\"v286.113\")||!b.includes(\"iad-crm-v286.113\"))process.exit(1)"
