@@ -1,0 +1,25 @@
+name: RI Nutrition history null-safe sync
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'scripts/nutrition-history-sync.test.cjs'
+      - '.github/workflows/nutrition-history-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test null-safe writes and CAS journal preservation
+        run: |
+          node --check src/nuvem.js
+          node --check scripts/nutrition-history-sync.test.cjs
+          node --test scripts/nutrition-history-sync.test.cjs
