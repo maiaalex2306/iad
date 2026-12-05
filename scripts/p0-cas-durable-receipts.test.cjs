@@ -22,7 +22,7 @@ function setup(){
   tenantsComFilaCAS:()=>['t'],filaCASDaSessao:()=>queue(),
   chamar:async url=>{reads++;if(readFails)throw Error('offline');
    const id=url.includes('op2')?'op2':'op1';
-   return [{id,tenantId:'t',revisao:8}];},paraApp:r=>r};
+   return [{id,tenant_id:'t',tenantId:'t',revisao:8}];},paraApp:r=>r};
  vm.runInNewContext(source.slice(begin,end)+'globalThis.restore=retomarFilaCAS;',ctx);
  return {queue,local,mk,restore:ctx.restore,sends:()=>sends,reads:()=>reads,
   offline:v=>readFails=v,conflict:v=>conflict=v};

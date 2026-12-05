@@ -21,7 +21,7 @@ function environment(){
  const Store={obter:()=>({oportunidades:local}),memorizarRevisoesRemotas:()=>{}};
  const ctx={Promise,Error,String,Number,encodeURIComponent,
    tenantsComFilaCAS:()=>['t'],filaCASDaSessao:()=>Queue.create(storage,identity,send),
-   chamar:async url=>{reads.push(url);return [{id:'op1',tenantId:'t',revisao:8}];},
+   chamar:async url=>{reads.push(url);return [{id:'op1',tenant_id:'t',tenantId:'t',revisao:8}];},
    paraApp:r=>r,Store};
  vm.runInNewContext(source.slice(begin,end)+'\nglobalThis.restore=retomarFilaCAS;',ctx);
  return {queue,local,reads,sends:()=>sends,restore:ctx.restore};

@@ -259,12 +259,17 @@
     return global.IADCASQueue.create(global.localStorage,
       { userId:u.id, tenantId:destino },
       function(op) {
+        const contextoInicial=sessao();
+        if(!contextoInicial||!contextoInicial.user||contextoInicial.user.id!==op.userId||!contextoInicial.perfil||contextoInicial.perfil.tenant_id!==p.tenant_id||contextoInicial.perfil.papel!==p.papel)
+          throw Error('Sessão alterada antes do CAS.');
         return chamar('/rest/v1/rpc/iad_oportunidade_cas_idempotente', {
           metodo:'POST',
           corpo:{ p_id:op.recordId, p_tenant_id:op.tenantId,
             p_revisao:op.expectedRevision, p_patch:op.patch,
             p_operation_id:op.operationId }
         }).then(function(r) {
+          const contextoAtual=sessao();
+          if(!contextoAtual||!contextoAtual.user||contextoAtual.user.id!==op.userId||!contextoAtual.perfil||contextoAtual.perfil.tenant_id!==p.tenant_id||contextoAtual.perfil.papel!==p.papel)throw Error('Sessão alterada durante o CAS.');
           const resultado=Array.isArray(r)?r[0]:null;
           if(resultado&&resultado.estado==='ok'&&resultado.revisao_atual!=null&&Number(resultado.revisao_atual)===Number(op.expectedRevision)) {
             /* RPC autorizada e recibo idempotente sem alteração de dados:
@@ -587,7 +592,7 @@
      Não executa flush/RPC de escrita, não decide conflitos e não atravessa
      operações com revisão divergente. Os ACKs são duráveis antes da retirada.
      O modo é voluntário; preservar backup exportado antes de acioná-lo. */
-  function conciliarCASJaAplicadasSomenteLeitura() {
+  function conciliarCASJaAplicadasSomenteLeitura(aceitarImportacoesLegadas) {
     let tenants,identidade;
     try {
       identidade=sessao();
@@ -630,7 +635,7 @@
             if(!op)throw Error('Recibo incompleto: não confirmar.');
             resultado.verificadas++;
             return ler(op).then(function(remote){
-              if(!fila.satisfazRemoto(op,remote))
+              if(!fila.satisfazRemoto(op,remote,Number(recibo.revisaoAtual)===Number(op.expectedRevision)))
                 throw Error('ACK sem prova integral dos campos: preservado.');
               if(!Number.isSafeInteger(Number(recibo.revisaoAtual))||
                  Number(remote.revisao)<Number(recibo.revisaoAtual))
@@ -647,6 +652,11 @@
         if(!pendentes.length)return Promise.resolve();
         const op=pendentes[0];resultado.verificadas++;
         return ler(op).then(function(remote){
+          if(aceitarImportacoesLegadas===true&&fila.provaImportacaoLegada&&fila.provaImportacaoLegada(op,remote,true)){
+            fila.arquivarImportacaoComprovada(op.operationId,remote,true);
+            resultado.reconhecidas++;
+            return reconhecerCabeca();
+          }
           if(!fila.satisfazRemoto(op,remote)) {
             resultado.motivo='Primeira edição não comprovada no servidor; conflito ou revisão pendente.';
             return;
@@ -2116,6 +2126,9 @@
                    JSON.stringify(anterior)===JSON.stringify(recebido)) continue;
               }
               if(paraColuna(k)==='orientacao'&&(!registro||registro[k]==null))continue;
+              /* Ausência de campo de uma versão anterior não significa apagar.
+                 NULL explícito nos demais campos continua sendo uma edição. */
+              if(!registro||registro[k]===undefined)continue;
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)
