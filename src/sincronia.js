@@ -50,6 +50,8 @@
   let relogio = null;
   let relogioDeNovo = null;
   let degrau = 0;
+  let geracaoLocal=0;
+  const recibosOffline=new Map();
   let naFila = false;            /* há coisa gravada e não confirmada */
   /* Desde quando não consegue salvar, e quantas vezes tentou. Não é
      estatística: é o que permite ao app INTERROMPER quem está trabalhando em
@@ -126,11 +128,12 @@
     return !!(s && s.user && s.user.id && dentro);
   }
 
-  function donoAtual() {
-    const N = global.IADNuvem;
-    const s = N && N.sessao && N.sessao();
-    return (s && s.user && s.user.id) || '';
+  function contextoOffline(){
+    const N=global.IADNuvem,s=N&&N.sessao&&N.sessao();
+    const dono=(s&&s.user&&s.user.id)||'',tenant=(s&&s.perfil&&s.perfil.tenant_id)||'';
+    return {dono,tenant,key:JSON.stringify([tenant,dono])};
   }
+  function donoAtual(){return contextoOffline().dono;}
 
   /* Grava a fila antes de tentar. Se o IndexedDB não existir ou falhar, o
      envio segue: a fila é uma rede de segurança, não um pedágio. */
@@ -174,24 +177,32 @@
     const cas=N&&N.diagnosticoPendenciasCAS?N.diagnosticoPendenciasCAS():null;
     const casProtegido=!!(cas&&(!cas.disponivel||cas.quantidade>0));
     if (N && N.haMudancas && !N.haMudancas() && !casProtegido)
-      return limparFila();
+      return Promise.resolve();
 
     const estado = Store.obter();
     if (!temMovimento(estado)) return Promise.resolve();
 
-    return P.guardar(estado, donoAtual(),
-      Store.exportarBasesRemotasPendentes ? Store.exportarBasesRemotasPendentes() : []
-    ).then(function (ok) {
-      if (!ok) throw new Error('O navegador não confirmou o armazenamento das alterações offline.');
-      if (!naFila) { naFila = true; avisar(); }
+    const ctx=contextoOffline();
+    if(!ctx.dono)return Promise.resolve();
+    return P.guardar(estado,ctx.dono,
+      Store.exportarBasesRemotasPendentes?Store.exportarBasesRemotasPendentes():[],ctx.tenant
+    ).then(function(ok){
+      if(!ok)throw Error('O navegador não confirmou o armazenamento das alterações offline.');
+      recibosOffline.set(ctx.key,ok);
+      if(contextoOffline().key===ctx.key&&!naFila){naFila=true;avisar();}
+      return ok;
     });
   }
 
-  function limparFila() {
-    const P = global.IADPendencias;
-    if (!P) return Promise.resolve();
-    return P.limpar().then(function () {
-      if (naFila) { naFila = false; avisar(); }
+  function limparFila(ctx,esperado){
+    const P=global.IADPendencias;ctx=ctx||contextoOffline();
+    if(!P||!ctx.dono||contextoOffline().key!==ctx.key)return Promise.resolve(false);
+    const r=esperado||recibosOffline.get(ctx.key);
+    return P.limpar(ctx.dono,ctx.tenant,r).then(function(ok){
+      if(ok===false)return false;
+      if(recibosOffline.get(ctx.key)===r)recibosOffline.delete(ctx.key);
+      if(contextoOffline().key===ctx.key&&naFila){naFila=false;avisar();}
+      return true;
     });
   }
 
@@ -229,7 +240,6 @@
        aviso — não há falha nenhuma aqui, só ausência de quem assine. */
     if (!temSessao()) {
       pararDeTentar();
-      guardarFila();
       definir('pausado', '');
       return;
     }
@@ -238,7 +248,7 @@
        Mas a fila é gravada do mesmo jeito: o trabalho tem de sobreviver à
        aba, esteja o servidor de pé ou não. */
     if (!N || !N.conectado()) {
-      guardarFila();
+      guardarFila().catch(function(e){definir('erro',e.message);});
       definir('erro', 'Você está sem conexão com o servidor. O que você mudou está guardado neste aparelho ' +
         'e sobe sozinho assim que a conexão voltar.');
       agendarDeNovo();
@@ -254,9 +264,10 @@
        continua protegida, o indicador permanece vermelho e a fila offline
        NÃO é apagada enquanto houver conflito. Falha de rede/autenticação
        segue interrompendo o envio inteiro. */
-    let conflitoCAS = null;
-    guardarFila()
-      .then(renovarSePreciso)
+    let conflitoCAS=null;
+    const ctxEnvio=contextoOffline(),geracaoEnvio=geracaoLocal;
+    let reciboEnvio;
+    guardarFila().then(function(r){reciboEnvio=r||recibosOffline.get(ctxEnvio.key);return renovarSePreciso();})
       .then(function () {
         if(!N.retomarFilaCAS)return null;
         return N.retomarFilaCAS().catch(function(e) {
@@ -265,18 +276,22 @@
           return null;
         });
       })
-      .then(function () { return N.empurrar(); })
+      .then(function(){if(contextoOffline().key!==ctxEnvio.key)throw Error('Sessão alterada durante sincronização.');return N.empurrar();})
       .then(function (r) {
         /* Nenhuma limpeza de IndexedDB e nenhum estado 'ocioso' enquanto
            existir CAS não confirmado, ainda que as tabelas independentes
            tenham subido corretamente. */
         if(conflitoCAS)throw conflitoCAS;
-        enviando = false;
-        pararDeTentar();
-        atrasadas = (r && r.atrasadas) || [];
-        return limparFila();
+        pararDeTentar();atrasadas=(r&&r.atrasadas)||[];
+        if(contextoOffline().key!==ctxEnvio.key)throw Error('Sessão alterada; fila preservada.');
+        if(pedidoNovo||geracaoLocal!==geracaoEnvio){pedidoNovo=true;return false;}
+        return limparFila(ctxEnvio,reciboEnvio).then(function(ok){
+          if(ok===false&&reciboEnvio)throw Error('Geração offline mudou; alterações preservadas.');
+          return ok;
+        });
       })
       .then(function () {
+        enviando=false;
         definir('ocioso', '');
         if (pedidoNovo) { pedidoNovo = false; enviar(); }
       }, function (e) {
@@ -290,6 +305,7 @@
   }
 
   function agendar() {
+    geracaoLocal++;if(enviando)pedidoNovo=true;
     /* Persistir IMEDIATAMENTE, antes do debounce de 600 ms: fechamentos de
        aba antes do envio não devem descartar a oportunidade recém-criada. */
     guardarFila().catch(function(e) {
@@ -338,7 +354,12 @@
   function filaPendente() {
     const P = global.IADPendencias;
     if (!P) return Promise.resolve(null);
-    return P.ler(donoAtual());
+    const ctx=contextoOffline();
+    return P.ler(ctx.dono,ctx.tenant).then(function(fila){
+      if(contextoOffline().key!==ctx.key)throw Error('Sessão alterada durante recuperação offline.');
+      if(fila)recibosOffline.set(ctx.key,{id:fila.id,geracao:fila.geracao||fila.quando});
+      return fila;
+    });
   }
 
   function marcarNaFila(tem) {

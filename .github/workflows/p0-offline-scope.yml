@@ -1,0 +1,21 @@
+name: P0 — Offline scoped generations and partial schema ACK
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check src/pendencias.js
+          node --check src/sincronia.js
+          node --check src/app.js
+          node --test scripts/p0-offline-scope.test.cjs scripts/sync-lote-isolamento.test.cjs scripts/p0-cas-independent-sync.test.cjs nuvem/testes/perf-03d-offline-create.test.cjs

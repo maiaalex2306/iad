@@ -1574,7 +1574,7 @@
       const m = SEM_A_COLUNA.exec((e && e.message) || '');
       /* Só repete quando aprendeu algo novo. Sem esta guarda, um servidor que
          devolvesse sempre o mesmo nome faria o envio girar para sempre. */
-      if (m && fora.indexOf(m[1]) === -1) return enviarLote(remota, lote, fora.concat([m[1]]), contextoValido);
+      /* PERF-43: não retirar colunas e marcar como confirmação integral. */
       throw e;
     });
   }
@@ -1623,9 +1623,10 @@
     let enviados = 0, pendentes = 0;
     grupos.forEach(function (resultados) {
       resultados.forEach(function (r) {
-        if (r.erro) {
+        if (r.erro || (r.fora && r.fora.length)) {
           pendentes += r.lote.length;
-          if (erros.indexOf(r.erro) === -1) erros.push(r.erro);
+          const motivo=r.erro || ('Campos não confirmados: '+r.fora.join(', '));
+          if (erros.indexOf(motivo) === -1) erros.push(motivo);
           /* Somente o sublote confirmado recebe marca nova. Sem ACK,
              preservar a marca anterior (ou não criar marca). Assim o
              próximo ciclo não remanda todas as linhas saudáveis. */

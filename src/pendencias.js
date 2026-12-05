@@ -29,6 +29,30 @@
   const CHAVE = 'unica';
 
   let bancoAberto = null;
+  const ultimos=new Map(), serial=new Map(), ramificacoes=new Map();
+  function chave(dono,tenant){return 'v2|'+encodeURIComponent(tenant)+'|'+encodeURIComponent(dono);}
+  function token(){return global.crypto&&global.crypto.randomUUID?global.crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+  function sequenciar(k,fn){
+    const atual=(serial.get(k)||Promise.resolve()).catch(function(){}).then(fn);
+    serial.set(k,atual);
+    return atual.finally(function(){if(serial.get(k)===atual)serial.delete(k);});
+  }
+  function recibo(r){return {id:r.id,geracao:r.geracao||r.quando};}
+  function igual(a,b){return !!(a&&b&&a.id===b.id&&a.geracao===b.geracao);}
+  function legadoCompativel(r,dono,tenant){
+    if(!r||!r.estado||r.donoId!==dono)return false;
+    let provados=0;
+    for(const lista of Object.values(r.estado).concat([r.basesCAS||[]])){
+      if(!Array.isArray(lista))continue;
+      for(const item of lista){
+        if(!item||typeof item!=='object')continue;
+        const t=item.tenantId||item.tenant_id;
+        if(t&&t!==tenant)return false;
+        if(t===tenant)provados++;
+      }
+    }
+    return provados>0;
+  }
 
   function disponivel() { return !!global.indexedDB; }
 
@@ -73,49 +97,71 @@
     return partes.join(', ');
   }
 
-  /* Grava a fila. Nunca rejeita: se o IndexedDB falhar, o envio tem de
-     continuar mesmo assim — uma fila que não pôde ser gravada é pior do que
-     antes, mas travar o envio por causa dela seria pior ainda. */
-  function guardar(estado, donoId, basesCAS) {
-    if (!disponivel() || !estado) return Promise.resolve(false);
-    return abrir().then(function (db) {
-      const tx = db.transaction([LOJA], 'readwrite');
-      tx.objectStore(LOJA).put({
-        id: CHAVE, quando: new Date().toISOString(),
-        donoId: donoId || '', versao: (global.IADVersao || {}).numero || '',
-        estado: estado,
-        basesCAS: Array.isArray(basesCAS) ? basesCAS : []
-      });
-      return new Promise(function (resolve) {
-        tx.oncomplete = function () { resolve(true); };
-        tx.onerror = function () { resolve(false); };
-      });
-    }).catch(function () { return false; });
+  /* P0 PERF-42: escopo por usuário e empresa; limpeza condicionada ao
+     recibo exato. Outra aba preserva uma ramificação, sem substituir a fila. */
+  function guardar(estado,donoId,basesCAS,tenantId){
+    if(!disponivel()||!estado||!donoId||!tenantId)return Promise.resolve(false);
+    const k=chave(donoId,tenantId);
+    return sequenciar(k,()=>abrir().then(db=>new Promise((resolve,reject)=>{
+      const tx=db.transaction([LOJA],'readwrite'),loja=tx.objectStore(LOJA);
+      const req=loja.get(k);let novo,conflito=false;
+      req.onsuccess=function(){
+        const atual=req.result;
+        conflito=ramificacoes.has(k)||!!(atual&&!igual(recibo(atual),ultimos.get(k)));
+        if(conflito&&!ramificacoes.has(k))ramificacoes.set(k,k+'|conflito|'+token());
+        novo={id:conflito?ramificacoes.get(k):k,geracao:token(),quando:new Date().toISOString(),
+          donoId,tenantId,versao:(global.IADVersao||{}).numero||'',estado,
+          basesCAS:Array.isArray(basesCAS)?basesCAS:[]};
+        loja.put(novo);
+        if(conflito)loja.put({id:k+'|bloqueio',donoId,tenantId});
+      };
+      tx.oncomplete=function(){
+        if(conflito){reject(Error('Outra aba tem alterações offline; ambas preservadas para conciliação.'));return;}
+        if(!novo){reject(Error('Snapshot não confirmado.'));return;}
+        const r=recibo(novo);ultimos.set(k,r);resolve(r);
+      };
+      tx.onerror=tx.onabort=function(){reject(tx.error||Error('Falha ao gravar fila offline.'));};
+    })));
   }
-
-  /* Devolve a fila deste dono, ou null. Fila de outro login não volta: é
-     carteira de outra pessoa, e ressuscitá-la aqui seria o vazamento entre
-     empresas de novo. */
-  function ler(donoId) {
-    if (!disponivel()) return Promise.resolve(null);
-    return abrir().then(function (db) {
-      return promessa(db.transaction([LOJA], 'readonly').objectStore(LOJA).get(CHAVE));
-    }).then(function (r) {
-      if (!r || !r.estado) return null;
-      if (donoId && r.donoId && r.donoId !== donoId) return null;
+  function ler(donoId,tenantId){
+    if(!disponivel()||!donoId||!tenantId)return Promise.resolve(null);
+    const k=chave(donoId,tenantId);
+    return sequenciar(k,()=>abrir().then(db=>{
+      const loja=db.transaction([LOJA],'readonly').objectStore(LOJA);
+      return Promise.all([promessa(loja.get(k)),promessa(loja.get(CHAVE)),promessa(loja.get(k+'|bloqueio'))]);
+    }).then(([atual,legado,bloqueio])=>{
+      if(bloqueio)throw Error('Cópias offline concorrentes; recuperação automática bloqueada.');
+      if(atual&&(atual.donoId!==donoId||atual.tenantId!==tenantId||!atual.estado))throw Error('Identidade da fila divergente.');
+      const compativel=legadoCompativel(legado,donoId,tenantId);
+      if(atual&&compativel)throw Error('Cópia legada e atual preservadas para conciliação.');
+      if(!atual&&!compativel&&legado&&legado.donoId===donoId)
+        throw Error('Cópia legada sem prova de tenant; preservada para conciliação.');
+      const r=atual||(compativel?legado:null);
+      if(r)ultimos.set(k,recibo(r));
       return r;
-    }).catch(function () { return null; });
+    }));
   }
-
-  function limpar() {
-    if (!disponivel()) return Promise.resolve();
-    return abrir().then(function (db) {
-      const tx = db.transaction([LOJA], 'readwrite');
-      tx.objectStore(LOJA).delete(CHAVE);
-      return new Promise(function (resolve) {
-        tx.oncomplete = resolve; tx.onerror = resolve;
-      });
-    }).catch(function () {});
+  function limpar(donoId,tenantId,esperado){
+    if(!disponivel()||!donoId||!tenantId||!esperado)return Promise.resolve(false);
+    const k=chave(donoId,tenantId);
+    if(esperado.id!==k&&esperado.id!==CHAVE)return Promise.resolve(false);
+    return sequenciar(k,()=>abrir().then(db=>new Promise((resolve,reject)=>{
+      const tx=db.transaction([LOJA],'readwrite'),loja=tx.objectStore(LOJA);
+      const lock=loja.get(k+'|bloqueio');let ok=false;
+      lock.onsuccess=function(){
+        if(lock.result)return;
+        const req=loja.get(esperado.id);
+        req.onsuccess=function(){
+          const r=req.result;
+          if(!r){ok=true;return;}
+          const autorizado=esperado.id===CHAVE?legadoCompativel(r,donoId,tenantId):
+            r.donoId===donoId&&r.tenantId===tenantId;
+          if(autorizado&&igual(recibo(r),esperado)){loja.delete(r.id);ok=true;}
+        };
+      };
+      tx.oncomplete=function(){if(ok&&igual(ultimos.get(k),esperado))ultimos.delete(k);resolve(ok);};
+      tx.onerror=tx.onabort=function(){reject(tx.error||Error('Falha ao limpar fila offline.'));};
+    })));
   }
 
   global.IADPendencias = { disponivel, guardar, ler, limpar, resumir };

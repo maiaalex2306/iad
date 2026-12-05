@@ -1757,7 +1757,7 @@
          não o que guardar. Se o servidor já tem tudo, ela não representa
          trabalho perdido nenhum — e anunciá-la seria o aviso errado mais uma
          vez. Some em silêncio, que é o que ela merece. */
-      if (N.haMudancas && !N.haMudancas()) return S.limparFila();
+      /* Store atual não prova que o snapshot offline foi confirmado. */
       /* Os números saíram da faixa, e a razão é que eles mentiam.
 
          `resumir` conta a cópia guardada — e a cópia é da CARTEIRA INTEIRA,
@@ -1800,14 +1800,9 @@
       const naCopia = quantos(fila.estado);
       const noAparelho = quantos(Store.obter());
 
-      if (naCopia < noAparelho) {
-        /* Nada de `substituir`: o aparelho vence. A cópia some, porque uma
-           cópia menor do que o original só pode atrapalhar o próximo
-           arranque. E o envio acontece assim mesmo — o que não subiu está no
-           estado que ficou. */
-        return S.limparFila().then(function () {
-          return N.empurrar().then(function () { render(); }, function () { render(); });
-        });
+      if(naCopia<noAparelho||(noAparelho>0&&JSON.stringify(fila.estado)!==JSON.stringify(Store.obter()))){
+        S.marcarNaFila(true);
+        throw Error('Cópia offline e carteira em memória divergentes; ambas preservadas.');
       }
 
       S.marcarNaFila(true);
@@ -1818,7 +1813,8 @@
       if (Store.restaurarBasesRemotasPendentes)
         Store.restaurarBasesRemotasPendentes(fila.basesCAS || []);
       return N.empurrar().then(function (r) {
-        return S.limparFila().then(function () {
+        return S.limparFila().then(function (ok) {
+          if(ok===false)throw Error('Geração offline mudou; cópia preservada.');
           /* ---------- SÓ FALA SE ALGUMA COISA SUBIU ----------
 
              A faixa aparecia em TODA entrada, dizendo "subi o que tinha
@@ -1871,8 +1867,9 @@
           ' — está guardado neste aparelho e o app continua tentando sozinho.',
           { botao: true });
         render();
+        throw e;
       });
-    }, function () {});
+    });
   }
 
   /* A carteira desce do servidor em segundo plano, e durante alguns segundos
