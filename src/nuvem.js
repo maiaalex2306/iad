@@ -256,12 +256,16 @@
       throw new Error('Fila CAS fora da empresa do usuário.');
     if (!global.IADCASQueue || !global.IADCAS)
       throw new Error('Módulos CAS v273 indisponíveis.');
-    return global.IADCASQueue.create(global.localStorage,
+    const fila=global.IADCASQueue.create(global.localStorage,
       { userId:u.id, tenantId:destino },
       function(op) {
         const contextoInicial=sessao();
         if(!contextoInicial||!contextoInicial.user||contextoInicial.user.id!==op.userId||!contextoInicial.perfil||contextoInicial.perfil.tenant_id!==p.tenant_id||contextoInicial.perfil.papel!==p.papel)
           throw Error('Sessão alterada antes do CAS.');
+        /* Patch legado de inicialização não pode limpar campos atuais. A
+           conciliação por GET preserva os dados e a operação original. */
+        if(fila.importacaoLegada&&fila.importacaoLegada(op))
+          return Promise.resolve({estado:'importacao_legada_pendente'});
         return chamar('/rest/v1/rpc/iad_oportunidade_cas_idempotente', {
           metodo:'POST',
           corpo:{ p_id:op.recordId, p_tenant_id:op.tenantId,
@@ -304,6 +308,7 @@
           });
         });
       });
+    return fila;
   }
   function enfileirarEdicaoCAS(op) {
     const s = sessao();
@@ -436,7 +441,7 @@
       /* Um ACK perdido também pode aparecer como sem_confirmação, apesar de
          o patch já estar integralmente aplicado. A conciliação continua
          exclusivamente por GET + prova de todos os campos; nunca faz rebase. */
-      if(!/Conflito de revisão no servidor|Operação CAS ainda sem confirmação do servidor/i.test(mensagem))throw erro;
+      if(!/Conflito de revisão no servidor|Operação CAS ainda sem confirmação do servidor|CAS ACK sem revisão válida/i.test(mensagem))throw erro;
       return conciliarCASJaAplicadasSomenteLeitura().then(function(resultado) {
         if(!resultado.reconhecidas&&!resultado.recibosConciliados)throw erro;
         /* Se restarem operações, elas serão tratadas normalmente pelo CAS,
@@ -652,8 +657,8 @@
         if(!pendentes.length)return Promise.resolve();
         const op=pendentes[0];resultado.verificadas++;
         return ler(op).then(function(remote){
-          if(aceitarImportacoesLegadas===true&&fila.provaImportacaoLegada&&fila.provaImportacaoLegada(op,remote,true)){
-            fila.arquivarImportacaoComprovada(op.operationId,remote,true);
+          if(fila.provaImportacaoLegada&&fila.provaImportacaoLegada(op,remote,aceitarImportacoesLegadas===true)){
+            fila.arquivarImportacaoComprovada(op.operationId,remote,aceitarImportacoesLegadas===true);
             resultado.reconhecidas++;
             return reconhecerCabeca();
           }

@@ -244,3 +244,13 @@ test('importação de revisão zero comprovada sem recibo é arquivada sem escri
  assert.equal(q.provaImportacaoLegada(x,same,true),true);
  q.arquivarImportacaoComprovada(x.operationId,same,true);assert.equal(q.pending().length,0);
 });
+
+test('adapter refuses to POST a legacy initialization patch even with compatible revision',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync('src/nuvem.js','utf8'),start=source.indexOf('  function filaCASDaSessao(tenantId) {'),end=source.indexOf('  function enfileirarEdicaoCAS(op) {',start);
+ const {x}=importFixture();let posts=0;
+ const ctx={global:{IADCAS:{},IADCASQueue:Queue,localStorage:storage()},sessao:()=>({user:{id:'user-a'},perfil:{tenant_id:'tenant-a',papel:'gestor'}}),chamar:async()=>{posts++;throw Error('POST prohibited');},Promise,Error,Array,Number,String,encodeURIComponent};
+ vm.runInNewContext(source.slice(start,end)+'globalThis.make=filaCASDaSessao;',ctx);
+ const q=ctx.make('tenant-a');q.enqueue(x);
+ const r=await q.flushIndependentes();assert.equal(r.reason,'importacao_legada_pendente');assert.equal(posts,0);assert.equal(q.pending().length,1);
+});

@@ -20,7 +20,7 @@ function subject({remote=[{id:'record-1',tenant_id:'tenant-a',revisao:8}],rpc='c
  };
  vm.runInNewContext(source.slice(start,end)+'globalThis.make=filaCASDaSessao;',context);
  const queue=context.make('tenant-a');
- return {call:()=>capture({tenantId:'tenant-a',recordId:'record-1',expectedRevision:7,operationId:'op-1',patch:{etapa:'proposta'}}),
+ return {call:()=>capture({userId:'user-a',tenantId:'tenant-a',recordId:'record-1',expectedRevision:7,operationId:'op-1',patch:{etapa:'proposta'}}),
    paths,queue,context};
 }
 test('remote revision advanced under authenticated tenant RLS yields verified conflict',async()=>{
