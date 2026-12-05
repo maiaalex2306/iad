@@ -29,3 +29,18 @@ test('chaves ficam no Edge Function e o frontend nunca recebe segredo',()=>{
  assert.doesNotMatch(code,/console\.log\(prov\.chave\)/);
  assert.match(code,/function responderIA|const responderIA/);
 });
+
+test('secret legado de Opus nao substitui Sonnet 5.5 sem opt-in explicito',()=>{
+ const m=/export function resolverModeloPrincipal\(id: string, configurado: string, permitirOpus: boolean\): string \{([\s\S]*?)\n\}/.exec(code);
+ assert.ok(m,'resolver de modelos deve ser puro e testavel');
+ const resolver=new Function('CATALOGO','id','configurado','permitirOpus',m[1]);
+ const catalogo={anthropic:{modelo:'claude-sonnet-5-5'},openai:{modelo:'gpt-5'},groq:{modelo:'openai/gpt-oss-120b'}};
+ const f=(id,configurado,optin=false)=>resolver(catalogo,id,configurado,optin);
+ assert.equal(f('anthropic','claude-opus-5'),'claude-sonnet-5-5');
+ assert.equal(f('anthropic','claude-opus-5',true),'claude-opus-5');
+ assert.equal(f('anthropic','claude-sonnet-5-5'),'claude-sonnet-5-5');
+ assert.equal(f('anthropic',''),'claude-sonnet-5-5');
+ assert.equal(f('openai','gpt-5.2'),'gpt-5.2');
+ assert.match(code,/modelo: resolverModeloPrincipal\(id, segredo\('IA_MODELO_' \+ sufixo\), segredo\('IA_PERMITIR_OPUS'\) === 'true'\)/);
+ assert.match(code,/modelo: resolverModeloPrincipal\(velhoId, segredo\('IA_MODELO'\), segredo\('IA_PERMITIR_OPUS'\) === 'true'\)/);
+});
