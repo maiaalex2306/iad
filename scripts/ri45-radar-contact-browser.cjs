@@ -62,9 +62,10 @@ const server=http.createServer((req,res)=>{
    });
    await page.locator('#iad-ri-root .iad-ri-radar-count').waitFor();
    assert.match(await page.locator('#iad-ri-root .iad-ri-radar-count').textContent(),/12 de 19 registros/);
-   assert.match(await page.locator('#iad-ri-root .iad-ri-radar-today').textContent(),/Entradas de hoje \(18\)/);
+   const botaoHoje=page.locator('#iad-ri-root').getByRole('button',{name:/^Entradas de hoje \(/});
+   assert.match(await botaoHoje.textContent(),/Entradas de hoje \(18\)/);
    assert.equal(await page.locator('#iad-ri-root .iad-ri-radar-card').count(),12);
-   await page.locator('#iad-ri-root .iad-ri-radar-today').click();
+   await botaoHoje.click();
    assert.match(await page.locator('#iad-ri-root .iad-ri-radar-count').textContent(),/12 de 18 registros/);
    await page.locator('#iad-ri-root .iad-ri-radar-more').click();
    assert.equal(await page.locator('#iad-ri-root .iad-ri-radar-card').count(),18);
