@@ -43,10 +43,22 @@ test('campo historico ausente ou undefined nao e inventado no patch',()=>{
  }
 });
 test('protecao CAS append-only continua bloqueando historico ausente, nulo ou encurtado',()=>{
- assert.match(source,/if\(k==='historicoNutricao'\)/);
+ assert.match(source,/if\(k==='historicoNutricao' \|\| k==='historico_nutricao'\)/);
  assert.match(source,/if\(!Array\.isArray\(recebido\) \|\|/);
  assert.match(source,/recebido\.length<anterior\.length/);
  assert.match(source,/anterior\.some\(function\(evento,i\)/);
  assert.match(source,/return enfileirarEdicaoCAS\(/);
  assert.match(source,/if\(!ack\)/);
+});
+
+test('aliases misturados nao perdem historico valido por NULL legado',()=>{
+ const evento=[{motivo:'Sem orçamento neste ciclo',revisarEm:'2027-02-14'}];
+ for(const entrada of [
+  {id:'legado',historicoNutricao:evento,historico_nutricao:null},
+  {id:'legado',historico_nutricao:null,historicoNutricao:evento},
+  {id:'legado',historico_nutricao:evento,historicoNutricao:null}
+ ]){
+  const out=linha(entrada);
+  assert.deepEqual(out.historico_nutricao,evento);
+ }
 });
