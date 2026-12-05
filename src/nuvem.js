@@ -310,7 +310,11 @@
       return tenantsComFilaCAS().reduce(function(anterior,tenant) {
         return anterior.then(function(resumo) {
           const fila=filaCASDaSessao(tenant),pendentes=fila.pending();
-          return fila.flush().then(function(r) {
+          /* Um conflito de registro não deve bloquear oportunidades
+             independentes da mesma empresa nem filas de outras empresas
+             administradas pela mesma sessão. O CAS SQL continua autoridade. */
+          const drenar=fila.flushIndependentes||fila.flush;
+          return drenar().then(function(r) {
             /* Reconciliar ACKs anteriores mesmo quando a operacao seguinte
                bloqueou. Um lote parcialmente confirmado nao e perda nem
                sucesso completo: a operacao conflitante continua na fila. */
@@ -346,16 +350,28 @@
               resumo.sent+=Number(r&&r.sent||0);
               if(r && (r.blocked||r.busy)) {
                 const motivo=String(r.reason||'').toLowerCase();
-                const detalhe=motivo==='conflito' ? 'Conflito de revisão no servidor.' :
-                  r.busy ? 'Fila CAS em processamento.' :
-                  'Operação CAS ainda sem confirmação do servidor.';
-                throw new Error(detalhe+' Edições pendentes preservadas; não limpe os dados do navegador.');
+                if(!r.busy&&(motivo==='conflito'||motivo==='conflito_ou_inacessivel')) {
+                  /* A edição conflitante fica na fila. Continuar as demais
+                     empresas; o erro somente sobe após a conciliação dos ACKs. */
+                  resumo.conflitos+=(Number(r.gruposBloqueados)||1);
+                  return resumo;
+                }
+                throw new Error('Operação CAS ainda sem confirmação do servidor. '+
+                  'Edições pendentes preservadas; não limpe os dados do navegador.');
               }
               return resumo;
             });
           });
         });
-      },Promise.resolve({sent:0,blocked:false}));
+      },Promise.resolve({sent:0,blocked:false,conflitos:0})).then(function(resumo) {
+        if(resumo.conflitos) {
+          throw new Error('Conflito de revisão no servidor. '+
+            resumo.conflitos+' registro(s) aguardam resolução; '+
+            'operações independentes confirmadas e preservadas com ACK durável. '+
+            'Não limpe os dados do navegador.');
+        }
+        return resumo;
+      });
     } catch(e) { return Promise.reject(e); }
   }
 
