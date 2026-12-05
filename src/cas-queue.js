@@ -59,13 +59,15 @@
     /* P0: só reconhecer uma edição como satisfeita quando o estado
        remoto comprova TODOS os campos do patch, a identidade/tenant
        coincidem e a revisão remota avançou. Nunca sobrescrever servidor. */
-    function satisfazRemoto(op,remote){
+    function satisfazRemoto(op,remote,provaNoOp){
       if(!op||!remote||op.table!=='oportunidades'||
         String(remote.id)!==String(op.recordId)||
         String(remote.tenant_id)!==tenant||
+        remote.revisao==null||op.expectedRevision==null||
         !Number.isSafeInteger(Number(remote.revisao))||
         !Number.isSafeInteger(Number(op.expectedRevision))||
-        Number(remote.revisao)<=Number(op.expectedRevision)||
+        Number(remote.revisao)<Number(op.expectedRevision)||
+        (!provaNoOp&&Number(remote.revisao)===Number(op.expectedRevision))||
         !op.patch||typeof op.patch!=='object'||Array.isArray(op.patch))return false;
       const keys=Object.keys(op.patch);
       if(!keys.length)return false;
@@ -81,7 +83,9 @@
       }
       return keys.every(function(k){
         return !['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].includes(k)&&
-          Object.prototype.hasOwnProperty.call(remote,k)&&igual(op.patch[k],remote[k]);
+          Object.prototype.hasOwnProperty.call(remote,k)&&
+          (igual(op.patch[k],remote[k])||
+           (provaNoOp&&op.patch[k]===null&&((k==='orientacao'&&remote[k]!==null&&typeof remote[k]==='object'&&!Array.isArray(remote[k]))||(k==='historico_nutricao'&&Array.isArray(remote[k])))));
       });
     }
     function reconhecerAplicada(operationId,remote){
@@ -294,7 +298,7 @@
           });
           /* Uma falha HTTP, timeout ou token vencido deve interromper:
              nunca transformar erro de comunicação em conflito de revisão. */
-          const res=prior?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
+          const res=prior&&Number(prior.revisaoAtual)>Number(op.expectedRevision)?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
           if(!res||res.estado!=='ok') {
             if(res&&res.estado==='conflito') {
               bloqueados.add(grupo);
@@ -309,7 +313,9 @@
           const novaRevisao=res.revisao_atual==null?NaN:Number(res.revisao_atual);
           if(!Number.isSafeInteger(novaRevisao)||
              !Number.isSafeInteger(Number(op.expectedRevision))||
-             novaRevisao<=Number(op.expectedRevision))
+             novaRevisao<Number(op.expectedRevision)||
+             (novaRevisao===Number(op.expectedRevision)&&
+               (!res.provaRemota||Number(res.provaRemota.revisao)!==novaRevisao||!satisfazRemoto(op,res.provaRemota,true))))
             throw Error('CAS ACK sem revisão válida; operação preservada.');
           const latest=load();
           const indice=latest.findIndex(function(x) {return x.operationId===op.operationId;});

@@ -266,6 +266,18 @@
             p_operation_id:op.operationId }
         }).then(function(r) {
           const resultado=Array.isArray(r)?r[0]:null;
+          if(resultado&&resultado.estado==='ok'&&resultado.revisao_atual!=null&&Number(resultado.revisao_atual)===Number(op.expectedRevision)) {
+            /* RPC autorizada e recibo idempotente sem alteração de dados:
+               confirmar exclusivamente por leitura integral, no mesmo contexto. */
+            const assinatura=sessao();
+            return chamar('/rest/v1/oportunidades?select=*&id=eq.'+encodeURIComponent(op.recordId)+'&tenant_id=eq.'+encodeURIComponent(op.tenantId)+'&limit=1').then(function(rows){
+              const s=sessao();
+              if(!assinatura||!s||!s.user||!assinatura.user||s.user.id!==assinatura.user.id||!s.perfil||!assinatura.perfil||s.perfil.tenant_id!==assinatura.perfil.tenant_id||s.perfil.papel!==assinatura.perfil.papel)
+                throw Error('Sessão alterada durante confirmação CAS.');
+              if(!Array.isArray(rows)||rows.length!==1)return resultado;
+              return Object.assign({},resultado,{provaRemota:rows[0]});
+            });
+          }
           if(!resultado||resultado.estado!=='conflito_ou_inacessivel')
             return resultado;
           /* SECURITY: a RPC retorna o mesmo estado para revisão antiga OU
@@ -357,7 +369,10 @@
                   encodeURIComponent(op.tenantId) + '&limit=1').then(function(rows) {
                     if(!Array.isArray(rows)||rows.length!==1)
                       throw Error('CAS confirmado, mas oportunidade não pode ser reconciliada.');
-                    const remote=paraApp(rows[0]);
+                    const raw=rows[0];
+                    if(String(raw.id)!==String(op.recordId)||String(raw.tenant_id)!==String(op.tenantId)||raw.revisao==null||!Number.isSafeInteger(Number(raw.revisao))||x.revisaoAtual==null||!Number.isSafeInteger(Number(x.revisaoAtual))||Number(raw.revisao)<Number(x.revisaoAtual))throw Error('ACK não conciliado; recibo preservado.');
+                    if(Number(x.revisaoAtual)===Number(op.expectedRevision)&&!fila.satisfazRemoto(op,raw,true))throw Error('ACK sem alteração não comprovado; recibo preservado.');
+                    const remote=paraApp(raw);
                     if(Store.memorizarRevisoesRemotas)Store.memorizarRevisoesRemotas([remote]);
                     const local=(Store.obter().oportunidades||[]).find(function(z) {
                       return z.id===op.recordId&&z.tenantId===op.tenantId;
@@ -1436,6 +1451,7 @@
         if (!Array.isArray(saida.historico_nutricao)) saida.historico_nutricao = [];
         return;
       }
+      if (paraColuna(campo)==='orientacao'&&valor===null) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
     saida.tenant_id = tenantId;
@@ -2099,6 +2115,7 @@
                    }) ||
                    JSON.stringify(anterior)===JSON.stringify(recebido)) continue;
               }
+              if(paraColuna(k)==='orientacao'&&(!registro||registro[k]==null))continue;
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)

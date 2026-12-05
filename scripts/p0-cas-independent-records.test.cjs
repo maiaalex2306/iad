@@ -201,3 +201,16 @@ test('ACK de sucesso sem revisão numérica monotônica nunca remove uma ediçã
   assert.equal(q.pendingAcks().length,0,'recibo não pode ser fabricado');
  }
 });
+
+test('ACK igual à revisão só reconhecido mediante prova remota integral autorizada',async()=>{
+ for(const proof of [null,{id:'other',tenant_id:'tenant-a',revisao:4,etapa:'proposta-1'},{id:'a',tenant_id:'tenant-b',revisao:4,etapa:'proposta-1'},{id:'a',tenant_id:'tenant-a',revisao:4,etapa:'divergente'},{id:'a',tenant_id:'tenant-a',revisao:null,etapa:'proposta-1'}]){
+  const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:proof}));
+  q.enqueue(op(1,'a'));await assert.rejects(q.flushIndependentes(),/ACK sem revisão válida/);assert.equal(q.pending().length,1);
+ }
+ const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:{id:'a',tenant_id:'tenant-a',revisao:4,etapa:'proposta-1'}}));
+ q.enqueue(op(1,'a'));assert.equal((await q.flushIndependentes()).sent,1);assert.equal(q.pending().length,0);assert.equal(q.pendingAcks().length,1);
+});
+test('ACK legado NULL orientação preserva valor remoto somente com recibo e prova',async()=>{
+ const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:{id:'a',tenant_id:'tenant-a',revisao:4,orientacao:{preservada:true}}}));
+ q.enqueue({...op(1,'a'),patch:{orientacao:null}});assert.equal((await q.flushIndependentes()).sent,1);assert.equal(q.pendingAcks().length,1);
+});
