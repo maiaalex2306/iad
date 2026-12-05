@@ -1427,7 +1427,10 @@
          jamais envia NULL para a coluna NOT NULL. Em criação, [] representa
          histórico ainda vazio; na edição CAS, a proteção abaixo impede
          apagar eventos já confirmados no servidor. */
-      if (campo === 'historicoNutricao' && valor === null) {
+      /* Backups legados podem conter a grafia snake_case. Ambos os nomes
+         devem obedecer à mesma regra; nunca transmitir NULL explícito para
+         o histórico obrigatório. Atualizações existentes usam CAS append-only. */
+      if (paraColuna(campo) === 'historico_nutricao' && valor === null) {
         saida.historico_nutricao = [];
         return;
       }
