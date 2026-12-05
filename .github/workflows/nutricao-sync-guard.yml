@@ -1,0 +1,30 @@
+name: Nutrition history — zero-loss sync contract
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'src/config.js'
+      - 'sw.js'
+      - 'scripts/nutricao-null-sync-guard.test.cjs'
+      - '.github/workflows/nutricao-sync-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  no-loss:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax and nutrition history contract
+        run: |
+          node --check src/nuvem.js
+          node --check scripts/nutricao-null-sync-guard.test.cjs
+          node --test scripts/nutricao-null-sync-guard.test.cjs
+      - name: Require version parity for PWA
+        run: |
+          node -e "const fs=require('fs'); const a=fs.readFileSync('src/config.js','utf8').match(/numero: '([^']+)'/); const b=fs.readFileSync('sw.js','utf8').match(/const CACHE = 'iad-crm-([^']+)'/); if(!a||!b||a[1]!==b[1])process.exit(1);"
