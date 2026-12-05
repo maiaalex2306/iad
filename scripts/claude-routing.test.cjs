@@ -21,7 +21,7 @@ test('Haiku é usado para lote LH; análises profundas continuam usando modelo p
  assert.match(code,/const usaRapido = tipo === 'segmentos' \|\| tipo === 'pessoas'/);
  assert.match(code,/tipo === 'intencao' \|\| tipo === 'linkedin_comment_draft'/);
  assert.match(code,/\(tipo === 'plano' && !!ctx\.etapaNova\)/);
- assert.match(code,/chamarIA\(promptDe\(tipo, ctx\), entrada, tetoDeSaida\(tipo, quantosLeads\), usaRapido, quem\)/);
+ assert.match(code,/chamarIA\(promptDe\(tipo, ctx\), entrada, tetoDeSaida\(tipo, quantosLeads\), primeiroRapido, quem\)/);
 });
 test('chaves ficam no Edge Function e o frontend nunca recebe segredo',()=>{
  assert.match(code,/Deno\.env\.get\(nome\)/);
