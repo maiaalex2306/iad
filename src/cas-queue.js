@@ -268,7 +268,67 @@
       mapa.set(key,compartilhada);
       return compartilhada;
     }
-    return Object.freeze({enqueue,flush,
+    /* P0 CAS v286.111 — drenagem segura por REGISTRO.
+       Uma operação com conflito de revisão não impede alterações de outras
+       oportunidades. A ordem original de um MESMO registro é inviolável.
+       Falha de rede/timeout não é conflito comprovado: interromper tudo.
+       Recibos ACK são persistidos ANTES da remoção, sem sobrescrever remoto.
+       Compatibilidade: flush() mantém o comportamento antigo para consumidores
+       e testes legados até o fluxo de migração ser homologado. */
+    function flushIndependentes() {
+      const mapa=voos();
+      if(mapa.has(key)) return mapa.get(key);
+      const tentativa=(async function(){
+        let sent=0;
+        const acks=[],bloqueados=new Set();
+        for(;;) {
+          const fila=load();
+          const op=fila.find(function(x) {
+            if(!x.table||!x.recordId)throw Error('Operação CAS sem identidade do registro; fila preservada.');
+            return !bloqueados.has(String(x.table)+'|'+String(x.recordId));
+          });
+          if(!op)break;
+          const grupo=String(op.table)+'|'+String(op.recordId);
+          const prior=receipts().find(function(x) {
+            return x.operation.operationId===op.operationId;
+          });
+          /* Uma falha HTTP, timeout ou token vencido deve interromper:
+             nunca transformar erro de comunicação em conflito de revisão. */
+          const res=prior?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
+          if(!res||res.estado!=='ok') {
+            if(res&&(res.estado==='conflito'||res.estado==='conflito_ou_inacessivel')) {
+              bloqueados.add(grupo);
+              continue;
+            }
+            return {sent,blocked:true,reason:res&&res.estado||'sem_confirmacao',
+              acks,gruposBloqueados:bloqueados.size};
+          }
+          const latest=load();
+          const indice=latest.findIndex(function(x) {return x.operationId===op.operationId;});
+          if(indice<0||JSON.stringify(latest[indice])!==JSON.stringify(op))
+            throw Error('Fila alterada durante envio CAS; preservar operação e recibo.');
+          /* Comprovadamente é a primeira operação ainda pendente do registro.
+             Nunca permitir que duas alterações do mesmo registro troquem de ordem. */
+          if(latest.slice(0,indice).some(function(x) {
+            return x.table===op.table&&x.recordId===op.recordId;
+          }))throw Error('Ordem do registro CAS alterada; operação preservada.');
+          persistReceipt(op,res.revisao_atual);
+          latest.splice(indice,1);
+          save(latest);
+          sent++;
+          acks.push({operationId:op.operationId,revisaoAtual:res.revisao_atual});
+        }
+        return {sent,blocked:bloqueados.size>0,
+          reason:bloqueados.size?'conflito':'',
+          acks,gruposBloqueados:bloqueados.size};
+      })();
+      const compartilhada=tentativa.finally(function(){
+        if(mapa.get(key)===compartilhada)mapa.delete(key);
+      });
+      mapa.set(key,compartilhada);
+      return compartilhada;
+    }
+    return Object.freeze({enqueue,flush,flushIndependentes,
       pending:()=>load().map(x=>JSON.parse(JSON.stringify(x))),
       pendingAcks:()=>receipts().map(x=>JSON.parse(JSON.stringify(x))),
       confirmAck:confirmReceipt,
