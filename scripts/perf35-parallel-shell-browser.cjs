@@ -11,7 +11,7 @@ const root=path.resolve(__dirname,'..');
 const target=new Set(['src/config.js','src/performance.js','src/localidades.js','src/playbook.js']);
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const tags=[...html.matchAll(/<script defer src="(src\/[^"]+\.js)"><\/script>/g)].map(x=>x[1]);
-assert.equal(tags.length,35,'PERF-36B1: shell deve declarar 35 scripts defer em ordem');
+assert.equal(tags.length,36,'PERF-36B1: shell deve declarar 36 scripts defer em ordem');
 assert.ok(!tags.includes('src/documentos.js') && !tags.includes('src/seed.js'),
   'módulos opcionais não devem bloquear o carregamento inicial');
 assert.equal(tags[0],'src/config.js');

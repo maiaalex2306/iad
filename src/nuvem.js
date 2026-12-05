@@ -264,7 +264,28 @@
           corpo:{ p_id:op.recordId, p_tenant_id:op.tenantId,
             p_revisao:op.expectedRevision, p_patch:op.patch,
             p_operation_id:op.operationId }
-        }).then(function(r) { return Array.isArray(r) ? r[0] : null; });
+        }).then(function(r) {
+          const resultado=Array.isArray(r)?r[0]:null;
+          if(!resultado||resultado.estado!=='conflito_ou_inacessivel')
+            return resultado;
+          /* SECURITY: a RPC retorna o mesmo estado para revisão antiga OU
+             falta de acesso. Sem leitura remota AUTORIZADA e prova de que a
+             revisão avançou, não liberar outras gravações da sessão como se
+             fosse apenas concorrência legítima. A leitura respeita RLS e
+             nunca tenta escrita, rebase ou mudança de tenant. */
+          const busca='/rest/v1/oportunidades?select=id,tenant_id,revisao'+
+            '&id=eq.'+encodeURIComponent(op.recordId)+
+            '&tenant_id=eq.'+encodeURIComponent(op.tenantId)+'&limit=1';
+          return chamar(busca).then(function(linhas) {
+            const remoto=Array.isArray(linhas)&&linhas.length===1?linhas[0]:null;
+            const revisao=remoto&&Number(remoto.revisao);
+            if(remoto&&String(remoto.id)===String(op.recordId)&&
+              String(remoto.tenant_id)===String(op.tenantId)&&
+              Number.isSafeInteger(revisao)&&revisao>op.expectedRevision)
+              return {estado:'conflito'};
+            return {estado:'permissao_ou_registro_indisponivel'};
+          });
+        });
       });
   }
   function enfileirarEdicaoCAS(op) {
@@ -282,7 +303,8 @@
       })) throw new Error('Campo protegido no CAS SQL.');
       const fila=filaCASDaSessao(validada.tenantId);
       fila.enqueue(validada);
-      return fila.flush();
+      /* Uma oportunidade bloqueada não impede o ACK de outra. */
+      return fila.flushIndependentes?fila.flushIndependentes():fila.flush();
     } catch(e) { return Promise.reject(e); }
   }
   function tenantsComFilaCAS() {
@@ -310,7 +332,11 @@
       return tenantsComFilaCAS().reduce(function(anterior,tenant) {
         return anterior.then(function(resumo) {
           const fila=filaCASDaSessao(tenant),pendentes=fila.pending();
-          return fila.flush().then(function(r) {
+          /* Um conflito de registro não deve bloquear oportunidades
+             independentes da mesma empresa nem filas de outras empresas
+             administradas pela mesma sessão. O CAS SQL continua autoridade. */
+          const drenar=fila.flushIndependentes||fila.flush;
+          return drenar().then(function(r) {
             /* Reconciliar ACKs anteriores mesmo quando a operacao seguinte
                bloqueou. Um lote parcialmente confirmado nao e perda nem
                sucesso completo: a operacao conflitante continua na fila. */
@@ -346,16 +372,29 @@
               resumo.sent+=Number(r&&r.sent||0);
               if(r && (r.blocked||r.busy)) {
                 const motivo=String(r.reason||'').toLowerCase();
-                const detalhe=motivo==='conflito' ? 'Conflito de revisão no servidor.' :
-                  r.busy ? 'Fila CAS em processamento.' :
-                  'Operação CAS ainda sem confirmação do servidor.';
-                throw new Error(detalhe+' Edições pendentes preservadas; não limpe os dados do navegador.');
+                if(!r.busy&&motivo==='conflito') {
+                  /* A edição conflitante fica na fila. Continuar as demais
+                     empresas; o erro somente sobe após a conciliação dos ACKs. */
+                  resumo.conflitos+=(Number(r.gruposBloqueados)||1);
+                  return resumo;
+                }
+                const detalhe='Operação CAS ainda sem confirmação do servidor.';
+                throw new Error(detalhe+' Edições pendentes preservadas; '+
+                  'não limpe os dados do navegador.');
               }
               return resumo;
             });
           });
         });
-      },Promise.resolve({sent:0,blocked:false}));
+      },Promise.resolve({sent:0,blocked:false,conflitos:0})).then(function(resumo) {
+        if(resumo.conflitos) {
+          throw new Error('Conflito de revisão no servidor. '+
+            resumo.conflitos+' registro(s) aguardam resolução; '+
+            'operações independentes confirmadas e preservadas com ACK durável. '+
+            'Não limpe os dados do navegador.');
+        }
+        return resumo;
+      });
     } catch(e) { return Promise.reject(e); }
   }
 
@@ -2048,12 +2087,16 @@
               operationId:'cas-'+hash.toString(16)+'-'+String(linha.id),
               patch:mudancas
             }).then(function(resultado){
-              if(!resultado || resultado.blocked || resultado.busy ||
-                  !Array.isArray(resultado.acks) || !resultado.acks.length)
+              if(!resultado || resultado.busy || !Array.isArray(resultado.acks))
                 throw new Error('CAS não confirmado; operação protegida na fila local.');
+              /* Se outro registro está em conflito, só interessa o ACK
+                 verificável DESTA operação. Não rejeitar um sucesso real
+                 porque o lote contém conflito independente. */
               const ack=resultado.acks.filter(function(x){
                 return x.operationId==='cas-'+hash.toString(16)+'-'+String(linha.id);
               })[0];
+              if(!ack)
+                throw new Error('CAS desta oportunidade não confirmado; edição local preservada.');
               const novaRevisao=ack && Number(ack.revisaoAtual);
               if(!Number.isSafeInteger(novaRevisao))
                 throw new Error('Confirmação CAS incompleta; sincronização requer revisão.');

@@ -168,7 +168,13 @@
     if (!P.disponivel()) return Promise.reject(new Error('IndexedDB indisponível; não é seguro fechar a aba com alterações offline.'));
 
     const N = global.IADNuvem;
-    if (N && N.haMudancas && !N.haMudancas()) return limparFila();
+    /* Jamais remover o backup offline enquanto houver CAS sem ACK
+       conciliado, mesmo quando haMudancas() detectar nenhuma diferença
+       no Store corrente. A fila CAS e a carteira local têm ciclos distintos. */
+    const cas=N&&N.diagnosticoPendenciasCAS?N.diagnosticoPendenciasCAS():null;
+    const casProtegido=!!(cas&&(!cas.disponivel||cas.quantidade>0));
+    if (N && N.haMudancas && !N.haMudancas() && !casProtegido)
+      return limparFila();
 
     const estado = Store.obter();
     if (!temMovimento(estado)) return Promise.resolve();
@@ -243,11 +249,28 @@
     enviando = true;
     definir('salvando', '');
 
+    /* P0: conflito isolado no CAS não deve impedir as demais tabelas
+       e oportunidades independentes de serem enviadas. A pendência CAS
+       continua protegida, o indicador permanece vermelho e a fila offline
+       NÃO é apagada enquanto houver conflito. Falha de rede/autenticação
+       segue interrompendo o envio inteiro. */
+    let conflitoCAS = null;
     guardarFila()
       .then(renovarSePreciso)
-      .then(function () { return N.retomarFilaCAS ? N.retomarFilaCAS() : null; })
+      .then(function () {
+        if(!N.retomarFilaCAS)return null;
+        return N.retomarFilaCAS().catch(function(e) {
+          if(!/^Conflito de revisão no servidor\./.test(String(e&&e.message||''))) throw e;
+          conflitoCAS=e;
+          return null;
+        });
+      })
       .then(function () { return N.empurrar(); })
       .then(function (r) {
+        /* Nenhuma limpeza de IndexedDB e nenhum estado 'ocioso' enquanto
+           existir CAS não confirmado, ainda que as tabelas independentes
+           tenham subido corretamente. */
+        if(conflitoCAS)throw conflitoCAS;
         enviando = false;
         pararDeTentar();
         atrasadas = (r && r.atrasadas) || [];

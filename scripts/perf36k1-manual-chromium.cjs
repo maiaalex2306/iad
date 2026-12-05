@@ -49,7 +49,7 @@ const server = http.createServer((req, res) => {
     }));
     assert.equal(boot.moduleLoaded, false, 'Manual não pode ser baixado no boot');
     assert.equal(boot.placeholder, true, 'Rota Método mantém placeholder síncrono');
-    assert.equal(boot.scriptCount, 35, 'Shell inicial deve permanecer com 35 scripts');
+    assert.equal(boot.scriptCount, 36, 'Shell inicial deve manter 36 scripts intencionais (inclui empresa-cadastro.js)');
     const loaded = await page.evaluate(async () => {
       const results = await Promise.all([
         window.IADCarregarOpcional('IADViewsManual', 'views-manual.js'),

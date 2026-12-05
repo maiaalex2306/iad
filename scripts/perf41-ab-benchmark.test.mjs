@@ -17,7 +17,7 @@ assert(before!==after,'versões idênticas: benchmark diferencial inválido');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'iad-perf41-'));
 function load(which,source) {
  const dir=path.join(temp,which);fs.mkdirSync(dir);
- for(const name of ['opportunity-radar.mjs','conversation-intent.mjs']){
+ for(const name of ['opportunity-radar.mjs','conversation-intent.mjs','triage-state.mjs']){
   fs.copyFileSync(path.join(root,'src/ri',name),path.join(dir,name));
  }
  fs.writeFileSync(path.join(dir,'internal-cues.mjs'),source);
