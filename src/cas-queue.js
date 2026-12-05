@@ -59,13 +59,15 @@
     /* P0: só reconhecer uma edição como satisfeita quando o estado
        remoto comprova TODOS os campos do patch, a identidade/tenant
        coincidem e a revisão remota avançou. Nunca sobrescrever servidor. */
-    function satisfazRemoto(op,remote){
+    function satisfazRemoto(op,remote,provaNoOp){
       if(!op||!remote||op.table!=='oportunidades'||
         String(remote.id)!==String(op.recordId)||
         String(remote.tenant_id)!==tenant||
+        remote.revisao==null||op.expectedRevision==null||
         !Number.isSafeInteger(Number(remote.revisao))||
         !Number.isSafeInteger(Number(op.expectedRevision))||
-        Number(remote.revisao)<=Number(op.expectedRevision)||
+        Number(remote.revisao)<Number(op.expectedRevision)||
+        (!provaNoOp&&Number(remote.revisao)===Number(op.expectedRevision))||
         !op.patch||typeof op.patch!=='object'||Array.isArray(op.patch))return false;
       const keys=Object.keys(op.patch);
       if(!keys.length)return false;
@@ -81,8 +83,69 @@
       }
       return keys.every(function(k){
         return !['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].includes(k)&&
-          Object.prototype.hasOwnProperty.call(remote,k)&&igual(op.patch[k],remote[k]);
+          Object.prototype.hasOwnProperty.call(remote,k)&&
+          (igual(op.patch[k],remote[k])||
+           (provaNoOp&&op.patch[k]===null&&((k==='orientacao'&&remote[k]!==null&&typeof remote[k]==='object'&&!Array.isArray(remote[k]))||(k==='historico_nutricao'&&Array.isArray(remote[k])))));
       });
+    }
+    /* Legacy import initialized blank commercial fields alongside conversation
+       evidence. Only the exact initial-import shape qualifies. A null in
+       ordinary edits remains a real edit, never a wildcard. */
+    function importacaoLegada(op){
+      if(!op||op.table!=='oportunidades'||op.expectedRevision!==0||
+        typeof op.operationId!=='string'||!/^cas-[a-f0-9]+-/.test(op.operationId))return false;
+      const p=op.patch, vazios=['gate_liberado_por','proximo_compromisso','desfecho','nutricao','historico_nutricao','orientacao','quadro'];
+      if(!p||Object.keys(p).length!==10||!vazios.every(k=>Object.prototype.hasOwnProperty.call(p,k)&&p[k]===null))return false;
+      const dims=['problema','prioridade','impacto','criterios','stakeholders','consenso','risco','processo'];
+      if(!p.dims||Object.keys(p.dims).length!==dims.length||!dims.every(k=>p.dims[k]===0))return false;
+      if(!Array.isArray(p.eventos)||p.eventos.length!==3||!p.eventos.every(x=>x&&typeof x.id==='string')||
+        new Set(p.eventos.map(x=>x.id)).size!==3||
+        !p.eventos.some(x=>x.tipo==='sistema'&&x.titulo==='Insight comercial: formulado')||
+        !p.eventos.some(x=>x.tipo==='decision'&&x.canal==='LinkedIn')||
+        !p.eventos.some(x=>x.tipo==='sistema'&&typeof x.titulo==='string'&&x.titulo.startsWith('Conversa no LinkedIn com ')))return false;
+      return Array.isArray(p.snapshots)&&p.snapshots.length===1&&p.snapshots[0]&&p.snapshots[0].iad===0&&
+        p.snapshots[0].dims&&Object.keys(p.snapshots[0].dims).length===dims.length&&dims.every(k=>p.snapshots[0].dims[k]===0);
+    }
+    function provaImportacaoLegada(op,remote,aceitarCamposPosteriores){
+      if(!importacaoLegada(op)||!remote||String(remote.id)!==String(op.recordId)||
+         String(remote.tenant_id)!==tenant||op.userId!==user||op.tenantId!==tenant||
+         remote.revisao==null||!Number.isSafeInteger(Number(remote.revisao))||Number(remote.revisao)<0)return false;
+      const p=op.patch;
+      function igual(a,b){
+        if(Object.is(a,b))return true;
+        if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+        const keys=Object.keys(a);
+        return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&igual(a[k],b[k]));
+      }
+      if(!igual(p.dims,remote.dims)||!Array.isArray(remote.eventos)||!Array.isArray(remote.snapshots)||
+        !p.eventos.every(e=>remote.eventos.filter(r=>r&&r.id===e.id).length===1&&remote.eventos.some(r=>igual(r,e)))||
+        !p.snapshots.every(e=>remote.snapshots.some(r=>igual(r,e)))||
+        !Array.isArray(remote.historico_nutricao)||!remote.orientacao||typeof remote.orientacao!=='object'||Array.isArray(remote.orientacao))return false;
+      const campos=['gate_liberado_por','proximo_compromisso','desfecho','nutricao','quadro'];
+      return campos.every(k=>Object.prototype.hasOwnProperty.call(remote,k)&&
+        (remote[k]===null||(aceitarCamposPosteriores===true&&Number(remote.revisao)>0)));
+    }
+    /* Explicit read-only recovery archives the exact old operation before
+       removing it. Never invent a receipt or send a stale patch to the DB. */
+    function arquivarImportacaoComprovada(operationId,remote,aceitarCamposPosteriores){
+      if(voos().has(key))throw Error('Fila CAS ocupada: aguarde a transmissão.');
+      const op=load()[0];
+      if(!op||op.operationId!==operationId||!provaImportacaoLegada(op,remote,aceitarCamposPosteriores))
+        throw Error('Importação sem prova integral; edição preservada.');
+      const history=archived(),anterior=history.find(x=>x.operation.operationId===operationId);
+      if(anterior){
+        if(JSON.stringify(anterior.operation)!==JSON.stringify(op)||anterior.motivo!=='importacao_legada_comprovada')
+          throw Error('Histórico divergente; edição preservada.');
+      }else{
+        history.push({operation:JSON.parse(JSON.stringify(op)),revisaoRemota:Number(remote.revisao),
+          motivo:'importacao_legada_comprovada',camposPosterioresPreservados:aceitarCamposPosteriores===true,
+          arquivadaEm:new Date().toISOString()});
+        storage.setItem(archiveKey,JSON.stringify(history));
+      }
+      const current=load();
+      if(!current.length||JSON.stringify(current[0])!==JSON.stringify(op))throw Error('Fila alterada; recuperação interrompida.');
+      current.shift();save(current);
+      return {arquivada:true,revisao:Number(remote.revisao)};
     }
     function reconhecerAplicada(operationId,remote){
       if(voos().has(key))throw Error('Fila CAS ocupada: aguarde a transmissão.');
@@ -231,7 +294,8 @@
       if(!op||op.userId!==user||op.tenantId!==tenant||!op.operationId) throw Error('Operação CAS de outra sessão');
       const q=load();
       const previous=q.find(x=>x.operationId===op.operationId)||
-        receipts().find(x=>x.operation.operationId===op.operationId)?.operation;
+        receipts().find(x=>x.operation.operationId===op.operationId)?.operation||
+        archived().find(x=>x.motivo==='importacao_legada_comprovada'&&x.operation.operationId===op.operationId)?.operation;
       if(previous){
         if(JSON.stringify(previous)!==JSON.stringify(op)) throw Error('Idempotência divergente');
         return q.length;
@@ -294,7 +358,7 @@
           });
           /* Uma falha HTTP, timeout ou token vencido deve interromper:
              nunca transformar erro de comunicação em conflito de revisão. */
-          const res=prior?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
+          const res=prior&&Number(prior.revisaoAtual)>Number(op.expectedRevision)?{estado:'ok',revisao_atual:prior.revisaoAtual}:await send(op);
           if(!res||res.estado!=='ok') {
             if(res&&res.estado==='conflito') {
               bloqueados.add(grupo);
@@ -309,7 +373,9 @@
           const novaRevisao=res.revisao_atual==null?NaN:Number(res.revisao_atual);
           if(!Number.isSafeInteger(novaRevisao)||
              !Number.isSafeInteger(Number(op.expectedRevision))||
-             novaRevisao<=Number(op.expectedRevision))
+             novaRevisao<Number(op.expectedRevision)||
+             (novaRevisao===Number(op.expectedRevision)&&
+               (!res.provaRemota||Number(res.provaRemota.revisao)!==novaRevisao||!satisfazRemoto(op,res.provaRemota,true))))
             throw Error('CAS ACK sem revisão válida; operação preservada.');
           const latest=load();
           const indice=latest.findIndex(function(x) {return x.operationId===op.operationId;});
@@ -341,6 +407,7 @@
       pendingAcks:()=>receipts().map(x=>JSON.parse(JSON.stringify(x))),
       confirmAck:confirmReceipt,
       satisfazRemoto:satisfazRemoto,
+      importacaoLegada,provaImportacaoLegada,arquivarImportacaoComprovada,
       reconhecerAplicada:reconhecerAplicada,
       manterServidor:manterServidor,
       reaplicarLocal:reaplicarLocal,

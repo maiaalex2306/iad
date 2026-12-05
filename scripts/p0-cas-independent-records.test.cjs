@@ -201,3 +201,56 @@ test('ACK de sucesso sem revisão numérica monotônica nunca remove uma ediçã
   assert.equal(q.pendingAcks().length,0,'recibo não pode ser fabricado');
  }
 });
+
+test('ACK igual à revisão só reconhecido mediante prova remota integral autorizada',async()=>{
+ for(const proof of [null,{id:'other',tenant_id:'tenant-a',revisao:4,etapa:'proposta-1'},{id:'a',tenant_id:'tenant-b',revisao:4,etapa:'proposta-1'},{id:'a',tenant_id:'tenant-a',revisao:4,etapa:'divergente'},{id:'a',tenant_id:'tenant-a',revisao:null,etapa:'proposta-1'}]){
+  const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:proof}));
+  q.enqueue(op(1,'a'));await assert.rejects(q.flushIndependentes(),/ACK sem revisão válida/);assert.equal(q.pending().length,1);
+ }
+ const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:{id:'a',tenant_id:'tenant-a',revisao:4,etapa:'proposta-1'}}));
+ q.enqueue(op(1,'a'));assert.equal((await q.flushIndependentes()).sent,1);assert.equal(q.pending().length,0);assert.equal(q.pendingAcks().length,1);
+});
+test('ACK legado NULL orientação preserva valor remoto somente com recibo e prova',async()=>{
+ const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>({estado:'ok',revisao_atual:4,provaRemota:{id:'a',tenant_id:'tenant-a',revisao:4,orientacao:{preservada:true}}}));
+ q.enqueue({...op(1,'a'),patch:{orientacao:null}});assert.equal((await q.flushIndependentes()).sent,1);assert.equal(q.pendingAcks().length,1);
+});
+
+function importFixture(){
+ const dims=Object.fromEntries(['problema','prioridade','impacto','criterios','stakeholders','consenso','risco','processo'].map(k=>[k,0]));
+ const patch={gate_liberado_por:null,dims,eventos:[{id:'e1',tipo:'sistema',titulo:'Insight comercial: formulado'},{id:'e2',tipo:'decision',canal:'LinkedIn'},{id:'e3',tipo:'sistema',titulo:'Conversa no LinkedIn com exemplo'}],snapshots:[{data:'2026-12-01',iad:0,dims}],proximo_compromisso:null,desfecho:null,nutricao:null,historico_nutricao:null,orientacao:null,quadro:null};
+ const x={...op(1,'a','tenant-a','user-a',0),operationId:'cas-123-a',patch};
+ const r={...JSON.parse(JSON.stringify(patch)),id:'a',tenant_id:'tenant-a',revisao:4,historico_nutricao:[],orientacao:{},desfecho:{status:'posterior'}};
+ r.eventos.push({id:'e4',tipo:'posterior'});return {x,r};
+}
+test('importação legada comprovada é arquivada sem POST e preserva eventos posteriores',()=>{
+ const {x,r}=importFixture();const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>{throw Error('POST proibido');});
+ q.enqueue(x);assert.equal(q.provaImportacaoLegada(x,r,false),false);
+ assert.equal(q.provaImportacaoLegada(x,r,true),true);
+ assert.equal(q.arquivarImportacaoComprovada(x.operationId,r,true).arquivada,true);
+ assert.equal(q.pending().length,0);assert.equal(q.pendingAcks().length,0);assert.deepEqual(q.archived()[0].operation,x);
+ q.enqueue(x);assert.equal(q.pending().length,0);
+});
+test('importação parcial, alterada, fora do tenant ou edição real jamais arquivada',()=>{
+ const {x,r}=importFixture();const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>{throw Error('POST proibido');});q.enqueue(x);
+ for(const bad of [{...r,tenant_id:'other'},{...r,eventos:r.eventos.slice(1)},{...r,snapshots:[]},{...r,dims:{...r.dims,risco:1}},{...r,revisao:null},{...r,eventos:[...r.eventos,{...r.eventos[0]}]}]){
+  assert.equal(q.provaImportacaoLegada(x,bad,true),false);assert.throws(()=>q.arquivarImportacaoComprovada(x.operationId,bad,true));
+ }
+ assert.equal(q.provaImportacaoLegada({...x,patch:{...x.patch,valor:7}},r,true),false);
+ assert.equal(q.pending().length,1);assert.equal(q.archived().length,0);
+});
+test('importação de revisão zero comprovada sem recibo é arquivada sem escrita',()=>{
+ const {x,r}=importFixture();const same={...r,revisao:0,desfecho:null,eventos:x.patch.eventos};
+ const q=Queue.create(storage(),{tenantId:'tenant-a',userId:'user-a'},async()=>{throw Error('POST proibido');});q.enqueue(x);
+ assert.equal(q.provaImportacaoLegada(x,same,true),true);
+ q.arquivarImportacaoComprovada(x.operationId,same,true);assert.equal(q.pending().length,0);
+});
+
+test('adapter refuses to POST a legacy initialization patch even with compatible revision',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync('src/nuvem.js','utf8'),start=source.indexOf('  function filaCASDaSessao(tenantId) {'),end=source.indexOf('  function enfileirarEdicaoCAS(op) {',start);
+ const {x}=importFixture();let posts=0;
+ const ctx={global:{IADCAS:{},IADCASQueue:Queue,localStorage:storage()},sessao:()=>({user:{id:'user-a'},perfil:{tenant_id:'tenant-a',papel:'gestor'}}),chamar:async()=>{posts++;throw Error('POST prohibited');},Promise,Error,Array,Number,String,encodeURIComponent};
+ vm.runInNewContext(source.slice(start,end)+'globalThis.make=filaCASDaSessao;',ctx);
+ const q=ctx.make('tenant-a');q.enqueue(x);
+ const r=await q.flushIndependentes();assert.equal(r.reason,'importacao_legada_pendente');assert.equal(posts,0);assert.equal(q.pending().length,1);
+});

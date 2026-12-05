@@ -256,16 +256,37 @@
       throw new Error('Fila CAS fora da empresa do usuário.');
     if (!global.IADCASQueue || !global.IADCAS)
       throw new Error('Módulos CAS v273 indisponíveis.');
-    return global.IADCASQueue.create(global.localStorage,
+    const fila=global.IADCASQueue.create(global.localStorage,
       { userId:u.id, tenantId:destino },
       function(op) {
+        const contextoInicial=sessao();
+        if(!contextoInicial||!contextoInicial.user||contextoInicial.user.id!==op.userId||!contextoInicial.perfil||contextoInicial.perfil.tenant_id!==p.tenant_id||contextoInicial.perfil.papel!==p.papel)
+          throw Error('Sessão alterada antes do CAS.');
+        /* Patch legado de inicialização não pode limpar campos atuais. A
+           conciliação por GET preserva os dados e a operação original. */
+        if(fila.importacaoLegada&&fila.importacaoLegada(op))
+          return Promise.resolve({estado:'importacao_legada_pendente'});
         return chamar('/rest/v1/rpc/iad_oportunidade_cas_idempotente', {
           metodo:'POST',
           corpo:{ p_id:op.recordId, p_tenant_id:op.tenantId,
             p_revisao:op.expectedRevision, p_patch:op.patch,
             p_operation_id:op.operationId }
         }).then(function(r) {
+          const contextoAtual=sessao();
+          if(!contextoAtual||!contextoAtual.user||contextoAtual.user.id!==op.userId||!contextoAtual.perfil||contextoAtual.perfil.tenant_id!==p.tenant_id||contextoAtual.perfil.papel!==p.papel)throw Error('Sessão alterada durante o CAS.');
           const resultado=Array.isArray(r)?r[0]:null;
+          if(resultado&&resultado.estado==='ok'&&resultado.revisao_atual!=null&&Number(resultado.revisao_atual)===Number(op.expectedRevision)) {
+            /* RPC autorizada e recibo idempotente sem alteração de dados:
+               confirmar exclusivamente por leitura integral, no mesmo contexto. */
+            const assinatura=sessao();
+            return chamar('/rest/v1/oportunidades?select=*&id=eq.'+encodeURIComponent(op.recordId)+'&tenant_id=eq.'+encodeURIComponent(op.tenantId)+'&limit=1').then(function(rows){
+              const s=sessao();
+              if(!assinatura||!s||!s.user||!assinatura.user||s.user.id!==assinatura.user.id||!s.perfil||!assinatura.perfil||s.perfil.tenant_id!==assinatura.perfil.tenant_id||s.perfil.papel!==assinatura.perfil.papel)
+                throw Error('Sessão alterada durante confirmação CAS.');
+              if(!Array.isArray(rows)||rows.length!==1)return resultado;
+              return Object.assign({},resultado,{provaRemota:rows[0]});
+            });
+          }
           if(!resultado||resultado.estado!=='conflito_ou_inacessivel')
             return resultado;
           /* SECURITY: a RPC retorna o mesmo estado para revisão antiga OU
@@ -287,6 +308,7 @@
           });
         });
       });
+    return fila;
   }
   function enfileirarEdicaoCAS(op) {
     const s = sessao();
@@ -357,7 +379,10 @@
                   encodeURIComponent(op.tenantId) + '&limit=1').then(function(rows) {
                     if(!Array.isArray(rows)||rows.length!==1)
                       throw Error('CAS confirmado, mas oportunidade não pode ser reconciliada.');
-                    const remote=paraApp(rows[0]);
+                    const raw=rows[0];
+                    if(String(raw.id)!==String(op.recordId)||String(raw.tenant_id)!==String(op.tenantId)||raw.revisao==null||!Number.isSafeInteger(Number(raw.revisao))||x.revisaoAtual==null||!Number.isSafeInteger(Number(x.revisaoAtual))||Number(raw.revisao)<Number(x.revisaoAtual))throw Error('ACK não conciliado; recibo preservado.');
+                    if(Number(x.revisaoAtual)===Number(op.expectedRevision)&&!fila.satisfazRemoto(op,raw,true))throw Error('ACK sem alteração não comprovado; recibo preservado.');
+                    const remote=paraApp(raw);
                     if(Store.memorizarRevisoesRemotas)Store.memorizarRevisoesRemotas([remote]);
                     const local=(Store.obter().oportunidades||[]).find(function(z) {
                       return z.id===op.recordId&&z.tenantId===op.tenantId;
@@ -416,7 +441,7 @@
       /* Um ACK perdido também pode aparecer como sem_confirmação, apesar de
          o patch já estar integralmente aplicado. A conciliação continua
          exclusivamente por GET + prova de todos os campos; nunca faz rebase. */
-      if(!/Conflito de revisão no servidor|Operação CAS ainda sem confirmação do servidor/i.test(mensagem))throw erro;
+      if(!/Conflito de revisão no servidor|Operação CAS ainda sem confirmação do servidor|CAS ACK sem revisão válida/i.test(mensagem))throw erro;
       return conciliarCASJaAplicadasSomenteLeitura().then(function(resultado) {
         if(!resultado.reconhecidas&&!resultado.recibosConciliados)throw erro;
         /* Se restarem operações, elas serão tratadas normalmente pelo CAS,
@@ -572,7 +597,7 @@
      Não executa flush/RPC de escrita, não decide conflitos e não atravessa
      operações com revisão divergente. Os ACKs são duráveis antes da retirada.
      O modo é voluntário; preservar backup exportado antes de acioná-lo. */
-  function conciliarCASJaAplicadasSomenteLeitura() {
+  function conciliarCASJaAplicadasSomenteLeitura(aceitarImportacoesLegadas) {
     let tenants,identidade;
     try {
       identidade=sessao();
@@ -615,7 +640,7 @@
             if(!op)throw Error('Recibo incompleto: não confirmar.');
             resultado.verificadas++;
             return ler(op).then(function(remote){
-              if(!fila.satisfazRemoto(op,remote))
+              if(!fila.satisfazRemoto(op,remote,Number(recibo.revisaoAtual)===Number(op.expectedRevision)))
                 throw Error('ACK sem prova integral dos campos: preservado.');
               if(!Number.isSafeInteger(Number(recibo.revisaoAtual))||
                  Number(remote.revisao)<Number(recibo.revisaoAtual))
@@ -632,6 +657,11 @@
         if(!pendentes.length)return Promise.resolve();
         const op=pendentes[0];resultado.verificadas++;
         return ler(op).then(function(remote){
+          if(fila.provaImportacaoLegada&&fila.provaImportacaoLegada(op,remote,aceitarImportacoesLegadas===true)){
+            fila.arquivarImportacaoComprovada(op.operationId,remote,aceitarImportacoesLegadas===true);
+            resultado.reconhecidas++;
+            return reconhecerCabeca();
+          }
           if(!fila.satisfazRemoto(op,remote)) {
             resultado.motivo='Primeira edição não comprovada no servidor; conflito ou revisão pendente.';
             return;
@@ -1436,6 +1466,7 @@
         if (!Array.isArray(saida.historico_nutricao)) saida.historico_nutricao = [];
         return;
       }
+      if (paraColuna(campo)==='orientacao'&&valor===null) return;
       saida[paraColuna(campo)] = valor === '' && /Em$|previsto$|vencimento$|^quando$/i.test(campo) ? null : valor;
     });
     saida.tenant_id = tenantId;
@@ -2099,6 +2130,10 @@
                    }) ||
                    JSON.stringify(anterior)===JSON.stringify(recebido)) continue;
               }
+              if(paraColuna(k)==='orientacao'&&(!registro||registro[k]==null))continue;
+              /* Ausência de campo de uma versão anterior não significa apagar.
+                 NULL explícito nos demais campos continua sendo uma edição. */
+              if(!registro||registro[k]===undefined)continue;
               if(JSON.stringify(base[k])!==JSON.stringify(registro && registro[k])){
                 const coluna=paraColuna(k);
                 if(['id','tenant_id','dono_id','revisao','criado_em','atualizado_em'].indexOf(coluna)>=0)

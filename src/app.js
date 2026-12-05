@@ -6746,10 +6746,11 @@
       if(!N||!N.conciliarCASJaAplicadasSomenteLeitura)return;
       if(!confirm('Antes de continuar, você salvou a cópia das edições pendentes?\\n\\n'+
         'Esta operação reconhecerá SOMENTE as edições comprovadamente aplicadas no servidor. '+
-        'Não envia alterações nem descarta conflitos.'))return;
+        'Também pode arquivar importações antigas quando todos os eventos, snapshots e dimensões já existem no servidor, preservando os campos comerciais posteriores. '+
+        'Não envia alterações, e guarda a operação original no histórico.'))return;
       const botao=document.getElementById('conciliar-cas-comprovadas');
       if(botao)botao.disabled=true;
-      N.conciliarCASJaAplicadasSomenteLeitura().then(function(r){
+      N.conciliarCASJaAplicadasSomenteLeitura(true).then(function(r){
         alert('Conciliação comprovada: '+r.reconhecidas+
           ' edições já aplicadas reconhecidas; '+r.recibosConciliados+
           ' recibos confirmados. Restam '+r.restantes+

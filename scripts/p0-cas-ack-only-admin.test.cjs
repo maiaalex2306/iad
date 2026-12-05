@@ -19,7 +19,7 @@ function fixture(role='admin'){
   sessao:()=>session,global:{localStorage:storage},filaCASDaSessao:t=>queue(t),
   Store:{obter:()=>({oportunidades:[{id:'opp-b',tenantId:'B',revisao:7}]}),
    memorizarRevisoesRemotas:()=>{}},
-  chamar:async()=>[{id:'opp-b',tenantId:'B',revisao:8}],paraApp:v=>v};
+  chamar:async()=>[{id:'opp-b',tenant_id:'B',tenantId:'B',revisao:8}],paraApp:v=>v};
  vm.runInNewContext(src.slice(begin,end)+
   'globalThis.listTenants=tenantsComFilaCAS;globalThis.restore=retomarFilaCAS;',ctx);
  return {queue,op,storage,ctx,map};
