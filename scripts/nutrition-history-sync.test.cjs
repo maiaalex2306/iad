@@ -42,3 +42,12 @@ test('CAS preserva arrays explícitos e diferenças dos demais campos',()=>{
  assert.deepEqual(patch.historico_nutricao,[evento]);
  assert.equal(patch.titulo,'Novo');
 });
+
+test('CAS nunca reduz nem reescreve eventos de histórico previamente confirmados',()=>{
+ const remoto={id:'op',historicoNutricao:[{motivo:'Sem orçamento neste ciclo',revisarEm:'2027-02-14'}],titulo:'Anterior'};
+ for(const antigo of [[],[{motivo:'Alterado indevidamente',revisarEm:'2027-02-14'}]]){
+  const patch=diferencas(remoto,{id:'op',historicoNutricao:antigo,titulo:'Atual'},paraColuna);
+  assert.equal(Object.hasOwn(patch,'historico_nutricao'),false);
+  assert.equal(patch.titulo,'Atual');
+ }
+});
