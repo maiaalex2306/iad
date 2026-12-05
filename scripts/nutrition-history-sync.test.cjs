@@ -8,7 +8,7 @@ const begin=source.indexOf('  function paraBanco(registro, tenantId, donoId) {')
 const end=source.indexOf('  /* O PostgREST',begin);
 assert.ok(begin>=0&&end>begin,'converter de payload encontrado');
 const paraColuna=(k)=>k.replace(/[A-Z]/g,c=>'_'+c.toLowerCase());
-const paraBanco=new Function('paraColuna',source.slice(begin,end)+'\nreturn paraBanco;')(paraColuna);
+const paraBanco=new Function('paraColuna','IGNORAR_AO_ENVIAR',source.slice(begin,end)+'\nreturn paraBanco;')(paraColuna,['donoId','criadaAgora']);
 const s=source.indexOf('            const ignorados=new Set(',end);
 const e=source.indexOf('            if(!Object.keys(mudancas).length)',s);
 assert.ok(s>=0&&e>s,'rotina diferencial CAS encontrada');
