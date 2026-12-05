@@ -172,6 +172,10 @@
           }
           const erro = new Error(msg);
           erro.status = resposta.status;
+          /* Classificar exclusivamente codigo estruturado do PostgREST.
+             Nao interpretar mensagens livres nem incluir detalhes da linha. */
+          if (corpo && typeof corpo.code === 'string' && /^[0-9A-Z]{5}$/.test(corpo.code))
+            erro.codigoPostgrest = corpo.code;
           throw erro;
         }
         return corpo;
@@ -1551,7 +1555,9 @@
      ficou de fora. Dizer importa: sem isso o app ficaria sincronizando feliz e
      escondendo que um campo não existe do lado de lá, que é a classe de
      silêncio que este arquivo inteiro existe para não cometer. */
-  function enviarLote(remota, lote, fora) {
+  function enviarLote(remota, lote, fora, contextoValido) {
+    if (contextoValido && !contextoValido())
+      return Promise.reject(new Error('Contexto de sincronização alterado; alterações locais preservadas.'));
     const corpo = fora.length
       ? lote.map(function (l) {
           const c = {};
@@ -1568,9 +1574,83 @@
       const m = SEM_A_COLUNA.exec((e && e.message) || '');
       /* Só repete quando aprendeu algo novo. Sem esta guarda, um servidor que
          devolvesse sempre o mesmo nome faria o envio girar para sempre. */
-      if (m && fora.indexOf(m[1]) === -1) return enviarLote(remota, lote, fora.concat([m[1]]));
+      if (m && fora.indexOf(m[1]) === -1) return enviarLote(remota, lote, fora.concat([m[1]]), contextoValido);
       throw e;
     });
+  }
+
+  /* P0 #239: somente erros determinísticos, confirmados pelo SQLSTATE, admitem
+     bissecção. Não repetir autenticação, RLS, conflito de unicidade/FK, 5xx ou
+     perda de resposta: nesses casos não existe prova de que o retry é seguro. */
+  const CODIGOS_DADO_LOTE = new Set(['23502','23514','22P02','22001','22003','22007','22008']);
+  function erroDeDadoLote(e) {
+    return !!(e && (e.status === 400 || e.status === 409) &&
+      CODIGOS_DADO_LOTE.has(e.codigoPostgrest));
+  }
+
+  /* Caminho normal: um POST por formato, sem sondagem individual. Só após
+     rejeição atômica de dados é que as metades são enviadas, sequencialmente,
+     com orçamentos compartilhados. ACK de cada sublote é independente. */
+  function enviarLoteComIsolamento(remota, lote, contextoValido, globalBudget, tabelaBudget) {
+    return Promise.resolve().then(function () {
+      return enviarLote(remota, lote, [], contextoValido);
+    }).then(function (fora) {
+      return [{ lote: lote, fora: fora }];
+    }, function (e) {
+      const dado = erroDeDadoLote(e);
+      if (dado && lote.length > 1 && contextoValido() &&
+          globalBudget.restantes >= 2 && tabelaBudget.restantes >= 2) {
+        globalBudget.restantes -= 2;
+        tabelaBudget.restantes -= 2;
+        const meio = Math.floor(lote.length / 2);
+        return enviarLoteComIsolamento(remota, lote.slice(0, meio), contextoValido, globalBudget, tabelaBudget)
+          .then(function (esquerda) {
+            return enviarLoteComIsolamento(remota, lote.slice(meio), contextoValido, globalBudget, tabelaBudget)
+              .then(function (direita) { return esquerda.concat(direita); });
+          });
+      }
+      /* O payload permanece no Store/backup offline. O diagnóstico não
+         replica detalhes de constraint, valores ou dados pessoais. */
+      return [{ lote: lote, erro: dado
+        ? 'Dados recusados (' + e.codigoPostgrest + '), ' + lote.length + ' registro(s) pendente(s).'
+        : (e && e.message || 'Envio sem confirmação.') }];
+    });
+  }
+
+  function resumirEnvioIsolado(t, grupos, agora, antes) {
+    const atrasadas = [];
+    const erros = [];
+    let enviados = 0, pendentes = 0;
+    grupos.forEach(function (resultados) {
+      resultados.forEach(function (r) {
+        if (r.erro) {
+          pendentes += r.lote.length;
+          if (erros.indexOf(r.erro) === -1) erros.push(r.erro);
+          /* Somente o sublote confirmado recebe marca nova. Sem ACK,
+             preservar a marca anterior (ou não criar marca). Assim o
+             próximo ciclo não remanda todas as linhas saudáveis. */
+          r.lote.forEach(function (linha) {
+            if (Object.prototype.hasOwnProperty.call(antes, linha.id))
+              agora[linha.id] = antes[linha.id];
+            else delete agora[linha.id];
+          });
+          return;
+        }
+        enviados += r.lote.length;
+        (r.fora || []).forEach(function (coluna) {
+          const nome = t.remota + '.' + coluna;
+          if (atrasadas.indexOf(nome) === -1) atrasadas.push(nome);
+        });
+      });
+    });
+    const saida = { tabela: t.remota, enviados: enviados, atrasadas: atrasadas,
+      local: t.local, guardar: true };
+    if (pendentes) {
+      /* O fluxo existente grava o progresso confirmado ANTES de propagar
+         erro; o backup IndexedDB continua preservado pelo IADSincronia. */
+      saida.erro = pendentes + ' registro(s) sem ACK; ' + erros.slice(0, 3).join(' | ');
+    }
+    return saida;
   }
 
   /* ---------- sincronização ---------- */
@@ -1884,7 +1964,18 @@
     }
 
     const estado = Store.obter();
-    const donoId = (sessao().user || {}).id;
+    const sessaoEnvio = sessao();
+    if (!sessaoEnvio || !sessaoEnvio.user || !sessaoEnvio.user.id)
+      return Promise.reject(new Error('Sessão ausente; alterações locais preservadas.'));
+    const donoId = sessaoEnvio.user.id;
+    const contextoValido = function () {
+      const atual = sessao();
+      const p = atual && atual.perfil;
+      return !!(atual && atual.user && atual.user.id === donoId && p &&
+        String(p.tenant_id || '') === String(perfil.tenant_id || '') &&
+        String(p.papel || '') === String(perfil.papel || ''));
+    };
+    const budgetIsolamento = { restantes: 64 };
 
     /* Só sobe o que é desta empresa.
 
@@ -2012,11 +2103,19 @@
         const id = String(r.id);
         if (!registrosPorId.has(id)) registrosPorId.set(id, r);
       });
-      const trabalho = t.remota !== 'oportunidades'
-        ? Promise.all(porFormato(mudaram).map(function(lote) {
-            return enviarLote(t.remota,lote,[]);
-          }))
-        : Promise.all(mudaram.map(function(linha) {
+      if (t.remota !== 'oportunidades') {
+        const budgetTabela = { restantes: 32 };
+        return Promise.all(porFormato(mudaram).map(function(lote) {
+          return enviarLoteComIsolamento(t.remota, lote, contextoValido, budgetIsolamento, budgetTabela);
+        })).then(function (grupos) {
+          return resumirEnvioIsolado(t, grupos, agora, antes);
+        }, function (e) {
+          return { tabela: t.remota, enviados: 0, erro: e.message, local: t.local };
+        });
+      }
+      /* Oportunidades continuam exclusivamente no CAS; nunca passam pelo
+         upsert/bissecção de tabelas comuns. */
+      const trabalho = Promise.all(mudaram.map(function(linha) {
             const registro = registrosPorId.get(String(linha.id));
             const base=Store.snapshotBaseRemoto && Store.snapshotBaseRemoto(linha.tenant_id,linha.id);
             if (!base) {
@@ -2160,12 +2259,14 @@
     });
 
     return exclusoes.then(function (saidas) {
+      if (!contextoValido()) throw new Error('Contexto de sincronização alterado; alterações locais preservadas.');
       /* Só esquece o que o servidor confirmou ter apagado: o que falhou fica
          na fila e tenta de novo no próximo envio. */
       Store.esquecerExclusoes(saidas.filter(function (r) { return r.ok; }).map(function (r) { return r.ok; }));
       const erroAoApagar = saidas.filter(function (r) { return r.erro; });
 
       return Promise.all(envios).then(function (resultados) {
+        if (!contextoValido()) throw new Error('Contexto de sincronização alterado; alterações locais preservadas.');
         /* Guarda o que o servidor confirmou, tabela por tabela. Mesmo quando
            outra tabela falhou: o que passou, passou, e remandar amanhã o que
            já está lá é justamente o desperdício que isto veio tirar. */

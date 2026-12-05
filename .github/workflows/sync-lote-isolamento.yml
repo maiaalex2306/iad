@@ -1,0 +1,27 @@
+name: P0 — Isolamento de falhas por lote e ACK parcial
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'src/sincronia.js'
+      - 'src/config.js'
+      - 'sw.js'
+      - 'scripts/sync-lote-isolamento.test.cjs'
+      - '.github/workflows/sync-lote-isolamento.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolamento:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check src/nuvem.js
+          node --test scripts/sync-lote-isolamento.test.cjs
+          node --test scripts/nutrition-history-sync.test.cjs scripts/nutricao-sync-null-guard.test.cjs
