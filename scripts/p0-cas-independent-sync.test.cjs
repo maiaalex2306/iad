@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const code=fs.readFileSync(path.join(__dirname,'../src/sincronia.js'),'utf8');
 
-function scenario(mode){
+function scenario(mode,opts={}){
  const counters={saves:0,clears:0,pushes:0,cas:0,timers:0};
  const mock={
   IADStore:{
@@ -17,7 +17,8 @@ function scenario(mode){
   IADAuth:{atual:()=>({id:'user-a',tenantId:'tenant-a'})},
   IADNuvem:{
    sessao:()=>({user:{id:'user-a'},perfil:{tenant_id:'tenant-a'}}),
-   conectado:()=>true,haMudancas:()=>true,
+   conectado:()=>true,haMudancas:()=>!opts.noChanges,
+   diagnosticoPendenciasCAS:()=>({disponivel:true,quantidade:opts.pendingCAS||0}),
    precisaRenovar:()=>false,
    retomarFilaCAS:async()=>{
     counters.cas++;
@@ -60,4 +61,12 @@ test('complete ACK of CAS and independent tables clears backup only after confir
  assert.equal(x.counters.clears,1);
  assert.equal(x.sync.estado().situacao,'ocioso');
  assert.equal(x.sync.estado().naFila,false);
+});
+
+test('CAS pendente impede limpeza de backup mesmo quando Store não apresenta diff',async()=>{
+ const x=scenario('conflict',{noChanges:true,pendingCAS:2});
+ x.sync.enviar();await drain();
+ assert.equal(x.counters.clears,0,'no diff cannot drop protected pending CAS backup');
+ assert.ok(x.counters.saves>=1);
+ assert.equal(x.sync.estado().situacao,'erro');
 });
