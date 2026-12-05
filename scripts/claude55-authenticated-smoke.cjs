@@ -12,10 +12,12 @@ const timeoutMs=20000;
 const tests=[
  {name:'haiku_intencao',type:'intencao',prompt:'Qual é o próximo passo da empresa Alfa Sintética?',
   contexto:{opcoes:'proximo_passo: qual o próximo passo; resumo: resumo da oportunidade'},
+  expectedModel:'claude-haiku-5-5',
   assert:(body)=>body?.campos?.intencao==='proximo_passo'||body?.intencao==='proximo_passo'},
  {name:'sonnet_contato',type:'contato',
   prompt:'A pessoa fictícia Mariana Teste ocupa o cargo de Diretora Industrial na Alfa Sintética.',
   contexto:{},
+  expectedModel:'claude-sonnet-5-5',
   assert:(body)=>Boolean(body && typeof body==='object' && body.campos && typeof body.campos==='object')}
 ];
 async function main(){
@@ -27,7 +29,7 @@ async function main(){
  for(const tc of tests){
   const ctrl=new AbortController();
   const timer=setTimeout(()=>ctrl.abort(),timeoutMs);
-  const start=performance.now();let status=null,passed=false,provider=null,err=null;
+  const start=performance.now();let status=null,passed=false,provider=null,model=null,err=null;
   try {
    const response=await fetch(endpoint,{method:'POST',signal:ctrl.signal,
      headers:{authorization:'Bearer '+token,'content-type':'application/json'},
@@ -35,11 +37,12 @@ async function main(){
    status=response.status;
    const body=await response.json().catch(()=>null);
    provider=typeof body?.provedor==='string'?body.provedor:null;
-   passed=response.ok && provider==='Anthropic' && tc.assert(body);
+   model=typeof body?.modelo==='string'?body.modelo:null;
+   passed=response.ok && provider==='Anthropic' && model===tc.expectedModel && tc.assert(body);
    if(!passed) err='HTTP/model/response contract failed';
   }catch(e){err=e?.name==='AbortError'?'timeout':'transport_error'}
   finally{clearTimeout(timer)}
-  results.push({test:tc.name,http_status:status,provider,latency_ms:Math.round(performance.now()-start),pass:passed,error:err});
+  results.push({test:tc.name,http_status:status,provider,model,latency_ms:Math.round(performance.now()-start),pass:passed,error:err});
  }
  const success=results.every(r=>r.pass);
  console.log(JSON.stringify({environment:'homologation',date:new Date().toISOString(),success,
