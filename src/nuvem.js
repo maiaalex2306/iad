@@ -2108,7 +2108,9 @@
               if(k==='historicoNutricao'||k==='historico_nutricao'){
                 const antes=base.historicoNutricao || base.historico_nutricao;
                 const depois=registro && (registro.historicoNutricao || registro.historico_nutricao);
-                const historico=historicoNutricaoParaCAS(antes,depois);
+                let historico;
+                try { historico=historicoNutricaoParaCAS(antes,depois); }
+                catch(e) { return Promise.reject(e); }
                 if(historico && JSON.stringify(historico)!==JSON.stringify(antes||[]))
                   mudancas.historico_nutricao=historico;
                 continue;
