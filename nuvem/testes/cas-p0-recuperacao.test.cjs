@@ -25,8 +25,11 @@ test('P0 exige retomada antes do download e oferece cópia local',()=>{
  const nuvem=fs.readFileSync('src/nuvem.js','utf8');
  const views=fs.readFileSync('src/views.js','utf8');
  const inicio=app.indexOf('function baixarDoServidor()');
- const trecho=app.slice(inicio,inicio+1400);
- assert.ok(trecho.indexOf('N.retomarFilaCAS')<trecho.indexOf('N.puxar()'));
+ const fim=app.indexOf('  /* O perfil fica guardado',inicio);
+ assert.ok(inicio>=0&&fim>inicio);
+ const trecho=app.slice(inicio,fim);
+ const primeira=trecho.indexOf('N.retomarFilaCAS'),recuperacao=trecho.indexOf('return resgatarFilaPendente()'),ultima=trecho.lastIndexOf('N.retomarFilaCAS'),download=trecho.indexOf('N.puxar()');
+ assert.ok(primeira>=0&&primeira<recuperacao&&recuperacao<ultima&&ultima<download,'reconciliar antes e depois da recuperação, antes do download');
  assert.match(app,/baixarCopiaPendenciasCAS: function/);
  assert.match(app,/recuperarPendenciasCAS: function/);
  assert.match(views,/Edições pendentes de sincronização/);
