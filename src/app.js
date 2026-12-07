@@ -1817,7 +1817,15 @@
          criação após reiniciar o navegador e o CAS bloqueia a operação. */
       if (Store.restaurarBasesRemotasPendentes)
         Store.restaurarBasesRemotasPendentes(fila.basesCAS || []);
-      return N.empurrar().then(function (r) {
+      return N.empurrar().then(function(r){
+        /* O próprio envio da recuperação pode gerar novos ACKs duráveis.
+           Reconciliar antes de limpar o backup, não apenas antes do envio. */
+        return Promise.resolve(N.retomarFilaCAS?N.retomarFilaCAS():null).then(function(){
+          const d=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+          if(d&&(!d.disponivel||d.quantidade>0))throw Error('Há recibos CAS pendentes; backup preservado.');
+          return r;
+        });
+      }).then(function (r) {
         return S.limparFila().then(function () {
           /* ---------- SÓ FALA SE ALGUMA COISA SUBIU ----------
 
@@ -1922,6 +1930,12 @@
          Se houver conflito, preservar toda a fila e mostrar o bloqueio. */
       return N.retomarFilaCAS ? N.retomarFilaCAS() : null;
     }).then(function () { return resgatarFilaPendente(); })
+      .then(function(){
+        /* Inclusive caminhos alternativos de recuperação podem ter gerado
+           recibos. Não baixar antes da confirmação final. */
+        const d=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(d&&(!d.disponivel||d.quantidade>0)&&N.retomarFilaCAS)return N.retomarFilaCAS();
+      })
       .then(function () { return N.puxar(); }).then(function () {
       deixarDeObservar();
       semServidor = '';

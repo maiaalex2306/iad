@@ -266,6 +266,21 @@
         });
       })
       .then(function () { return N.empurrar(); })
+      .then(function(r){
+        /* ACKs podem nascer em empurrar(). Antes de liberar o backup,
+           reconciliar a revisão-base e os recibos recém-gerados. */
+        if(conflitoCAS)throw conflitoCAS;
+        const d=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(d&&(!d.disponivel||d.quantidade>0)){
+          if(!N.retomarFilaCAS)throw Error('Recibos CAS aguardam conciliação.');
+          return N.retomarFilaCAS().then(function(){
+            const fim=N.diagnosticoPendenciasCAS();
+            if(!fim.disponivel||fim.quantidade>0)throw Error('Recibos CAS pendentes; backup preservado.');
+            return r;
+          });
+        }
+        return r;
+      })
       .then(function (r) {
         /* Nenhuma limpeza de IndexedDB e nenhum estado 'ocioso' enquanto
            existir CAS não confirmado, ainda que as tabelas independentes
