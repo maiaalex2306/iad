@@ -140,3 +140,13 @@ test('snapshot com recuperação anterior não é restaurado nem enviado',async(
  vm.runInNewContext(app.slice(a,b)+'globalThis.go=resgatarFilaPendente;',ctx);
  await assert.rejects(ctx.go(),/Backup preservado/);assert.equal(sends+clears+restores,0);
 });
+
+test('histórico anterior não bloqueia snapshot posterior à recuperação',async()=>{
+ const a=app.indexOf('  function resgatarFilaPendente() {'),b=app.indexOf('  /* A carteira desce do servidor',a);
+ let sends=0,clears=0;const estado={contas:[{id:'a'}],oportunidades:[{id:'r'}]};
+ const N={exportarPendenciasCAS:()=>({historicoResolvidoPreservado:[{operation:{recordId:'r'},arquivadaEm:'2026-12-07T12:00:00Z'}]}),empurrar:async()=>{sends++;return {enviados:0}}};
+ const S={filaPendente:async()=>({quando:'2026-12-07T13:00:00Z',estado}),marcarNaFila(){},limparFila:async()=>{clears++}};
+ const ctx={global:{IADSincronia:S,IADNuvem:N,IADPendencias:{}},Store:{obter:()=>estado,semSincronizar:f=>f(),substituir(){}},Promise,U:{data:()=>''},definirAviso(){},render(){}};
+ vm.runInNewContext(app.slice(a,b)+'globalThis.go=resgatarFilaPendente;',ctx);
+ await ctx.go();assert.equal(sends,1);assert.equal(clears,1);
+});

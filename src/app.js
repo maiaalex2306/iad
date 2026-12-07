@@ -1767,7 +1767,14 @@
       /* Não usar o Store vazio como prova de confirmação da cópia. */
       const pacote=N.exportarPendenciasCAS?N.exportarPendenciasCAS():null;
       if(pacote&&pacote.historicoResolvidoPreservado&&pacote.historicoResolvidoPreservado.length){
-        const ids=new Set(pacote.historicoResolvidoPreservado.map(x=>x.operation&&x.operation.recordId));
+        /* A existência de histórico não pode bloquear backups FUTUROS.
+           Só reter snapshot anterior à conciliação, ou sem data comprovável,
+           se contém uma oportunidade atingida por ela. */
+        const quando=Date.parse(fila.quando||'');
+        const ids=new Set(pacote.historicoResolvidoPreservado.filter(x=>{
+          const resolvida=Date.parse(x.arquivadaEm||'');
+          return !Number.isFinite(quando)||!Number.isFinite(resolvida)||quando<=resolvida;
+        }).map(x=>x.operation&&x.operation.recordId));
         if((fila.estado.oportunidades||[]).some(x=>ids.has(x.id))) {
           S.marcarNaFila(true);
           throw Error('Backup preservado: contém oportunidades com recuperação CAS anterior. Não reenviar snapshot inteiro; conciliação assistida necessária.');
@@ -1951,6 +1958,7 @@
       .then(function () { return N.puxar(); }).then(function () {
       deixarDeObservar();
       semServidor = '';
+      global.IADEntradaProtegida=false;
       render();
       /* Depois de baixar, e não antes: a colheita grava sinal, e sinal gravado
          antes do puxar seria apagado pela coleção que desce do servidor. */
@@ -1959,7 +1967,6 @@
          memória, toda conversa cairia como "sem dono". */
       pintarEmails();
       baixando = false;
-      global.IADEntradaProtegida=false;
     }, function (e) {
       deixarDeObservar();
       baixando = false;
@@ -6279,6 +6286,10 @@
       try{pacote.carteiraMemoria=JSON.parse(Store.exportar());}catch(e){pacote.erros.push('Memória: '+e.message);}
       try{pacote.cas=N.exportarPendenciasCAS();}catch(e){pacote.erros.push('CAS: '+e.message);}
       Promise.resolve().then(function(){return S&&S.filaPendente?S.filaPendente():null;}).then(function(fila){
+        if(fila&&fila.donoId!==JSON.parse(inicio)[0]){
+          pacote.erros.push('Offline: identidade da cópia não comprovada; original preservado no dispositivo.');
+          return;
+        }
         pacote.backupOffline=fila||null;
       },function(e){pacote.erros.push('Offline: '+e.message);}).then(function(){
         if(identidade()!==inicio)throw Error('Sessão mudou; exportação cancelada.');
