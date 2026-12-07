@@ -192,6 +192,10 @@
      fonte, "não consegui falar com ele" não é um aviso em cima da carteira
      velha — não existe carteira velha. É a tela inteira. */
   let semServidor = '';
+  /* P0: conflito de revisão não é falha de conexão. */
+  function erroDeRecuperacaoCAS(motivo){
+    return /CAS|edições pendentes|conflito de revisão|recibo.*pendente|backup.*preservado/i.test(String(motivo||''));
+  }
 
   /* PERF-13E: assinatura da tela, nao do estado operacional da sincronizacao.
      Somente dados, escopo, rota e FAIXA visual podem exigir nova renderizacao.
@@ -365,7 +369,7 @@
     if (semServidor && global.IADNuvem.conectado()) {
       document.body.classList.remove('sem-sessao');
       conteudo.innerHTML = V.semServidor(semServidor);
-      if(/CAS|edições pendentes/i.test(String(semServidor))) {
+      if(erroDeRecuperacaoCAS(semServidor)) {
         /* Ao entrar na tela CAS, fechar imediatamente eventual aviso modal
            que chegou antes do bloqueio, sem alterar a falha de sincronizacao. */
         if (relogioDoAviso) { clearTimeout(relogioDoAviso); relogioDoAviso = null; }
@@ -418,6 +422,9 @@
           reaplicar.textContent='Recuperar minha edição (comparar campo a campo)';
           reaplicar.onclick=function(){global.App.resolverConflitoCASReaplicarLocal();};
           card.appendChild(reaplicar);
+        }
+        if(card && !conteudo.querySelector('#exportar-incidente-sync')) {
+          const b=document.createElement('button');b.id='exportar-incidente-sync';b.className='btn ghost';b.type='button';b.textContent='Baixar backup completo de recuperação';b.onclick=function(){global.App.exportarIncidenteSync();};card.appendChild(b);
         }
         if(card && !conteudo.querySelector('#abrir-carteira-cas-leitura')) {
           const leitura=document.createElement('button');
@@ -1066,7 +1073,7 @@
        instrucoes de backup. Nao sobrepor um segundo modal automatico
        dizendo que uma divergencia permanente vai "subir sozinha".
        Mantemos o estado da falha, fila, RLS e bloqueio integralmente. */
-    if (semServidor && /CAS|edições pendentes/i.test(String(semServidor))) {
+    if (semServidor && erroDeRecuperacaoCAS(semServidor)) {
       if (relogioDoAviso) { clearTimeout(relogioDoAviso); relogioDoAviso = null; }
       if (caixaDoAviso && caixaDoAviso.isConnected) {
         try { caixaDoAviso.close(); } catch(e) {}
@@ -1131,7 +1138,7 @@
       const b = dlg.querySelector('[data-' + marca + ']');
       if (b) b.addEventListener('click', fn);
     };
-    ligar('copia', function () { App.exportar(); });
+    ligar('copia', function () { App.exportarIncidenteSync(); });
     ligar('agora', function () { dlg.close(); App.tentarSalvarDeNovo(); });
     dlg.addEventListener('close', function () { caixaDoAviso = null; });
   }
@@ -1674,7 +1681,7 @@
 
       /* O que ficou da sessão anterior — ou do logout por ociosidade — sobe
          agora, que é o primeiro instante em que ele PODE subir. */
-      global.IADSincronia.retomar();
+      /* A entrada deve concluir antes do agendador enviar o Store. */
 
       /* Perguntar ao servidor se o assistente existe só acontecia no boot, e
          no boot ainda não havia sessão para perguntar. Quem entrava agora
@@ -1757,7 +1764,22 @@
          não o que guardar. Se o servidor já tem tudo, ela não representa
          trabalho perdido nenhum — e anunciá-la seria o aviso errado mais uma
          vez. Some em silêncio, que é o que ela merece. */
-      if (N.haMudancas && !N.haMudancas()) return S.limparFila();
+      /* Não usar o Store vazio como prova de confirmação da cópia. */
+      const pacote=N.exportarPendenciasCAS?N.exportarPendenciasCAS():null;
+      if(pacote&&pacote.historicoResolvidoPreservado&&pacote.historicoResolvidoPreservado.length){
+        /* A existência de histórico não pode bloquear backups FUTUROS.
+           Só reter snapshot anterior à conciliação, ou sem data comprovável,
+           se contém uma oportunidade atingida por ela. */
+        const quando=Date.parse(fila.quando||'');
+        const ids=new Set(pacote.historicoResolvidoPreservado.filter(x=>{
+          const resolvida=Date.parse(x.arquivadaEm||'');
+          return !Number.isFinite(quando)||!Number.isFinite(resolvida)||quando<=resolvida;
+        }).map(x=>x.operation&&x.operation.recordId));
+        if((fila.estado.oportunidades||[]).some(x=>ids.has(x.id))) {
+          S.marcarNaFila(true);
+          throw Error('Backup preservado: contém oportunidades com recuperação CAS anterior. Não reenviar snapshot inteiro; conciliação assistida necessária.');
+        }
+      }
       /* Os números saíram da faixa, e a razão é que eles mentiam.
 
          `resumir` conta a cópia guardada — e a cópia é da CARTEIRA INTEIRA,
@@ -1801,13 +1823,8 @@
       const noAparelho = quantos(Store.obter());
 
       if (naCopia < noAparelho) {
-        /* Nada de `substituir`: o aparelho vence. A cópia some, porque uma
-           cópia menor do que o original só pode atrapalhar o próximo
-           arranque. E o envio acontece assim mesmo — o que não subiu está no
-           estado que ficou. */
-        return S.limparFila().then(function () {
-          return N.empurrar().then(function () { render(); }, function () { render(); });
-        });
+        S.marcarNaFila(true);
+        throw Error('Backup preservado: cópia e memória divergentes. Conciliação assistida necessária.');
       }
 
       S.marcarNaFila(true);
@@ -1880,7 +1897,7 @@
           { botao: true });
         render();
       });
-    }, function () {});
+    });
   }
 
   /* A carteira desce do servidor em segundo plano, e durante alguns segundos
@@ -1913,6 +1930,8 @@
   function baixarDoServidor() {
     const N = global.IADNuvem;
     if (!N.conectado() || !A.atual()) return Promise.resolve();
+    if(baixando)return Promise.resolve();
+    global.IADEntradaProtegida=true;
     baixando = true;
     definirAviso('');
     /* Render de espera somente quando não há snapshot anterior. */
@@ -1939,6 +1958,7 @@
       .then(function () { return N.puxar(); }).then(function () {
       deixarDeObservar();
       semServidor = '';
+      global.IADEntradaProtegida=false;
       render();
       /* Depois de baixar, e não antes: a colheita grava sinal, e sinal gravado
          antes do puxar seria apagado pela coleção que desce do servidor. */
@@ -6254,6 +6274,28 @@
     /* ---------- Dados ---------- */
     exportar: function () {
       baixar(Store.exportar(), 'iad-crm-' + Store.hoje() + '.json', 'application/json');
+    },
+
+    /* Pacote de incidente, NÃO importável como carteira. Não há POST nem
+       alteração de journal. Cada fonte é capturada, inclusive falhas. */
+    exportarIncidenteSync: function(){
+      const N=global.IADNuvem,S=global.IADSincronia;
+      const identidade=function(){const s=N&&N.sessao&&N.sessao();return s&&s.user&&s.perfil?JSON.stringify([s.user.id,s.perfil.tenant_id,s.perfil.papel]):'';};
+      const inicio=identidade();if(!inicio){alert('Sessão necessária para exportar pendências.');return;}
+      const pacote={formato:'iad-incidente-sync-v1',geradoEm:new Date().toISOString(),versao:global.IADVersao&&global.IADVersao.numero,origem:location.origin,erros:[]};
+      try{pacote.carteiraMemoria=JSON.parse(Store.exportar());}catch(e){pacote.erros.push('Memória: '+e.message);}
+      try{pacote.cas=N.exportarPendenciasCAS();}catch(e){pacote.erros.push('CAS: '+e.message);}
+      Promise.resolve().then(function(){return S&&S.filaPendente?S.filaPendente():null;}).then(function(fila){
+        if(fila&&fila.donoId!==JSON.parse(inicio)[0]){
+          pacote.erros.push('Offline: identidade da cópia não comprovada; original preservado no dispositivo.');
+          return;
+        }
+        pacote.backupOffline=fila||null;
+      },function(e){pacote.erros.push('Offline: '+e.message);}).then(function(){
+        if(identidade()!==inicio)throw Error('Sessão mudou; exportação cancelada.');
+        baixar(JSON.stringify(pacote,null,2),'iad-incidente-sync-'+Store.hoje()+'.json','application/json');
+        if(pacote.erros.length)alert('Backup parcial; fontes indisponíveis: '+pacote.erros.join('; ')+'. Não feche a aba.');
+      }).catch(function(e){alert('Falha ao exportar recuperação: '+e.message);});
     },
 
     importar: function () {
@@ -12665,6 +12707,7 @@
     Store.carregar();
     /* Cada alteração passa a subir sozinha, e o estado do envio aparece na
        tela sem ninguém precisar perguntar. */
+    global.IADEntradaProtegida=!!global.IADNuvem.mandaNoAcesso();
     global.IADSincronia.ligar();
     /* PERF-12A: a fila pode emitir varias transicoes no mesmo frame.
        O aviso de erro continua imediato; a tela e repintada uma vez por frame. */

@@ -119,3 +119,34 @@ test('falha ao gravar arquivo mantém fila original',()=>{
  assert.throws(()=>h.fila.arquivarComprovadaIndependente(op.operationId,{id:'r0',tenant_id:'t1',revisao:2,etapa:'proposta'},false),/quota/);
  assert.equal(h.fila.pending().length,1);
 });
+
+
+test('conflito de revisão abre recuperação e não tela de conexão',()=>{
+ const a=app.indexOf('  function erroDeRecuperacaoCAS('),b=app.indexOf('\n  }',a)+4;
+ const fn=vm.runInNewContext(app.slice(a,b)+';erroDeRecuperacaoCAS');
+ assert.equal(fn('Conflito de revisão no servidor. 5 registros aguardam resolução'),true);
+ assert.equal(fn('Failed to fetch'),false);
+ assert.match(app,/ligar\('copia', function \(\) \{ App.exportarIncidenteSync\(\); \}\)/);
+});
+test('agendador não envia nem grava snapshot durante entrada protegida',()=>{
+ const s=fs.readFileSync('src/sincronia.js','utf8'),a=s.indexOf('  function enviar() {'),b=s.indexOf('  function agendar() {',a),c=s.indexOf('  /* Mandar agora',b);
+ let calls=0;const ctx={global:{IADEntradaProtegida:true,IADNuvem:{}},temSessao:()=>{calls++;return true;},guardarFila:()=>{calls++;throw Error('backup overwrite');}};
+ vm.runInNewContext(s.slice(a,c)+';enviar();agendar();',ctx);assert.equal(calls,0);
+});
+test('snapshot com recuperação anterior não é restaurado nem enviado',async()=>{
+ const a=app.indexOf('  function resgatarFilaPendente() {'),b=app.indexOf('  /* A carteira desce do servidor',a);
+ let sends=0,clears=0,restores=0;const N={exportarPendenciasCAS:()=>({historicoResolvidoPreservado:[{operation:{recordId:'r'}}]}),empurrar:()=>{sends++;}},S={filaPendente:async()=>({estado:{oportunidades:[{id:'r'}]}}),marcarNaFila(){},limparFila:()=>{clears++;}};
+ const ctx={global:{IADSincronia:S,IADNuvem:N,IADPendencias:{}},Store:{substituir(){restores++;}},Promise};
+ vm.runInNewContext(app.slice(a,b)+'globalThis.go=resgatarFilaPendente;',ctx);
+ await assert.rejects(ctx.go(),/Backup preservado/);assert.equal(sends+clears+restores,0);
+});
+
+test('histórico anterior não bloqueia snapshot posterior à recuperação',async()=>{
+ const a=app.indexOf('  function resgatarFilaPendente() {'),b=app.indexOf('  /* A carteira desce do servidor',a);
+ let sends=0,clears=0;const estado={contas:[{id:'a'}],oportunidades:[{id:'r'}]};
+ const N={exportarPendenciasCAS:()=>({historicoResolvidoPreservado:[{operation:{recordId:'r'},arquivadaEm:'2026-12-07T12:00:00Z'}]}),empurrar:async()=>{sends++;return {enviados:0}}};
+ const S={filaPendente:async()=>({quando:'2026-12-07T13:00:00Z',estado}),marcarNaFila(){},limparFila:async()=>{clears++}};
+ const ctx={global:{IADSincronia:S,IADNuvem:N,IADPendencias:{}},Store:{obter:()=>estado,semSincronizar:f=>f(),substituir(){}},Promise,U:{data:()=>''},definirAviso(){},render(){}};
+ vm.runInNewContext(app.slice(a,b)+'globalThis.go=resgatarFilaPendente;',ctx);
+ await ctx.go();assert.equal(sends,1);assert.equal(clears,1);
+});

@@ -224,6 +224,9 @@
 
   function enviar() {
     const N = global.IADNuvem;
+    /* Não enviar a memória incompleta nem substituir a cópia offline
+       durante entrada/recuperação. A recuperação explícita usa o journal. */
+    if(global.IADEntradaProtegida===true)return;
 
     /* Ninguém dentro: guarda e espera. Nada de erro, nada de escada, nada de
        aviso — não há falha nenhuma aqui, só ausência de quem assine. */
@@ -305,6 +308,7 @@
   }
 
   function agendar() {
+    if(global.IADEntradaProtegida===true)return;
     /* Persistir IMEDIATAMENTE, antes do debounce de 600 ms: fechamentos de
        aba antes do envio não devem descartar a oportunidade recém-criada. */
     guardarFila().catch(function(e) {
