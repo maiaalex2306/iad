@@ -90,3 +90,32 @@ test('recuperação do backup e sincronização normal não limpam antes de conc
  const t=sync.slice(sync.indexOf('.then(function () { return N.empurrar(); })'),sync.indexOf("definir('ocioso', '')",sync.indexOf('.then(function () { return N.empurrar(); })')));
  assert.ok(t.indexOf('N.retomarFilaCAS()')>=0&&t.indexOf('N.retomarFilaCAS()')<t.indexOf('return limparFila()'));
 });
+
+
+test('no-op exato na mesma revisão é arquivado sem POST nem recibo fictício',async()=>{
+ const h=setup(0);const op={userId:'u1',tenantId:'t1',table:'oportunidades',recordId:'r0',operationId:'noop',expectedRevision:2,patch:{etapa:'proposta'}};
+ h.fila.enqueue(op);const r=await h.ctx.conciliarCASJaAplicadasSomenteLeitura();
+ assert.equal(r.restantes,0);assert.equal(r.reconhecidas,1);assert.equal(h.reads(),1);assert.equal(h.posts(),0);
+ assert.deepEqual(h.fila.archived()[0].operation,op);assert.equal(h.fila.pendingAcks().length,0);
+ h.fila.enqueue(op);assert.equal(h.fila.pending().length,0);
+});
+test('recuperação explícita isola conflito e mantém ordem do mesmo registro',async()=>{
+ const h=setup(0);const mk=(id,op,patch,rev=1)=>({userId:'u1',tenantId:'t1',table:'oportunidades',recordId:id,operationId:op,expectedRevision:rev,patch});
+ [mk('r0','a',{etapa:'diferente'}),mk('r0','b',{etapa:'proposta'}),mk('r1','c',{etapa:'proposta'}),mk('r2','d',{etapa:'proposta'},2)].forEach(op=>h.fila.enqueue(op));
+ const r=await h.ctx.conciliarCASJaAplicadasSomenteLeitura(true);
+ assert.equal(r.reconhecidas,2);assert.equal(r.restantes,2);assert.equal(h.posts(),0);
+ assert.deepEqual(h.fila.pending().map(x=>x.operationId),['a','b']);
+ assert.deepEqual(h.fila.archived().map(x=>x.operation.operationId),['c','d']);
+});
+test('no-op não aceita NULL normalizado, revisão inferior ou outro tenant',()=>{
+ const h=setup(0);const op={userId:'u1',tenantId:'t1',table:'oportunidades',recordId:'r0',operationId:'n',expectedRevision:2,patch:{orientacao:null}};
+ h.fila.enqueue(op);for(const remote of [{id:'r0',tenant_id:'t1',revisao:2,orientacao:{}},{id:'r0',tenant_id:'t2',revisao:2,orientacao:null},{id:'r0',tenant_id:'t1',revisao:1,orientacao:null}]){
+ assert.equal(h.fila.provaExata(op,remote),false);assert.throws(()=>h.fila.arquivarComprovadaIndependente('n',remote,false));}
+ assert.equal(h.fila.pending().length,1);
+});
+test('falha ao gravar arquivo mantém fila original',()=>{
+ const h=setup(1);const op=h.fila.pending()[0];const setter=h.storage.setItem;
+ h.storage.setItem=(k,v)=>{if(k.endsWith(':resolved-v1'))throw Error('quota');setter(k,v);};
+ assert.throws(()=>h.fila.arquivarComprovadaIndependente(op.operationId,{id:'r0',tenant_id:'t1',revisao:2,etapa:'proposta'},false),/quota/);
+ assert.equal(h.fila.pending().length,1);
+});

@@ -662,6 +662,11 @@
             resultado.reconhecidas++;
             return reconhecerCabeca();
           }
+          if(fila.provaExata&&Number(remote.revisao)===Number(op.expectedRevision)&&fila.provaExata(op,remote)){
+            fila.arquivarComprovadaIndependente(op.operationId,remote,false);
+            resultado.reconhecidas++;
+            return reconhecerCabeca();
+          }
           if(!fila.satisfazRemoto(op,remote)) {
             resultado.motivo='Primeira edição não comprovada no servidor; conflito ou revisão pendente.';
             return;
@@ -672,11 +677,34 @@
           return conciliarRecibos().then(reconhecerCabeca);
         });
       }
-      return conciliarRecibos().then(reconhecerCabeca);
+      /* Recuperação explícita pode tratar registros independentes sem
+         atravessar uma edição anterior do MESMO registro. */
+      function reconhecerIndependentes(){
+        const bloqueados=new Set();
+        return fila.pending().reduce(function(p,op){
+          return p.then(function(){
+            if(resultado.verificadas>=maximo)return;
+            const grupo=JSON.stringify([op.table,op.recordId]);
+            if(bloqueados.has(grupo))return;
+            resultado.verificadas++;
+            return ler(op).then(function(remote){
+              if(!fila.provaExata(op,remote)&&!fila.provaImportacaoLegada(op,remote,true)){
+                bloqueados.add(grupo);
+                resultado.motivo='Divergências reais preservadas; registros independentes verificados.';
+                return;
+              }
+              checarSessao();
+              fila.arquivarComprovadaIndependente(op.operationId,remote,true);
+              resultado.reconhecidas++;
+            });
+          });
+        },Promise.resolve());
+      }
+      return conciliarRecibos().then(aceitarImportacoesLegadas===true?reconhecerIndependentes:reconhecerCabeca);
     }
     return tenants.reduce(function(p,tenant){
       return p.then(function(){
-        if(resultado.motivo)return;
+        if(resultado.motivo&&aceitarImportacoesLegadas!==true)return;
         return conciliarTenant(tenant);
       });
     },Promise.resolve()).then(function(){
