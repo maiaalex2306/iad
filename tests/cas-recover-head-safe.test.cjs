@@ -63,3 +63,30 @@ test('CAS: UI exige confirmação de backup e oferece leitura protegida',()=>{
  assert.match(app,/Consultar carteira do servidor \(somente leitura\)/);
  assert.doesNotMatch(codigo,/retomarFilaCASSeguro|\.flush\(|metodo:\s*'POST'|metodo:\s*'DELETE'/);
 });
+
+
+test('startup concilia ACKs novos após recuperar backup, antes de puxar a carteira',async()=>{
+ const a=app.indexOf('  function baixarDoServidor() {'),b=app.indexOf('  /* O perfil fica guardado',a);
+ assert.ok(a>=0&&b>a);
+ let pending=3,attempts=0;const order=[];
+ const N={conectado:()=>true,retomarFilaCAS:async()=>{attempts++;order.push('ack');pending=0;},
+  diagnosticoPendenciasCAS:()=>({disponivel:true,quantidade:pending}),
+  puxar:async()=>{order.push('pull');assert.equal(pending,0);}};
+ const ctx={global:{IADNuvem:N},A:{atual:()=>({})},Store:{obter:()=>({oportunidades:[],contas:[]})},Promise,baixando:false,semServidor:'',definirAviso(){},render(){},espelharEmpresaDoServidor(){},colherAberturas(){},pintarEmails(){},tratarSessaoExpirada:()=>false,
+ resgatarFilaPendente:async()=>{order.push('recover');pending=3;}};
+ vm.runInNewContext(app.slice(a,b)+'globalThis.go=baixarDoServidor;',ctx);
+ await ctx.go();assert.equal(attempts,2);assert.deepEqual(order,['ack','recover','ack','pull']);
+});
+test('startup sem novos ACKs não repete conciliação',async()=>{
+ const a=app.indexOf('  function baixarDoServidor() {'),b=app.indexOf('  /* O perfil fica guardado',a);
+ let attempts=0,pulls=0;const N={conectado:()=>true,retomarFilaCAS:async()=>{attempts++;},diagnosticoPendenciasCAS:()=>({disponivel:true,quantidade:0}),puxar:async()=>{pulls++;}};
+ const ctx={global:{IADNuvem:N},A:{atual:()=>({})},Store:{obter:()=>({oportunidades:[],contas:[]})},Promise,baixando:false,semServidor:'',definirAviso(){},render(){},espelharEmpresaDoServidor(){},colherAberturas(){},pintarEmails(){},tratarSessaoExpirada:()=>false,resgatarFilaPendente:async()=>{}};
+ vm.runInNewContext(app.slice(a,b)+'globalThis.go=baixarDoServidor;',ctx);await ctx.go();assert.equal(attempts,1);assert.equal(pulls,1);
+});
+test('recuperação do backup e sincronização normal não limpam antes de conciliar ACK novo',()=>{
+ const sync=fs.readFileSync('src/sincronia.js','utf8');
+ const s=app.slice(app.indexOf('      return N.empurrar().then(function(r){'),app.indexOf('      /* Depois de baixar'));
+ assert.ok(s.indexOf('N.retomarFilaCAS()')>=0&&s.indexOf('N.retomarFilaCAS()')<s.indexOf('S.limparFila()'));
+ const t=sync.slice(sync.indexOf('.then(function () { return N.empurrar(); })'),sync.indexOf("definir('ocioso', '')",sync.indexOf('.then(function () { return N.empurrar(); })')));
+ assert.ok(t.indexOf('N.retomarFilaCAS()')>=0&&t.indexOf('N.retomarFilaCAS()')<t.indexOf('return limparFila()'));
+});
