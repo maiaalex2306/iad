@@ -147,6 +147,39 @@
       current.shift();save(current);
       return {arquivada:true,revisao:Number(remote.revisao)};
     }
+    /* Prova sem recibo: aceitar revisão igual apenas com igualdade de
+       todos os campos, inclusive NULL explícito. */
+    function provaExata(op,remote){
+      return !!(op&&remote&&op.userId===user&&op.tenantId===tenant&&
+        satisfazRemoto(op,remote,true)&&Object.keys(op.patch).every(k=>
+          !(op.patch[k]===null&&remote[k]!==null)));
+    }
+    function arquivarComprovadaIndependente(operationId,remote,permitirLegado){
+      if(voos().has(key))throw Error('Fila CAS ocupada; edição preservada.');
+      const q=load(),i=q.findIndex(x=>x.operationId===operationId),op=q[i];
+      if(!op||q.slice(0,i).some(x=>x.table===op.table&&x.recordId===op.recordId))
+        throw Error('Há edição anterior do mesmo registro; fila preservada.');
+      const exata=provaExata(op,remote);
+      const legado=provaImportacaoLegada(op,remote,permitirLegado===true);
+      if(!exata&&!legado)throw Error('Edição sem prova integral; preservada.');
+      const motivo=exata?'edicao_comprovada_independente':'importacao_legada_comprovada';
+      const h=archived(),anterior=h.find(x=>x.operation.operationId===operationId);
+      if(anterior){
+        if(JSON.stringify(anterior.operation)!==JSON.stringify(op)||
+          !['edicao_comprovada_independente','importacao_legada_comprovada'].includes(anterior.motivo))
+          throw Error('Arquivo divergente; operação preservada.');
+      }else{
+        h.push({operation:JSON.parse(JSON.stringify(op)),revisaoRemota:Number(remote.revisao),
+          motivo,arquivadaEm:new Date().toISOString()});
+        storage.setItem(archiveKey,JSON.stringify(h));
+      }
+      const atual=load(),j=atual.findIndex(x=>x.operationId===operationId);
+      if(j<0||JSON.stringify(atual[j])!==JSON.stringify(op)||
+        atual.slice(0,j).some(x=>x.table===op.table&&x.recordId===op.recordId))
+        throw Error('Fila alterada; original arquivado, recuperação interrompida.');
+      atual.splice(j,1);save(atual);
+      return {arquivada:true,revisao:Number(remote.revisao)};
+    }
     function reconhecerAplicada(operationId,remote){
       if(voos().has(key))throw Error('Fila CAS ocupada: aguarde a transmissão.');
       const q=load(),op=q[0];
@@ -295,7 +328,7 @@
       const q=load();
       const previous=q.find(x=>x.operationId===op.operationId)||
         receipts().find(x=>x.operation.operationId===op.operationId)?.operation||
-        archived().find(x=>x.motivo==='importacao_legada_comprovada'&&x.operation.operationId===op.operationId)?.operation;
+        archived().find(x=>['importacao_legada_comprovada','edicao_comprovada_independente'].includes(x.motivo)&&x.operation.operationId===op.operationId)?.operation;
       if(previous){
         if(JSON.stringify(previous)!==JSON.stringify(op)) throw Error('Idempotência divergente');
         return q.length;
@@ -407,7 +440,7 @@
       pendingAcks:()=>receipts().map(x=>JSON.parse(JSON.stringify(x))),
       confirmAck:confirmReceipt,
       satisfazRemoto:satisfazRemoto,
-      importacaoLegada,provaImportacaoLegada,arquivarImportacaoComprovada,
+      importacaoLegada,provaImportacaoLegada,arquivarImportacaoComprovada,provaExata,arquivarComprovadaIndependente,
       reconhecerAplicada:reconhecerAplicada,
       manterServidor:manterServidor,
       reaplicarLocal:reaplicarLocal,
