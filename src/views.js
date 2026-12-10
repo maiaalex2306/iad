@@ -8119,7 +8119,7 @@
   ];
 
   function recusaDoCliente(l) {
-    const dele = (l.conversa || []).filter(function (m) { return !m.nosso; });
+    const dele = (l.conversa || []).filter(function (m) { return m.nosso===false; });
     const texto = dele.length ? dele.map(function (m) { return m.texto; }).join(' ') : (l.resposta || '');
     if (!texto) return '';
     const achada = RECUSAS.filter(function (r) { return r.re.test(texto); })[0];
@@ -8157,6 +8157,7 @@
   }
 
   function motivoDeDuvida(l) {
+    if (global.IADLHBriefing && l.origem !== 'linkleads') {const p=global.IADLHBriefing.classify(l,true); if(p.blocked)return 'Não contatar: solicitação expressa'; if(['P4','P5','P6'].includes(p.priority))return p.reason;return '';}
     if (l.saiuEm) return 'Saiu da ' + (l.empresa || 'empresa') + ' em ' + l.saiuEm;
     if (!l.resposta) return 'Ainda não respondeu — não há evidência do cliente';
     const recusa = recusaDoCliente(l);
@@ -8308,10 +8309,11 @@
     { id: 'cortesia', titulo: 'Responderam por cortesia',
       nota: 'Educação não é interesse. Precisam de uma pergunta, não de uma apresentação — e não viram negócio por terem respondido.' },
     { id: 'duvida', titulo: 'Vieram desmarcados',
-      nota: 'Quem recusou, quem saiu da empresa, quem não respondeu, ou quem veio sem empresa. Marque se quiser trazer assim mesmo.' }
+      nota: 'Quem recusou, saiu da empresa, não respondeu ou precisa qualificação. No LH, os desmarcados preservados seguem à Nutrição.' }
   ];
 
   function grupoDoLead(l) {
+    if(global.IADLHBriefing&&l.origem!=='linkleads'){const p=global.IADLHBriefing.classify(l,true);return p.priority==='P4'&&l.respostaDaIA==='neutra'?'cortesia':['P1','P2','P3'].includes(p.priority)?'conteudo':'duvida';}
     if (motivoDeDuvida(l)) return 'duvida';
     // Necessidade explícita do prospect vale mais que o rótulo genérico
     // "neutra" do classificador de segmentos; recusa segue no grupo dúvida.
@@ -8346,11 +8348,12 @@
         .concat(Array.isArray(lead.sinaisLocais) ? lead.sinaisLocais : [])
         .reduce(function (max,sinal) { return Math.max(max,pesos[sinal.type]||0); },0);
     };
-    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l) }; })
+    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l), grupo:grupoDoLead(l), prioridade:global.IADLHBriefing&&l.origem!=='linkleads'?Number(global.IADLHBriefing.classify(l,true).priority.slice(1)):0 }; })
       .sort(function (a, b) {
-        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(a.l); });
-        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(b.l); });
+        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === a.grupo; });
+        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === b.grupo; });
         if (ga !== gb) return ga - gb;
+        if(a.prioridade&&b.prioridade&&a.prioridade!==b.prioridade)return a.prioridade-b.prioridade;
         if(a.peso!==b.peso)return b.peso-a.peso;
         const ra = a.l.respostaEm || '';
         const rb = b.l.respostaEm || '';
@@ -8380,7 +8383,7 @@
 
       return '<li class="achado">' +
         '<label class="linha-achado"><input type="checkbox" data-lead="' + i + '"' +
-        (duvida ? '' : ' checked') + '>' +
+        (duvida ? '' : ' checked') + (global.IADLHBriefing&&l.origem!=='linkleads'&&global.IADLHBriefing.classify(l,true).blocked?' disabled aria-label="Não contatar"':'') + '>' +
         '<strong>' + esc(l.nome || 'Sem nome') + '</strong>' +
         (l.cargo ? '<span class="tiny muted">' + esc(l.cargo) + '</span>' : '') +
         '<span class="espaco"></span>' +
@@ -8431,9 +8434,10 @@
           (l.campanha ? ' \u00b7 campanha: ' + esc(l.campanha) : '') +
           (rede ? ' \u00b7 ' + esc(rede) : '') + '</p>' +
         (duvida ? '<p class="compromisso small" style="margin:6px 0 0">' + esc(duvida) + '</p>' : '') +
+        (global.IADLHBriefing && l.origem !== 'linkleads' ? '<p class="small"><b>Prioridade:</b> ' + esc(global.IADLHBriefing.classify(l,!duvida).priority + ' — ' + global.IADLHBriefing.classify(l,!duvida).reason) + '</p>' : '') +
         (l.conversa && l.conversa.length
           ? '<p class="conversa">' + l.conversa.map(function (m) {
-              return '<b>' + esc(m.nosso ? (l.operador || 'SDR') : (m.de || l.nome || 'Prospect')) + ':</b> ' + esc(m.texto);
+              return '<b>' + esc(m.nosso===true ? (l.operador || 'SDR') : (m.de || 'Autor não identificado')) + ':</b> ' + esc(m.texto);
             }).join('\n') + '</p>'
           : (l.resposta ? '<p class="origem">\u201c' + esc(l.resposta) + '\u201d</p>' : '')) +
         (sinais.length
@@ -8483,7 +8487,7 @@
       '<h2>Importar do ' + nomeOrigem + '</h2>' +
       '<p class="small muted">Cada marcado vira empresa, contato e oportunidade em ' +
       '<strong>Prospec\u00e7\u00e3o</strong> \u2014 ou <strong>Conex\u00e3o</strong>, se a pessoa j\u00e1 respondeu \u2014 ' +
-      'com origem ' + nomeOrigem + '. A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
+      'com origem ' + nomeOrigem + '. ' + (doLinkLeads ? '' : 'Desmarcados não excluídos seguem para Nutrição, sem retirar negócios ativos do pipeline. Observações incluem dossiê comercial. ') + 'A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
       (doLinkLeads ? ' O papel no grupo comprador confirmado no LinkLeads j\u00e1 vem preenchido.' : '') + '</p>' +
       /* O aviso de "N vieram desmarcados" saiu daqui: agora é o cabeçalho do
          próprio grupo que diz isso, no lugar onde eles estão. Dizer duas
@@ -8517,7 +8521,7 @@
       '<ul class="achados">' + linhas + '</ul>' +
       '</div><div class="rodape">' +
       '<button class="btn ghost" value="cancelar" type="submit">Cancelar</button>' +
-      '<button class="btn" value="ok" type="submit">Importar os marcados</button>' +
+      '<button class="btn" value="ok" type="submit">' + (doLinkLeads ? 'Importar os marcados' : 'Confirmar importação') + '</button>' +
       '</div></form>';
   }
 

@@ -2829,7 +2829,11 @@
     };
   }
 
+  /* LH: reservas privadas por entrega, sem transportar PII ao journal. */
+  function reservarImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_reservar',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
+  function concluirImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_concluir',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
   global.IADNuvem = {
+    reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,
     guardarPerfilNaSessao, empurrar, puxar, sincronizar, ultimaSincronizacao, ultimoEnvio,
