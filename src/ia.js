@@ -601,7 +601,7 @@
        nasce do que a pessoa respondeu à SDR; era isso que estava faltando. */
     const linhaDoLead = function (e, n) {
       const conversa = (e.conversa || []).map(function (m) {
-        return '     ' + (m.nosso ? 'SDR' : (e.contato || 'ele')) + ': ' + m.texto;
+        return '     ' + (m.nosso === true ? 'SDR' : m.nosso === false ? (e.contato || 'prospect') : 'Autor não identificado') + (m.quando?' ['+m.quando+']':'') + ': ' + m.texto;
       }).join('\n');
       return [
         n + '. ' + (e.contato || 'sem nome') + (e.cargo ? ' — ' + e.cargo : ''),
@@ -773,7 +773,7 @@
                 segmento: it.segmento || '', confianca: it.confianca || '', porque: it.porque || '',
                 maisProximo: it.maisProximo || '', papel: it.papel || '', insight: it.insight || '',
                 contaExistente: it.contaExistente || '', porqueConta: it.porqueConta || '',
-                resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '',
+                resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '', pergunta: typeof it.pergunta === 'string' ? it.pergunta : '',
                 sinais: Array.isArray(it.sinais) ? it.sinais.slice(0,3) : []
               };
             });
