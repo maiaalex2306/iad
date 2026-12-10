@@ -1,0 +1,96 @@
+/* LH: preparação comercial determinística, sem inventar fatos. */
+(function(root){const api=(function factory(){
+  const str=v=>String(v==null?'':v).trim();
+  const fold=v=>str(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
+  function mergeMessages(...lists){
+    const out=[], seen=new Set();
+    for(const list of lists)for(const m of Array.isArray(list)?list:[]){
+      if(!m||!str(m.texto))continue;
+      const x={...m,de:str(m.de),texto:str(m.texto),quando:str(m.quando)};
+      const key=JSON.stringify([fold(x.de),x.nosso===true?'sdr':x.cliente===true?'cliente':x.nosso===false?'externo':'?',x.quando,x.texto.replace(/\s+/g,' ')]);
+      if(!seen.has(key)){seen.add(key);out.push(x);}
+    }
+    return out.sort((a,b)=>a.quando.localeCompare(b.quando));
+  }
+  function history(raw,lead,sdr){
+    const fields=['fullmessaginghistory','campaignmessaginghistory'], messages=[], opaque=[];
+    function walk(v,depth=0){
+      if(depth>15||v==null)return false;
+      if(typeof v==='string'){
+        try{const p=JSON.parse(v);if(p&&typeof p==='object')return walk(p,depth+1);}catch{}
+        return false;
+      }
+      if(Array.isArray(v)){let complete=true;for(const x of v)if(!walk(x,depth+1))complete=false;return complete;}
+      if(typeof v!=='object')return false;
+      const flat={};for(const [k,x] of Object.entries(v))flat[k.toLowerCase().replace(/[^a-z0-9]/g,'')]=x;
+      const value=flat.text||flat.messagetext||flat.texto||flat.body||flat.message;
+      let from=flat.from||flat.sender||flat.author||flat.de||flat.sendername;
+      if(from&&typeof from==='object')from=from.name||from.full_name||from.fullName||'';
+      if(typeof value==='string'&&str(value)){
+        const own=!!(sdr&&fold(from)===fold(sdr)), client=!!(lead&&fold(from)===fold(lead));
+        messages.push({de:str(from),texto:value,quando:str(flat.sendatiso||flat.sendat||flat.sentat||flat.timestamp||flat.date||flat.quando),nosso:own?true:client?false:null,cliente:client});
+        return true;
+      }
+      const children=Object.values(v).filter(x=>x&&typeof x==='object');
+      if(!children.length)return false;
+      let complete=true;for(const x of children)if(!walk(x,depth+1))complete=false;
+      return complete;
+    }
+    for(const k of fields){const v=raw[k];if(v!=null&&v!==''&&!walk(v))opaque.push({campo:k,valor:typeof v==='string'?v:JSON.stringify(v)});}
+    return {messages:mergeMessages(messages),opaque};
+  }
+  function classify(l,marked){
+    const messages=(l.conversa||[]).filter(m=>m.cliente===true||(m.cliente===undefined&&m.nosso===false&&fold(m.de)===fold(l.nome)&&fold(l.nome)));
+    const last=messages[messages.length-1];
+    const reply=fold(last?last.texto:l.resposta);
+    const all=fold(messages.map(m=>m.texto).join(' '));
+    const blocked=/\b(?:nao me (?:contat|contact|envi|procur)|nao quero (?:mais )?receber|(?:remov|retir|tir)[ae][^.]{0,28}(?:lista|mailing|mensagens)|descadastr|pare de (?:enviar|contatar)|unsubscribe)\b/i.test(all+' '+reply)||
+      /(?:nao me (?:contate|contacte|envie|procure)|nao quero receber|remova.me da lista|retire.me da lista)/i.test(all+' '+reply);
+    const signals=[...(l.sinaisDaIA||[]),...(l.sinaisLocais||[])].filter(s=>s&&str(s.evidence)&&reply.includes(fold(s.evidence)));
+    let priority='P3',reason='Resposta a qualificar',days=1;
+    if(blocked){priority='P7';reason='Solicitação de não contato';days=0;}
+    else if(l.saiuEm||!l.empresa||/(?:nao (?:tenho|tem) relacao|nao (?:trabalho|estou) mais|nao e minha (?:area|funcao)|minha funcao nao)/.test(reply)){priority='P6';reason='Vínculo ou interlocutor a confirmar';days=7;}
+    else if(/(?:sem orcamento|nao temos orcamento|proximo ciclo|ano que vem)/.test(reply)){priority='P4';reason='Momento ou orçamento futuro';days=90;}
+    else if(!reply){priority='P5';reason='Sem resposta do prospect';days=15;}
+    else if(l.respostaDaIA==='negativa'||/(?:nao (?:tenho|temos) interesse|nao interessa)/.test(reply)){priority='P5';reason='Recusa ou baixa aderência';days=90;}
+    else if(signals.some(s=>['pedido_proposta','reuniao'].includes(s.type))){priority='P1';reason='Solicitação comercial explícita a validar';days=0;}
+    else if(signals.some(s=>['modernizacao_ete','consumo_agua','reuso','expansao','problema','custos','interesse_solucoes'].includes(s.type))){priority='P2';reason='Sinal comercial específico a validar';days=0;}
+    else if(l.respostaDaIA==='neutra'||/^(?:obrigad[oa]|valeu|ok|agradeco|otimo|tudo bem)[!. ]*$/.test(reply)){priority='P4';reason='Cortesia ou interesse indefinido';days=7;}
+    const nurture=blocked||marked===false;
+    return {priority,reason,days:nurture?Math.max(days,blocked?0:7):days,nurture,blocked,signals};
+  }
+  function briefing(l,c,op,policy){
+    const full=mergeMessages(l.conversa||[]);
+    const last=full.filter(m=>m.cliente===true||(m.cliente===undefined&&m.nosso===false&&fold(m.de)===fold(l.nome)&&fold(l.nome))).pop();
+    const previous=last?full.slice(0,full.indexOf(last)).filter(m=>m.nosso===true).pop():null;
+    const name=str(c.nome||l.nome).split(/\s+/)[0]||'Olá';
+    const hasContext=!!(last&&previous);
+    const approach=policy.blocked?'Não abordar; registrar a preferência do contato.':policy.priority==='P6'?'Confirmar vínculo e identificar o responsável correto, sem presumir a empresa atual.':!hasContext?'Recuperar a mensagem original e confirmar o assunto antes de propor solução.':policy.nurture?'Retomar apenas no prazo e pelo canal adequado; verificar aderência e momento.':'Dar continuidade ao assunto da SDR, confirmar necessidade e combinar o próximo passo.';
+    const message=policy.blocked?'Não enviar.':policy.priority==='P6'?'Você poderia indicar qual área é responsável pelo assunto que abordamos?':hasContext&&str(l.pergunta)?str(l.pergunta):`${name}, tudo bem? Estou dando continuidade ao contato anterior. Podemos confirmar o assunto e entender se faz sentido conversar neste momento?`;
+    return [
+      `INTELIGÊNCIA COMERCIAL — ${policy.priority} | ${policy.reason}`,
+      `Destino: ${policy.nurture?'Nutrição do contato':'Pipeline'}${policy.blocked?' — NÃO CONTATAR':''}`,
+      `Empresa informada: ${l.empresa||'Não identificada'} | Segmento: ${l.segmentoSugerido||'Não informado'} | Unidade/local: ${l.empresaCidade||'Não informado'}`,
+      `Contato: ${c.nome||l.nome||'Não informado'} | Cargo: ${c.cargo||l.cargo||'Não informado'} | Papel sugerido: ${c.papel||l.papelSugerido||'Não informado'}`,
+      `Perfil e responsabilidades: ${l.headline||'Não informado'} | ${l.oQueFazLa||'Não informado'}`,
+      `E-mail: ${c.email||l.email||'Não informado'} | Telefone: ${c.telefone||l.telefone||'Não informado'} | LinkedIn: ${c.linkedin||l.linkedin||'Não informado'}`,
+      `Campanha: ${l.campanha||'Não informada'} | SDR: ${l.operador||'Não identificada'} | Última resposta: ${l.respostaEm||'Não informada'}`,
+      l.saiuEm?`Atenção: desligamento indicado em ${l.saiuEm}; confirmar vínculo antes de abordar.`:'',
+      `Resumo factual: ${last?'Prospect declarou: '+last.texto:'Não há resposta atribuída com segurança.'}${previous?' | Mensagem anterior da SDR: '+previous.texto:' | Mensagem anterior da SDR não identificada.'}`,
+      `Sinais com citação: ${policy.signals.map(s=>`${s.type}: "${s.evidence}"`).join('; ')||'Nenhum sinal específico confirmado.'}`,
+      `Hipótese/reenquadramento (validar, não é necessidade comprovada): ${l.insight||'Investigar aderência conforme cargo, segmento e contexto.'}`,
+      `Contexto CRM: ${op.titulo||''} | Etapa: ${op.etapa||''}. Preservar compromissos e histórico existentes.`,
+      `Próxima ação: ${approach}`,
+      `LinkedIn (rascunho): ${message}`,
+      `E-mail (rascunho): ${policy.blocked?'Não enviar.':'Assunto: Continuidade do contato — '+(l.empresa||'qualificação')+'\\n'+message}`,
+      `Telefonema (roteiro): ${policy.blocked?'Não ligar.':`${name}, estou dando continuidade ao contato de ${l.operador||'nossa equipe'}. ${approach} Confirme se é um bom momento para conversar.`}`,
+      `Perguntas: ${policy.blocked?'Não abordar.':'Qual é a sua responsabilidade no tema? Existe necessidade ou projeto em avaliação? Quem mais participa? Qual o próximo passo adequado?'}`,
+      `Prazo sugerido: ${policy.blocked?'Sem contato automático':policy.days===0?'Hoje':policy.days+' dia(s)'}`,
+      `Histórico de mensagens recebidas na importação (${full.length}):\n${full.map(m=>`${m.quando||'Data não informada'} | ${m.de||'Autor não identificado'}: ${m.texto}`).join('\n')||'Não recebido.'}`,
+      ...(l.historicoBruto||[]).map(h=>`Histórico original não estruturado (${h.campo}; autoria não inferida):\n${h.valor}`),
+      'Informações ausentes devem ser verificadas. Nenhum e-mail, telefonema ou compromisso foi realizado por esta análise.'
+    ].filter(Boolean).join('\n\n');
+  }
+  function appendNotes(old,block){old=str(old);return old.includes(block)?old:[old,block].filter(Boolean).join('\n\n────────────────────\n\n');}
+  return {mergeMessages,history,classify,briefing,appendNotes};
+})();if(typeof module==='object'&&module.exports)module.exports=api;else root.IADLHBriefing=api;})(typeof window!=='undefined'?window:globalThis);
