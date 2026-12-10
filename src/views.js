@@ -8157,7 +8157,7 @@
   }
 
   function motivoDeDuvida(l) {
-    if (global.IADLHBriefing && l.origem !== 'linkleads') {const p=global.IADLHBriefing.classify(l,true); if(p.blocked)return 'Não contatar: solicitação expressa'; if(['P4','P5','P6'].includes(p.priority))return p.reason;}
+    if (global.IADLHBriefing && l.origem !== 'linkleads') {const p=global.IADLHBriefing.classify(l,true); if(p.blocked)return 'Não contatar: solicitação expressa'; if(['P4','P5','P6'].includes(p.priority))return p.reason;return '';}
     if (l.saiuEm) return 'Saiu da ' + (l.empresa || 'empresa') + ' em ' + l.saiuEm;
     if (!l.resposta) return 'Ainda não respondeu — não há evidência do cliente';
     const recusa = recusaDoCliente(l);
@@ -8313,7 +8313,7 @@
   ];
 
   function grupoDoLead(l) {
-    if(global.IADLHBriefing&&l.origem!=='linkleads'&&global.IADLHBriefing.classify(l,true).priority==='P4'&&l.respostaDaIA==='neutra')return 'cortesia';
+    if(global.IADLHBriefing&&l.origem!=='linkleads'){const p=global.IADLHBriefing.classify(l,true);return p.priority==='P4'&&l.respostaDaIA==='neutra'?'cortesia':['P1','P2','P3'].includes(p.priority)?'conteudo':'duvida';}
     if (motivoDeDuvida(l)) return 'duvida';
     // Necessidade explícita do prospect vale mais que o rótulo genérico
     // "neutra" do classificador de segmentos; recusa segue no grupo dúvida.
@@ -8348,11 +8348,12 @@
         .concat(Array.isArray(lead.sinaisLocais) ? lead.sinaisLocais : [])
         .reduce(function (max,sinal) { return Math.max(max,pesos[sinal.type]||0); },0);
     };
-    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l) }; })
+    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l), grupo:grupoDoLead(l), prioridade:global.IADLHBriefing&&l.origem!=='linkleads'?Number(global.IADLHBriefing.classify(l,true).priority.slice(1)):0 }; })
       .sort(function (a, b) {
-        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(a.l); });
-        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(b.l); });
+        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === a.grupo; });
+        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === b.grupo; });
         if (ga !== gb) return ga - gb;
+        if(a.prioridade&&b.prioridade&&a.prioridade!==b.prioridade)return a.prioridade-b.prioridade;
         if(a.peso!==b.peso)return b.peso-a.peso;
         const ra = a.l.respostaEm || '';
         const rb = b.l.respostaEm || '';
@@ -8382,7 +8383,7 @@
 
       return '<li class="achado">' +
         '<label class="linha-achado"><input type="checkbox" data-lead="' + i + '"' +
-        (duvida ? '' : ' checked') + '>' +
+        (duvida ? '' : ' checked') + (global.IADLHBriefing&&l.origem!=='linkleads'&&global.IADLHBriefing.classify(l,true).blocked?' disabled aria-label="Não contatar"':'') + '>' +
         '<strong>' + esc(l.nome || 'Sem nome') + '</strong>' +
         (l.cargo ? '<span class="tiny muted">' + esc(l.cargo) + '</span>' : '') +
         '<span class="espaco"></span>' +
@@ -8436,7 +8437,7 @@
         (global.IADLHBriefing && l.origem !== 'linkleads' ? '<p class="small"><b>Prioridade:</b> ' + esc(global.IADLHBriefing.classify(l,!duvida).priority + ' — ' + global.IADLHBriefing.classify(l,!duvida).reason) + '</p>' : '') +
         (l.conversa && l.conversa.length
           ? '<p class="conversa">' + l.conversa.map(function (m) {
-              return '<b>' + esc(m.nosso ? (l.operador || 'SDR') : (m.de || l.nome || 'Prospect')) + ':</b> ' + esc(m.texto);
+              return '<b>' + esc(m.nosso===true ? (l.operador || 'SDR') : (m.de || 'Autor não identificado')) + ':</b> ' + esc(m.texto);
             }).join('\n') + '</p>'
           : (l.resposta ? '<p class="origem">\u201c' + esc(l.resposta) + '\u201d</p>' : '')) +
         (sinais.length

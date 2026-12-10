@@ -2156,6 +2156,9 @@
        cópia com segmento e reenquadramento diferentes, porque a IA lia cada
        uma por conta própria. */
     const listaCrua = juntarLeadsRepetidos(listaCruaComRepetidos);
+    const escopoImportacao=global.IADIntegracoes.empresaAtual(),usuarioImportacao=(Store.contexto().usuario||{}).id;
+    const escopoValido=function(){return global.IADIntegracoes.empresaAtual()===escopoImportacao&&(Store.contexto().usuario||{}).id===usuarioImportacao;};
+    if(!escopoImportacao||!usuarioImportacao||listaCrua.some(function(l){return l._tenantLH&&l._tenantLH!==escopoImportacao;})){espera.close();espera.remove();alert('Sessão ou empresa alterada. Busque novamente.');return;}
 
     /* LinkLeads: o papel no grupo comprador já vem do app desktop, na
        taxonomia deste playbook. Entra como sugestão; se o vendedor o
@@ -2220,6 +2223,7 @@
     if (!comEmpresa.length) {
       return sinaisLocaisProntos.then(function () {
         espera.close(); espera.remove();
+        if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
         marcarContasCandidatas(lista);
         return App.revisarImportacao(lista, 'Nenhum lead veio com empresa identificada — não há o que classificar.');
       });
@@ -2280,6 +2284,7 @@
         });
         return sinaisLocaisProntos.then(function () {
           espera.close(); espera.remove();
+          if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
           marcarContasCandidatas(lista);
           App.revisarImportacao(lista, r.motivo);
         });
@@ -7331,7 +7336,7 @@
          lado e a nota do outro. A tela passa a perguntar em vez de decidir. */
       lista.forEach(marcarNegociacaoParalela);
 
-      const empresaRevisao=global.IADIntegracoes.empresaAtual();
+      const empresaRevisao=global.IADIntegracoes.empresaAtual(),usuarioRevisao=(Store.contexto().usuario||{}).id;
       if(lista.some(function(l){return l._tenantLH&&l._tenantLH!==empresaRevisao;})){alert('Empresa alterada durante a análise. Busque novamente.');return;}
       const dlg = document.createElement('dialog');
       dlg.className = 'revisao-ia';
@@ -7343,7 +7348,7 @@
 
       dlg.addEventListener('close', function () {
         if (dlg.returnValue === 'ok') {
-          if(global.IADIntegracoes.empresaAtual()!==empresaRevisao){dlg.remove();alert('Empresa alterada. Nenhum registro foi importado.');return;}
+          if(global.IADIntegracoes.empresaAtual()!==empresaRevisao||(Store.contexto().usuario||{}).id!==usuarioRevisao){dlg.remove();alert('Sessão ou empresa alterada. Nenhum registro foi importado.');return;}
           const selecionados = lista.filter(function (l, i) {
             const marca = dlg.querySelector('[data-lead="' + i + '"]');
             /* O que foi excluído já saiu da ponte e está escondido: marcado
@@ -8112,7 +8117,8 @@
     };
 
     (lista || []).forEach(function (l) {
-      const chave = Store.chaveDoLead(l);
+      const identidade=Store.chaveDoLead(l);
+      const chave = identidade ? (l.origem||'lh')+'|'+identidade : '';
       /* Sem nome, sem perfil e sem empresa não dá para dizer que é a mesma
          pessoa. Passa direto: juntar no escuro é pior do que repetir. */
       if (!chave) { saida.push(l); return; }
@@ -8128,6 +8134,7 @@
         completar(antes, l);
       }
     });
+    saida.forEach(function(l){if(l.origem==='linkleads'||!global.IADLHBriefing)return;const falas=(l.conversa||[]).filter(function(m){return m.cliente===true;});if(falas.length){const ultima=falas[falas.length-1];l.resposta=ultima.texto;l.respostaEm=String(ultima.quando||'').slice(0,10);l.mensagensDele=falas.length;}});
     return saida;
   }
 
@@ -8174,7 +8181,7 @@
     dlg.querySelectorAll('[data-marcar]').forEach(function (b) {
       b.addEventListener('click', function () {
         const ligar = b.getAttribute('data-marcar') === 'todos';
-        vivas().forEach(function (c) { c.checked = ligar; });
+        vivas().forEach(function (c) { c.checked = !c.disabled && ligar; });
         pintar();
       });
     });
@@ -8628,7 +8635,7 @@
   function importarUmLead(lead, segmento, marcado) {
     const H=global.IADLHBriefing;
     const novoFluxo=!!H&&lead.origem!=='linkleads';
-    const policy=novoFluxo?H.classify(lead,marcado!==false):null;
+    let policy=novoFluxo?H.classify(lead,marcado!==false):null;
     if(segmento)lead.segmentoSugerido=segmento;
     /* Extrair apenas candidatos presentes nas falas do cliente; não atribuir números de terceiros automaticamente. */
     if(novoFluxo){const dados=dadosNoTexto((lead.conversa||[]).filter(function(m){return m.cliente===true;}).map(function(m){return m.texto;}).join('\n'));lead.canaisCitados=dados;}
@@ -8698,6 +8705,12 @@
 
     /* ---------- a oportunidade ---------- */
     let op = oportunidadeJaExistente(conta.id, lead);
+    if(novoFluxo){
+      const prev=Store.dados().oportunidades.filter(function(o){return o.contaId===conta.id;}).flatMap(function(o){return (o.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});});
+      if(H.classify(Object.assign({},lead,{conversa:H.mergeMessages(prev,lead.conversa||[])}),true).blocked)lead.bloqueioLH=true;
+      policy=H.classify(lead,marcado!==false);
+      lead._policyLH=policy;
+    }
     const ehNegocioNovo = !op;
     if (!op) {
       /* Quem já respondeu passou da prospecção: dizer que está em Prospecção
@@ -8754,7 +8767,7 @@
       Store.definirInsight(op.id, { texto: lead.insight, estado: 'formulado' });
     }
     const tarefa = policy&&policy.nurture ? tarefaNutricaoLH(op,contato,lead,policy,ehNegocioNovo||ehContatoNovo||falasNovas.length||dossieNovo) : tarefaDoLead(op, contato, lead,
-      ehNegocioNovo || ehContatoNovo || falasNovas.length, ehNegocioNovo);
+      ehNegocioNovo || ehContatoNovo || falasNovas.length || dossieNovo, ehNegocioNovo);
 
     /* Só o que nasceu nesta leitura. A tarefa reaproveitada também fica de
        fora: ela já está na lista de alguém, e mudá-la de dono a tiraria de lá
@@ -8808,7 +8821,8 @@
 
     if (aberta) {
       aberta._criadaAgora = false;
-      if(lead.origem!=='linkleads'&&/Nutrição LH/.test(aberta.titulo||'')){aberta.titulo='['+global.IADLHBriefing.classify(lead,true).priority+'] Nova interação no LH - Responder';aberta.vencimento=Store.hoje();temNovidade=true;}
+      if(lead._policyLH&&/Nutrição LH/.test(aberta.titulo||'')){aberta.titulo='['+lead._policyLH.priority+'] Nova interação no LH - Responder';aberta.vencimento=Store.daquiADias(lead._policyLH.days);temNovidade=true;}
+      if(lead._policyLH&&temNovidade){aberta.titulo='['+lead._policyLH.priority+'] '+String(aberta.titulo||'Nova interação no LH - Responder').replace(/^\[P[1-7]\]\s*/,'');const alvo=Store.daquiADias(lead._policyLH.days);if(!aberta.vencimento||aberta.vencimento>alvo)aberta.vencimento=alvo;}
       if (!temNovidade) return aberta;
       aberta.descricao = descricaoDaTarefaDoLead(op, contato, lead);
       /* O contato da tarefa passa a ser quem falou por último: é com ele que
@@ -8827,7 +8841,7 @@
       tipo: 'Apresentação',
       oportunidadeId: op.id,
       contatoId: contato ? contato.id : null,
-      vencimento: Store.hoje(),
+      vencimento: lead._policyLH ? Store.daquiADias(lead._policyLH.days) : Store.hoje(),
       origem: 'planejada',
       descricao: descricaoDaTarefaDoLead(op, contato, lead)
     });

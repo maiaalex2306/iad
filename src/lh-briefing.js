@@ -1,12 +1,13 @@
 /* LH: preparação comercial determinística, sem inventar fatos. */
 (function(root){const api=(function factory(){
   const str=v=>String(v==null?'':v).trim();
+  const knownDate=v=>{const t=str(v);if(!t)return '';if(/^\d{4}-\d{2}-\d{2}$/.test(t))return t;const n=Date.parse(t);return Number.isFinite(n)&&/^\d{4}-\d{2}-\d{2}[T ]/.test(t)?new Date(n).toISOString():t;};
   const fold=v=>str(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ');
   function mergeMessages(...lists){
     const out=[], seen=new Set();
     for(const list of lists)for(const m of Array.isArray(list)?list:[]){
       if(!m||!str(m.texto))continue;
-      const x={...m,de:str(m.de),texto:str(m.texto),quando:str(m.quando)};
+      const x={...m,de:str(m.de),texto:str(m.texto),quando:knownDate(m.quando)};
       const key=JSON.stringify([fold(x.de),x.nosso===true?'sdr':x.cliente===true?'cliente':x.nosso===false?'externo':'?',x.quando,x.texto.replace(/\s+/g,' ')]);
       if(!seen.has(key)){seen.add(key);out.push(x);}
     }
@@ -44,8 +45,7 @@
     const last=messages[messages.length-1];
     const reply=fold(last?last.texto:l.resposta);
     const all=fold(messages.map(m=>m.texto).join(' '));
-    const blocked=/descadastr|unsubscribe/i.test(all+' '+reply)||/\b(?:nao me (?:contat|contact|envi|procur)|nao quero (?:mais )?receber|(?:remov|retir|tir)[ae][^.]{0,28}(?:lista|mailing|mensagens)|descadastr|pare de (?:enviar|contatar)|unsubscribe)\b/i.test(all+' '+reply)||
-      /(?:nao me (?:contate|contacte|envie|procure)|nao quero receber|remova.me da lista|retire.me da lista)/i.test(all+' '+reply);
+    const blocked=l.bloqueioLH===true||/\b(?:nao me (?:contat(?:e|em)|contact(?:e|em)|envi(?:e|em)|procur(?:e|em))|nao (?:quero|desejo) (?:mais )?receber|nao quero (?:ser )?contatado|(?:remova|retire|tire)(?:-me| me)?[^.!?]{0,26}(?:lista|mailing|mensagens)|(?:me |meu |quero me |solicito o )descadastr\w*|parem? de (?:enviar|contatar)|unsubscribe)\b/i.test(all+' '+reply);
     const signals=[...(l.sinaisDaIA||[]),...(l.sinaisLocais||[])].filter(s=>s&&str(s.evidence)&&reply.includes(fold(s.evidence)));
     let priority='P3',reason='Resposta a qualificar',days=1;
     if(blocked){priority='P7';reason='Solicitação de não contato';days=0;}
@@ -58,6 +58,7 @@
     else if(/^(?:sim|positivo|correto|pode)[!. ]*$/.test(reply)){priority='P3';reason='Resposta afirmativa — recuperar a pergunta original';days=1;}
     else if(l.respostaDaIA==='neutra'||/^(?:obrigad[oa]|valeu|ok|agradeco|otimo|tudo bem)[!. ]*$/.test(reply)){priority='P4';reason='Cortesia ou interesse indefinido';days=7;}
     const nurture=blocked||marked===false;
+    if(blocked)signals.length=0;
     return {priority,reason,days:nurture?Math.max(days,blocked?0:7):days,nurture,blocked,signals};
   }
   function briefing(l,c,op,policy){
@@ -68,14 +69,16 @@
     const hasContext=!!(last&&previous&&last.quando&&previous.quando&&previous.quando<=last.quando);
     const ai=l.briefingIA||{};
     const approach=policy.blocked?'Não abordar; registrar a preferência do contato.':policy.priority==='P6'?'Confirmar vínculo e identificar o responsável correto, sem presumir a empresa atual.':!hasContext?'Recuperar a mensagem original e confirmar o assunto antes de propor solução.':policy.nurture?'Retomar apenas no prazo e pelo canal adequado; verificar aderência e momento.':'Dar continuidade ao assunto da SDR, confirmar necessidade e combinar o próximo passo.';
-    const message=policy.blocked?'Não enviar.':policy.priority==='P6'?'Você poderia indicar qual área é responsável pelo assunto que abordamos?':hasContext&&str(l.pergunta)?str(l.pergunta):`${name}, tudo bem? Estou dando continuidade ao contato anterior. Podemos confirmar o assunto e entender se faz sentido conversar neste momento?`;
+    const message=policy.blocked?'Não enviar.':policy.priority==='P6'?'Você poderia indicar qual área é responsável pelo assunto que abordamos?':policy.nurture&&policy.priority==='P5'?'Não insistir agora. Revisar aderência antes de qualquer nova abordagem.':hasContext&&str(l.pergunta)?str(l.pergunta):`${name}, tudo bem? Estou dando continuidade ao contato anterior. Podemos confirmar o assunto e entender se faz sentido conversar neste momento?`;
     return [
       `INTELIGÊNCIA COMERCIAL — ${policy.priority} | ${policy.reason}`,
       `Destino: ${policy.nurture?'Nutrição do contato':'Pipeline'}${policy.blocked?' — NÃO CONTATAR':''}`,
       `Empresa informada: ${l.empresa||'Não identificada'} | Segmento: ${l.segmentoSugerido||'Não informado'} | Unidade/local: ${l.empresaCidade||'Não informado'}`,
       `Contato: ${c.nome||l.nome||'Não informado'} | Cargo: ${c.cargo||l.cargo||'Não informado'} | Papel sugerido: ${c.papel||l.papelSugerido||'Não informado'}`,
       `Perfil e responsabilidades: ${l.headline||'Não informado'} | ${l.oQueFazLa||'Não informado'}`,
-      `E-mail: ${c.email||l.email||'Não informado'} | Telefone: ${c.telefone||l.telefone||'Não informado'} | LinkedIn: ${c.linkedin||l.linkedin||'Não informado'}`,
+      l.resumo?`Resumo profissional: ${l.resumo}`:'',l.competencias?`Competências informadas: ${l.competencias}`:'',
+      l.empresaDescricao?`Descrição da empresa: ${l.empresaDescricao}`:'',
+      `E-mail: ${c.email||l.email||'Não informado'} | E-mail pessoal: ${c.emailPessoal||'Não informado'} | Telefone: ${c.telefone||l.telefone||'Não informado'} | Telefone comercial: ${c.telefoneComercial||'Não informado'} | LinkedIn: ${c.linkedin||l.linkedin||'Não informado'}`,
       `Campanha: ${l.campanha||'Não informada'} | SDR: ${l.operador||'Não identificada'} | Última resposta: ${l.respostaEm||'Não informada'}`,
       l.saiuEm?`Atenção: desligamento indicado em ${l.saiuEm}; confirmar vínculo antes de abordar.`:'',
       `Resumo factual: ${last?'Prospect declarou: '+last.texto:'Não há resposta atribuída com segurança.'}${previous?' | Mensagem anterior da SDR: '+previous.texto:' | Mensagem anterior da SDR não identificada.'}`,
@@ -83,7 +86,7 @@
       `Hipótese/reenquadramento (validar, não é necessidade comprovada): ${l.insight||'Investigar aderência conforme cargo, segmento e contexto.'}`,
       hasContext&&ai.analise?`Leitura da IA (interpretação a validar): ${ai.analise}`:'',
       hasContext&&ai.hipoteses?`Hipóteses da IA (não confirmadas): ${ai.hipoteses}`:'',
-      `Contexto CRM: ${op.titulo||''} | Etapa: ${op.etapa||''}. Preservar compromissos e histórico existentes.`,
+      `Contexto CRM: ${op.titulo||''} | Etapa: ${op.etapa||''}${op.proximoCompromisso&&op.proximoCompromisso.data?' | Compromisso existente: '+op.proximoCompromisso.data:''}. Preservar compromissos e histórico existentes.`,
       `Próxima ação: ${approach}${!policy.blocked&&hasContext&&ai.acao?' Sugestão IA (validar): '+ai.acao:''}`,
       `LinkedIn (rascunho): ${message}`,
       `E-mail (rascunho): ${policy.blocked?'Não enviar.':hasContext&&ai.email&&!policy.nurture?ai.email:'Assunto: Continuidade do contato — '+(l.empresa||'qualificação')+'\n'+message}`,
