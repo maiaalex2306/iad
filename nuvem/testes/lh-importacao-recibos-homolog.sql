@@ -10,6 +10,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u1,'role','authenticated')::text,true);
  g:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-fixture-a','lh-fixture-b')));
  g2:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-fixture-c')));
+ g:=jsonb_build_array((g->0)||jsonb_build_object('contaKeys',jsonb_build_array(repeat('d',64)),'pessoa',repeat('e',64)));
  r:=public.iad_lh_reservar(t1,tok1,g);if r->0->>'estado'<>'reservado' then raise exception 'claim inicial: %',r;end if;
  r:=public.iad_lh_reservar(t1,tok1,g);if r->0->>'estado'<>'reservado' then raise exception 'retomada: %',r;end if;
  r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'ocupado' then raise exception 'mesmo usuário outra sessão: %',r;end if;
@@ -17,6 +18,10 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u2,'role','authenticated')::text,true);
  r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'ocupado' then raise exception 'segundo usuário: %',r;end if;
  r:=public.iad_lh_reservar(t1,tok2,g2);if r->0->>'estado'<>'ocupado' then raise exception 'nova entrega mesma identidade: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok2,jsonb_build_array(jsonb_build_object('i',0,'key',repeat('f',64),'ids',jsonb_build_array('lh-outra-campanha'),'pessoa',repeat('e',64))));if r->0->>'estado'<>'ocupado' then raise exception 'mesma pessoa outra campanha: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok2,jsonb_build_array(jsonb_build_object('i',0,'key',repeat('c',64),'ids',jsonb_build_array('lh-outro-contato'),'contaKeys',jsonb_build_array(repeat('d',64)))));if r->0->>'estado'<>'ocupado' then raise exception 'outro contato mesma conta: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok2,jsonb_build_array(jsonb_build_object('i',0,'key',repeat('9',64),'ids',jsonb_build_array('lh-independente'),'contaKeys',jsonb_build_array(repeat('8',64)))));if r->0->>'estado'<>'reservado' then raise exception 'conta independente bloqueada: %',r;end if;
+
  r:=public.iad_lh_concluir(t1,tok2,jsonb_build_array((g->0)||jsonb_build_object('destino','excluido')));if r->0->>'estado'<>'sem_reserva' then raise exception 'conclusão de terceiro: %',r;end if;
  begin perform public.iad_lh_reservar(t2,tok2,g);exception when insufficient_privilege then blocked:=true;end;
  if not blocked then raise exception 'cross-tenant indevido';end if;
@@ -32,5 +37,5 @@ begin
  r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'concluido' then raise exception 'reentrega concluída: %',r;end if;
  execute 'reset role';
 end $test$;
-select '11 assertions passed; synthetic data rolled back' resultado;
+select '14 assertions passed; synthetic data rolled back' resultado;
 rollback;
