@@ -8172,19 +8172,20 @@
   async function processarLoteLH(escolhas,origem){
     const N=global.IADNuvem,I=global.IADIntegracoes;
     const escopo=function(){return I.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;};
-    if(!escopo()||!N||!N.reservarImportacaoLH||!N.concluirImportacaoLH||!global.crypto||!global.crypto.subtle||!global.sessionStorage||!global.navigator||!global.navigator.locks)throw Error('Importação segura requer sessão ativa e navegador com Web Locks.');
+    if(!escopo()||!N||!N.reservarImportacaoLH||!N.concluirImportacaoLH||!global.crypto||!global.crypto.subtle||!global.localStorage||!global.navigator||!global.navigator.locks)throw Error('Importação segura requer sessão ativa e navegador com Web Locks.');
     return global.navigator.locks.request('iad-lh:'+origem.tenant,async function(){
       if(!escopo())throw Error('Sessão ou empresa mudou.');
       const chaveToken='iad-lh-token:'+origem.tenant+':'+origem.usuario;
-      let token=global.sessionStorage.getItem(chaveToken);if(!token){token=global.crypto.randomUUID();global.sessionStorage.setItem(chaveToken,token);}
+      let token=global.localStorage.getItem(chaveToken)||(global.sessionStorage&&global.sessionStorage.getItem(chaveToken));if(!token)token=global.crypto.randomUUID();global.localStorage.setItem(chaveToken,token);
+      const hash=async function(v){const b=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return Array.from(new Uint8Array(b)).map(function(n){return n.toString(16).padStart(2,'0');}).join('');};
+      const tokenHash=await hash(token);
       const importar=escolhas.some(function(x){return x.destino==='importado';});
       if(importar){await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
       const grupos=await Promise.all(escolhas.map(async function(x,i){
         const ids=Array.from(new Set(idsDosLeads([x.lead]).map(String)));
         if(!ids.length)throw Error('Entrega LH sem identificador.');
         const identidade=Store.chaveDoLead(x.lead)||('entrega:'+ids[0]);
-        const b=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(identidade));
-        return {i:i,key:Array.from(new Uint8Array(b)).map(function(v){return v.toString(16).padStart(2,'0');}).join(''),ids:ids};
+        return {i:i,key:await hash(identidade),ids:ids};
       }));
       if(!escopo())throw Error('Sessão ou empresa mudou.');
       const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
@@ -8205,6 +8206,10 @@
             x.lead._lhRefs=a.refs;x.lead.usarContaSugerida=true;if(!op.desfecho)x.lead.usarNegociacaoAberta=op.id;
           }
           const v=importarUmLead(x.lead,x.segmento,x.marcado);
+          const recibo={key:g.key,ids:g.ids,conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',tokenHash:tokenHash,nutricao:v.nutricao};
+          const eventos=v.op.eventos||[];
+          const comprovado=eventos.some(function(e){const q=e.lhRecibo;return q&&q.key===recibo.key&&q.tokenHash===recibo.tokenHash&&q.contato===recibo.contato&&recibo.ids.every(function(id){return q.ids.includes(id);})&&q.tarefa===recibo.tarefa;});
+          if(!comprovado)Store.atualizarOportunidade(v.op.id,{eventos:[{id:Store.uid('evt'),tipo:'sistema',titulo:'Importação Linked Helper — recibo de persistência',data:Store.hoje(),contatoId:v.contatoId,lhRecibo:recibo},...eventos]});
           conclusoes.push(Object.assign({},g,{destino:'importado',conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',nutricao:v.nutricao}));
         }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
       }
