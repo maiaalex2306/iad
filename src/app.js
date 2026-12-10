@@ -8185,14 +8185,17 @@
         const ids=Array.from(new Set(idsDosLeads([x.lead]).map(String)));
         if(!ids.length)throw Error('Entrega LH sem identificador.');
         const identidade=Store.chaveDoLead(x.lead)||('entrega:'+ids[0]);
-        return {i:i,key:await hash(identidade),ids:ids};
+        const l=x.lead,dom=dominioDe(l.empresaDominio||l.empresaSite),nome=achatarNome(l.empresa),cnpj=global.IADEmpresaCadastro?.validarCnpj(l.empresaCnpj)||'';
+        const chaves=[cnpj?'cnpj:'+cnpj:'',dom?'dominio:'+dom:'',nome?'empresa:'+nome:''].filter(Boolean);
+        const perfil=perfilLinkedin(l.linkedin);const pessoa=perfil?'perfil:'+perfil:(l.email?'email:'+String(l.email).trim().toLowerCase():'');
+        return {i:i,key:await hash(identidade),ids:ids,contaKeys:await Promise.all(chaves.map(hash)),pessoa:pessoa?await hash(pessoa):''};
       }));
       if(!escopo())throw Error('Sessão ou empresa mudou.');
       const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
       if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
       const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,erros:[],ids:[]},conclusoes=[],ja=[];
-      const faltam=reservados.some(function(a){return a.refs&&(!Store.conta(a.refs.conta)||!Store.contato(a.refs.contato)||!Store.oportunidade(a.refs.op));});
-      if(importar&&faltam&&!N.haMudancas()){await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      const temReserva=reservados.some(function(a){return a.estado==='reservado';});
+      if(importar&&temReserva){if(N.haMudancas())await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
       for(const a of reservados){
         const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
         if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
@@ -8208,7 +8211,7 @@
           const v=importarUmLead(x.lead,x.segmento,x.marcado);
           const recibo={key:g.key,ids:g.ids,conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',tokenHash:tokenHash,nutricao:v.nutricao};
           const eventos=v.op.eventos||[];
-          const comprovado=eventos.some(function(e){const q=e.lhRecibo;return q&&q.key===recibo.key&&q.tokenHash===recibo.tokenHash&&q.contato===recibo.contato&&recibo.ids.every(function(id){return q.ids.includes(id);})&&q.tarefa===recibo.tarefa;});
+          const comprovado=eventos.some(function(e){const q=e.lhRecibo;return q&&q.key===recibo.key&&q.tokenHash===recibo.tokenHash&&q.contato===recibo.contato&&Array.isArray(q.ids)&&recibo.ids.every(function(id){return q.ids.includes(id);})&&q.tarefa===recibo.tarefa;});
           if(!comprovado)Store.atualizarOportunidade(v.op.id,{eventos:[{id:Store.uid('evt'),tipo:'sistema',titulo:'Importação Linked Helper — recibo de persistência',data:Store.hoje(),contatoId:v.contatoId,lhRecibo:recibo},...eventos]});
           conclusoes.push(Object.assign({},g,{destino:'importado',conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',nutricao:v.nutricao}));
         }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}

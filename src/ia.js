@@ -566,6 +566,8 @@
   function classificarSegmentos(empresas, avisar) {
     const Store = global.IADStore;
     const P = global.IADPlaybook;
+    const escopo=function(){const c=Store.contexto?Store.contexto():null;return c?JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant,c.filtros&&c.filtros.usuario]):'';};
+    const contextoInicial=escopo();const checarEscopo=function(){if(escopo()!==contextoInicial)throw Error('Sessão, empresa ou carteira mudou durante a análise. Busque novamente.');};
     /* O catálogo vai com o mapa que cada segmento carrega — subsegmentos,
        oportunidades, personas. Mandar só o nome era pedir para o modelo
        adivinhar o que "Químicos" quer dizer nesta empresa: quem escreveu
@@ -688,6 +690,7 @@
     const dizer = function (t) { if (typeof avisar === 'function') avisar(t); };
 
     const pedirBloco = function (bloco, tentativa) {
+      checarEscopo();
       const texto = bloco.itens.map(function (e, k) {
         const prev=analises[e._lhIndice]||[];
         if(e._lhParte>0)e._lhAnterior=prev.map(function(p){return p.resumo;}).join(' | ').slice(-1800);
@@ -771,6 +774,7 @@
             return pedirBloco(bloco, 1);
           })
           .then(function (r) {
+            checarEscopo();
             if (!r || r.estourou) {
               problemas.push('bloco ' + (ordem + 1) + ': o assistente não respondeu a tempo');
               return;
@@ -803,6 +807,7 @@
     });
 
     return corrente.then(function () {
+      checarEscopo();
       empresas.forEach(function(e,i){if(!mapa[i])return;const partes=analises[i]||[];const completas=partes.filter(function(p){return p.resumo!=='Sem interpretação comercial retornada.';}).length;mapa[i].analiseTrechosLH=totais[i]>1?partes:[];if(totais[i]>1&&completas!==totais[i])mapa[i].limiteAnaliseLH='Análise IA parcial: '+completas+' de '+totais[i]+' trechos interpretados; histórico integral preservado.';else if(totais[i]>1)mapa[i].limiteAnaliseLH='Histórico analisado em '+totais[i]+' trechos; confira as interpretações e a transcrição original.';if(!partes.some(function(p){return p.numero===totais[i];})){mapa[i].resposta='';mapa[i].pergunta='';mapa[i].sinais=[];mapa[i].briefing=null;}});
       const lidos = Object.keys(mapa).length;
       const classificadas = Object.keys(mapa).filter(function (k) {

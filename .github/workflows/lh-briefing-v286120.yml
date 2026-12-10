@@ -10,6 +10,7 @@ on:
       - 'nuvem/funcoes/assistente/index.ts'
       - 'tests/lh-briefing-import.test.cjs'
       - 'tests/lh-receipt-flow.test.cjs'
+      - 'tests/lh-history-full.test.cjs'
       - 'src/nuvem.js'
       - 'nuvem/migrations/20261210_lh_importacao_recibos.sql'
       - 'scripts/lh-briefing-browser.cjs'
@@ -25,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - run: node --test tests/lh-briefing-import.test.cjs tests/lh-receipt-flow.test.cjs tests/linkleads-integracao.test.mjs scripts/nutricao-sync-null-guard.test.cjs scripts/nutrition-history-sync.test.cjs
+      - run: node --test tests/lh-briefing-import.test.cjs tests/lh-receipt-flow.test.cjs tests/lh-history-full.test.cjs tests/linkleads-integracao.test.mjs scripts/nutricao-sync-null-guard.test.cjs scripts/nutrition-history-sync.test.cjs
   navegador:
     needs: contrato
     runs-on: ubuntu-24.04
