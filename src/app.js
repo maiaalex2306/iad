@@ -7330,13 +7330,14 @@
 
       dlg.addEventListener('close', function () {
         if (dlg.returnValue === 'ok') {
-          const escolhidos = lista.filter(function (l, i) {
+          const selecionados = lista.filter(function (l, i) {
             const marca = dlg.querySelector('[data-lead="' + i + '"]');
             /* O que foi excluído já saiu da ponte e está escondido: marcado
                ou não, não entra. */
-            return marca && marca.checked && !marca.closest('.achado').hidden;
+            return marca && !marca.closest('.achado').hidden && (l.origem !== 'linkleads' || marca.checked);
           });
-          const feitos = escolhidos.map(function (l) {
+          const feitos = [], processados = [];
+          selecionados.forEach(function (l) {
             const i = lista.indexOf(l);
             /* A empresa digitada entra como se tivesse vindo do LinkedIn: daí
                para a frente tudo já funciona — o nome da conta, o título da
@@ -7351,30 +7352,35 @@
             if (juntar) l.usarContaSugerida = juntar.checked;
             const mesma = dlg.querySelector('[data-negocio="' + i + '"]');
             if (mesma) l.usarNegociacaoAberta = mesma.checked ? l.negociacaoParalela : '';
-            return importarUmLead(l, escolha ? escolha.value : '');
-          }).filter(Boolean);
+            const marca = dlg.querySelector('[data-lead="' + i + '"]');
+            try {
+              const resultado = importarUmLead(l, escolha ? escolha.value : '', marca.checked);
+              if(resultado){feitos.push(resultado);processados.push(l);}
+            } catch(e){console.error('Importação LH preservada na ponte:',e);}
+          });
           if (feitos.length) {
             /* Baixa no balde de onde vieram, com os ids das entregas
                repetidas que foram juntadas neste lead. Dar baixa no balde
                errado, ou esquecer uma entrega, deixaria as respostas voltando
                a cada busca, para sempre. */
-            darBaixa(idsDosLeads(escolhidos));
-            vindosDoBaldeAntigo = false;
-            baldeDeOrigem = '';
-            leads = (leads || []).filter(function (l) {
-              return escolhidos.indexOf(l) === -1;
-            });
+            const ids=idsDosLeads(processados);
+            confirmarBaixaLH(ids).then(function(){
+              leads=(leads||[]).filter(function(l){return processados.indexOf(l)===-1;});
+            }).catch(function(e){alert('Importação ainda não confirmada na ponte. Entregas preservadas para nova tentativa: '+e.message);});
             /* Dizer "5 oportunidades criadas" quando três eram interação nova
                de negócio que já existia é dizer o número errado — e o vendedor
                vai procurar no pipeline cinco cartões que não estão lá. */
             const criados = feitos.filter(function (f) { return f.novo; }).length;
             const atualizados = feitos.length - criados;
             const contatosNovos = feitos.filter(function (f) { return f.contatoNovo && !f.novo; }).length;
+            const nutridos=feitos.filter(function(f){return f.nutricao;}).length;
             alert([
               criados ? (criados === 1 ? '1 oportunidade criada' : criados + ' oportunidades criadas') : '',
               atualizados ? (atualizados === 1 ? '1 oportunidade atualizada' : atualizados + ' oportunidades atualizadas') : '',
               contatosNovos ? (contatosNovos === 1 ? '1 contato novo no buying group' : contatosNovos + ' contatos novos no buying group') : ''
-            ].filter(Boolean).join('\n') + '\n\nOrigem: Linked Helper.');
+              ,nutridos ? nutridos + ' contato(s) direcionado(s) à Nutrição' : '',
+              (selecionados.length-feitos.length) ? (selecionados.length-feitos.length)+' não concluído(s), preservado(s) na ponte' : ''
+            ].filter(Boolean).join('\n') + '\n\nGravação em confirmação.');
             location.hash = '#/pipeline';
           }
           render();
@@ -8078,10 +8084,10 @@
         if (vazio) { fica[k] = vai[k]; return; }
         /* A conversa mais longa vence: uma entrega pode ter chegado antes de
            a pessoa responder de novo. */
-        if (k === 'conversa' && Array.isArray(vai.conversa) &&
-            vai.conversa.length > (fica.conversa || []).length) {
-          fica.conversa = vai.conversa;
+        if (k === 'conversa' && Array.isArray(vai.conversa)) {
+          fica.conversa = global.IADLHBriefing ? global.IADLHBriefing.mergeMessages(fica.conversa,vai.conversa) : (vai.conversa.length > (fica.conversa||[]).length ? vai.conversa : fica.conversa);
         }
+        if(k==='historicoBruto'&&Array.isArray(vai[k]))fica[k]=(fica[k]||[]).concat(vai[k].filter(function(h){return !(fica[k]||[]).some(function(a){return a.campo===h.campo&&a.valor===h.valor;});}));
       });
       fica.idsIrmaos = (fica.idsIrmaos || [])
         .concat(vai.id || [], vai.idsIrmaos || [])
@@ -8108,10 +8114,29 @@
     return saida;
   }
 
+  function confirmarBaixaLH(ids){
+    if(!ids||!ids.length)return Promise.resolve();
+    const N=global.IADNuvem,S=global.IADSincronia,I=global.IADIntegracoes;
+    const contexto=function(){const c=Store.contexto();return JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant]);};
+    const escopo=contexto(),antigo=vindosDoBaldeAntigo,balde=baldeDeOrigem;
+    return new Promise(function(resolve,reject){
+      if(!N||!S||!N.conectado()||!S.temSessao())return reject(Error('Sem sessão de gravação.'));
+      const limite=Date.now()+45000;S.tentarDeNovo();
+      const verificar=function(){
+        if(contexto()!==escopo||!S.temSessao())return reject(Error('Sessão ou empresa mudou.'));
+        const estado=S.estado();const cas=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(estado.situacao==='ocioso'&&!estado.naFila&&!(estado.atrasadas||[]).length&&(!cas||(cas.disponivel&&cas.quantidade===0))&&!N.haMudancas()){
+          return (antigo?I.marcarNoBalde(ids,balde,true):I.marcarProcessados(ids,true)).then(resolve,reject);
+        }
+        if(Date.now()>=limite||estado.situacao==='erro')return reject(Error(estado.recado||'Gravação não confirmada.'));
+        setTimeout(verificar,250);
+      };verificar();
+    });
+  }
+
   function darBaixa(ids) {
     if (!ids || !ids.length) return;
-    if (vindosDoBaldeAntigo) global.IADIntegracoes.marcarNoBalde(ids, baldeDeOrigem);
-    else global.IADIntegracoes.marcarProcessados(ids);
+    return confirmarBaixaLH(ids).catch(function(e){console.warn('Baixa preservada:',e.message);});
   }
 
   function ligarMarcacaoEmLote(dlg, lista) {
@@ -8126,7 +8151,7 @@
       if (!conta) return;
       const restantes = vivas();
       const n = restantes.filter(function (c) { return c.checked; }).length;
-      conta.textContent = n + ' de ' + restantes.length + (n === 1 ? ' marcado' : ' marcados');
+      conta.textContent = lista.every(function(l){return l.origem==='linkleads';}) ? n + ' de ' + restantes.length + ' marcados' : n + ' marcados · ' + (restantes.length-n) + ' desmarcados (Nutrição)';
     };
     dlg.querySelectorAll('[data-marcar]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -8539,12 +8564,16 @@
      mensagem nova. Regravar tudo encheria o histórico de repetição e faria a
      mesma frase do cliente virar evidência três vezes — IAD subindo porque a
      ponte falou duas vezes, que é o oposto do método. */
-  function mensagensNovas(op, conversa) {
+  function mensagensNovas(op, conversa, contatoId) {
+    const estruturadas=(op.eventos||[]).filter(function(e){return e.contatoId===contatoId&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});
+    const chave=function(m){return JSON.stringify([String(m.de||'').toLowerCase(),m.quando||'',m.texto||'']);};
+    const anteriores=new Set(estruturadas.map(chave));
+    if(estruturadas.length)return conversa.filter(function(m){return !anteriores.has(chave(m));});
     const jaEscrito = (op.eventos || []).filter(function (e) {
       return e.tipo === 'sistema' && /Conversa no LinkedIn/.test(e.titulo || '');
     }).map(function (e) { return e.detalhe || ''; }).join('\n');
     if (!jaEscrito) return conversa;
-    return conversa.filter(function (m) { return jaEscrito.indexOf(m.texto) === -1; });
+    return conversa.filter(function(m){const linha=(m.quando?U.data(m.quando)+' · ':'')+(m.de||'')+': '+m.texto;return !jaEscrito.split('\n').includes(linha);});
   }
 
   /* Um lead vira três registros quando é gente nova, e vira uma atualização
@@ -8578,7 +8607,13 @@
     return out;
   }
 
-  function importarUmLead(lead, segmento) {
+  function importarUmLead(lead, segmento, marcado) {
+    const H=global.IADLHBriefing;
+    const novoFluxo=!!H&&lead.origem!=='linkleads';
+    const policy=novoFluxo?H.classify(lead,marcado!==false):null;
+    if(segmento)lead.segmentoSugerido=segmento;
+    /* Extrair apenas candidatos presentes nas falas do cliente; não atribuir números de terceiros automaticamente. */
+    if(novoFluxo){const dados=dadosNoTexto((lead.conversa||[]).filter(function(m){return m.cliente===true;}).map(function(m){return m.texto;}).join('\n'));lead.canaisCitados=dados;}
     /* Sem empresa, a conta ainda precisa de um nome — e o que ela NÃO pode é
        ter cara de empresa. "Contato Fabio Alves" parecia razão social num
        relatório por empresa; isto aqui diz o que é: uma pessoa cuja empresa
@@ -8652,7 +8687,7 @@
       op = Store.criarOportunidade({
         contaId: conta.id,
         titulo: (lead.empresa ? lead.empresa : (lead.nome || 'LinkedIn')) + ' — origem ' + rotuloDaOrigem(lead, true),
-        etapa: lead.resposta ? 'Conexão' : 'Prospecção',
+        etapa: lead.resposta && (!policy||!policy.nurture) ? 'Conexão' : 'Prospecção',
         /* Com várias SDRs mandando prospect, saber de quem veio e de qual
            campanha é o que permite ler o resultado depois, por pessoa e por
            campanha. Fica em campo próprio, não perdido dentro das notas. */
@@ -8670,7 +8705,7 @@
       completarEmBranco(op, { campanha: lead.campanha, sdr: lead.operador, sdrEmail: lead.operadorEmail });
     }
 
-    if (op && lead.resposta && op.etapa === 'Prospecção' && !ehNegocioNovo) {
+    if (op && lead.resposta && op.etapa === 'Prospecção' && !ehNegocioNovo && (!policy||!policy.nurture)) {
       /* Da primeira vez ninguém tinha respondido. Agora respondeu: a etapa
          estava atrás da realidade, e é exatamente essa diferença que o
          método chama de negócio escondido. */
@@ -8680,14 +8715,24 @@
     /* A oportunidade nasce com os contatos da conta já vinculados. Empurrar o
        recém-criado de novo punha a mesma pessoa duas vezes no buying group.
        No caso do colega que respondeu depois, é aqui que ele entra. */
-    Store.vincularStakeholder(op, contato.id);
+    if(!policy||!policy.nurture||ehNegocioNovo) Store.vincularStakeholder(op, contato.id);
     Store.salvar();
 
-    const falasNovas = registrarConversaDoLead(op, contato, lead);
-    if (lead.insight && (!op.insight || !op.insight.texto)) {
+    const falasNovas = policy&&policy.nurture ? registrarTranscricaoDoLead(op,lead,contato.id) : registrarConversaDoLead(op, contato, lead);
+    if(policy){
+      /* Nunca retirar uma negociação ativa do pipeline por um contato desmarcado. */
+      if(policy.nurture && (ehNegocioNovo||op.nutricao)){
+        if(!op.nutricao)Store.colocarEmNutricao(op.id,{motivo:policy.reason,motivoTexto:'LH — '+policy.priority+' — '+contato.nome,revisarEm:policy.blocked?'':Store.daquiADias(policy.days)});
+      } else if(!policy.nurture&&op.nutricao){Store.retomarNutricao(op.id,'Importação LH confirmada para Pipeline');}
+      const dossie=H.briefing(lead,contato,op,policy)+(lead.canaisCitados&&((lead.canaisCitados.emails||[]).length||(lead.canaisCitados.telefones||[]).length)?'\n\nCanais citados na conversa (titularidade a confirmar): '+[...(lead.canaisCitados.emails||[]),...(lead.canaisCitados.telefones||[])].join(', '):'');
+      const notas=H.appendNotes(op.notas,dossie);
+      if(notas!==op.notas)Store.atualizarOportunidade(op.id,{notas:notas});
+      lead._dossie=dossie;
+    }
+    if (lead.insight && (!policy||!policy.nurture) && (!op.insight || !op.insight.texto)) {
       Store.definirInsight(op.id, { texto: lead.insight, estado: 'formulado' });
     }
-    const tarefa = tarefaDoLead(op, contato, lead,
+    const tarefa = policy&&policy.nurture ? tarefaNutricaoLH(op,contato,lead,policy,ehNegocioNovo||ehContatoNovo||falasNovas.length) : tarefaDoLead(op, contato, lead,
       ehNegocioNovo || ehContatoNovo || falasNovas.length, ehNegocioNovo);
 
     /* Só o que nasceu nesta leitura. A tarefa reaproveitada também fica de
@@ -8699,7 +8744,7 @@
       ehNegocioNovo ? op : null,
       (tarefa && tarefa._criadaAgora) ? tarefa : null
     ]);
-    return { op: op, novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length };
+    return { op: op, novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length, nutricao: !!(policy&&policy.nurture) };
   }
 
   /* Empresa que veio do LH é empresa com quem ninguém falou ainda. A importação
@@ -8720,12 +8765,23 @@
      ligar precisa da última fala e não da primeira. Se ela já foi feita e o
      cliente voltou a falar, aí sim nasce uma nova — resposta do cliente sem
      data marcada para responder é o começo do negócio zumbi. */
+  function tarefaNutricaoLH(op,contato,lead,policy,novidade){
+    const abertas=Store.dados().tarefas.filter(function(t){return t.oportunidadeId===op.id&&t.contatoId===contato.id&&t.status==='aberta'&&/LH/.test(t.titulo||'');});
+    if(policy.blocked){abertas.forEach(function(t){Store.atualizarTarefa(t.id,{titulo:'LH — NÃO CONTATAR (revisão interna)',descricao:lead._dossie});});return null;}
+    const existente=abertas.find(function(t){return /Nutrição LH/.test(t.titulo||'');});
+    if(existente){if(novidade)Store.atualizarTarefa(existente.id,{descricao:lead._dossie});return existente;}
+    if(!novidade)return null;
+    Store.criarNoCatalogo('tiposTarefa',{nome:'Apresentação'});
+    const nova=Store.criarTarefa({titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,tipo:'Apresentação',oportunidadeId:op.id,contatoId:contato.id,vencimento:Store.daquiADias(policy.days),origem:'planejada',descricao:lead._dossie,donoId:op.donoId||undefined});
+    nova._criadaAgora=true;return nova;
+  }
+
   function tarefaDoLead(op, contato, lead, temNovidade, ehNegocioNovo) {
     Store.criarNoCatalogo('tiposTarefa', { nome: 'Apresentação' });
 
     const aberta = Store.dados().tarefas.filter(function (t) {
       return t.oportunidadeId === op.id && t.status === 'aberta' &&
-        /LH/.test(t.titulo || '');
+        /LH/.test(t.titulo || '') && !/Nutrição LH|NÃO CONTATAR/.test(t.titulo||'') && (!contato||t.contatoId===contato.id);
     })[0];
 
     if (aberta) {
@@ -8825,7 +8881,7 @@
       }).join('\n\n');
     }
 
-    return ['Empresa importada do Linked Helper em ' + U.data(Store.hoje()) + '.', quem, troca].join('\n\n');
+    return lead._dossie || ['Empresa importada do Linked Helper em ' + U.data(Store.hoje()) + '.', quem, troca].join('\n\n');
   }
 
   /* O que não cabe em campo próprio, mas quem abre a conta amanhã precisa ler. */
@@ -8864,8 +8920,8 @@
     return [];
   }
 
-  function registrarTranscricaoDoLead(op, lead) {
-    const conversa = mensagensNovas(op, falasDoLead(lead));
+  function registrarTranscricaoDoLead(op, lead, contatoId) {
+    const conversa = mensagensNovas(op, falasDoLead(lead), contatoId);
     if (!conversa.length) return conversa;
 
     const jaTinhaConversa = (op.eventos || []).some(function (e) {
@@ -8890,9 +8946,10 @@
         return {type: s.type.slice(0,48), evidence: s.evidence.slice(0,220)};
       });
     op.eventos.unshift({
-      id: Store.uid('evt'), tipo: 'sistema',
+      id: Store.uid('evt'), tipo: 'sistema', contatoId: contatoId||null,
+      lhMensagens: conversa,
       sinaisDeIntencao: sinaisDaIA,
-      data: conversa[conversa.length - 1].quando || Store.hoje(),
+      data: String(conversa[conversa.length - 1].quando || Store.hoje()).slice(0,10),
       titulo: (jaTinhaConversa ? 'Continuação da conversa no LinkedIn com ' : 'Conversa no LinkedIn com ') +
         (lead.operador || 'a SDR') +
         ' (' + conversa.length + (conversa.length === 1 ? ' mensagem' : ' mensagens') + ')',
@@ -8903,10 +8960,10 @@
   }
 
   function registrarConversaDoLead(op, contato, lead) {
-    const conversa = registrarTranscricaoDoLead(op, lead);
+    const conversa = registrarTranscricaoDoLead(op, lead, contato.id);
     if (!conversa.length) return conversa;
 
-    const dele = conversa.filter(function (m) { return !m.nosso; });
+    const dele = conversa.filter(function (m) { return m.cliente===true || (m.cliente===undefined&&m.nosso===false); });
     const ultima = dele[dele.length - 1];
     if (!ultima) return conversa;
 
@@ -8914,7 +8971,7 @@
       tipo: 'decision', titulo: ultima.texto.slice(0, 160),
       dimensao: E.sugerirDimensao(ultima.texto) || '',
       forca: 'relato', contatoId: contato.id, canal: 'LinkedIn',
-      data: ultima.quando || Store.hoje()
+      data: String(ultima.quando || Store.hoje()).slice(0,10)
     });
     return conversa;
   }
