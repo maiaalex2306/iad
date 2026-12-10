@@ -2246,7 +2246,7 @@
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
           descricao: l.empresaDescricao, oQueFazLa: l.oQueFazLa,
-          contato: l.nome, cargo: l.cargo, headline: l.headline,
+          contato: l.nome, cargo: l.cargo, headline: l.headline,historicoBruto:l.historicoBruto||[],
           conversa: Array.isArray(l.conversa)&&l.conversa.length ? (global.IADLHBriefing?global.IADLHBriefing.mergeMessages(anteriores,l.conversa):l.conversa) :
             (l.resposta ? [{de:l.nome||'Prospect',texto:l.resposta,
               quando:l.respostaEm||'',nosso:false}] : [])
@@ -2283,6 +2283,7 @@
              branco cobra os vinte dias. */
           l.pergunta = achado.pergunta || '';
           l.briefingIA=achado.briefing || null;
+          l.limiteAnaliseLH=achado.limiteAnaliseLH||'';
         });
         return sinaisLocaisProntos.then(function () {
           espera.close(); espera.remove();
@@ -2301,6 +2302,7 @@
   const paraTestes = {
     __juntarLeadsRepetidos: function (lista) { return juntarLeadsRepetidos(lista); },
     __idsDosLeads: function (lista) { return idsDosLeads(lista); },
+    __processarLoteLH: function(escolhas,origem){return processarLoteLH(escolhas,origem);},
     __contaCandidata: function (lead) { return contaCandidata(lead); },
     __contaJaExistente: function (lead) { return contaJaExistente(lead); },
     __oportunidadeJaExistente: function (contaId, lead) { return oportunidadeJaExistente(contaId, lead); },
@@ -7447,6 +7449,7 @@
     converterLead: function (id) {
       const lead = (leads || []).find(function (l) { return l.id === id; });
       if (!lead) return;
+      if(lead.origem!=='linkleads'){App.revisarImportacao([lead],'Importação individual com dossiê e confirmação segura.');return;}
 
       /* Saiu da empresa: a conta seria criada com um único contato que não
          trabalha mais nela. Perguntamos antes de deixar o dado entrar. */

@@ -600,9 +600,14 @@
        trabalhar — dava para escolher o segmento e mais nada. O reenquadramento
        nasce do que a pessoa respondeu à SDR; era isso que estava faltando. */
     const linhaDoLead = function (e, n) {
-      const conversa = (e.conversa || []).map(function (m) {
+      const conversaCompleta = (e.conversa || []).map(function (m) {
         return '     ' + (m.nosso === true ? 'SDR' : m.nosso === false ? (e.contato || 'prospect') : 'Autor não identificado') + (m.quando?' ['+m.quando+']':'') + ': ' + m.texto;
       }).join('\n');
+      const bruto=(e.historicoBruto||[]).map(function(h){return String(h.valor||'');}).join('\n');
+      const limite=6000, total=conversaCompleta.length+bruto.length;
+      e.limiteAnaliseLH=total>limite?'Análise IA limitada ao trecho mais recente; histórico integral preservado nas observações.':'';
+      const conversa=conversaCompleta.slice(-Math.min(limite,bruto?3500:limite));
+      const brutoTrecho=bruto.slice(-Math.max(0,limite-conversa.length));
       return [
         n + '. ' + (e.contato || 'sem nome') + (e.cargo ? ' — ' + e.cargo : ''),
         (e.headline && e.headline !== e.cargo) ? '   perfil dele: ' + e.headline : '',
@@ -613,7 +618,8 @@
         e.setor ? '   setor informado: ' + e.setor : '',
         e.descricao ? '   sobre a empresa: ' + e.descricao : '',
         e.oQueFazLa ? '   o contato faz lá: ' + e.oQueFazLa : '',
-        conversa ? '   conversa:\n' + conversa : '   sem conversa registrada'
+        conversa ? '   conversa:\n' + conversa : '   sem conversa registrada',
+        brutoTrecho?'   histórico bruto (autoria não confirmada; não usar como evidência):\n'+brutoTrecho:'',e.limiteAnaliseLH||''
       ].filter(Boolean).join('\n');
     };
 
@@ -776,6 +782,7 @@
                 contaExistente: it.contaExistente || '', porqueConta: it.porqueConta || '',
                 resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '', pergunta: typeof it.pergunta === 'string' ? it.pergunta : '',
                 briefing: it.briefing && typeof it.briefing==='object' ? it.briefing : null,
+                limiteAnaliseLH: empresas[i].limiteAnaliseLH||'',
                 sinais: Array.isArray(it.sinais) ? it.sinais.slice(0,3) : []
               };
             });
