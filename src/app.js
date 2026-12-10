@@ -2174,7 +2174,9 @@
     /* A baixa dos descartados vai junto: se a ponte reentregou alguém que já
        tinha sido descartado, apagar agora evita que ele volte na próxima. */
     if (descartados.length) {
-      darBaixa(idsDosLeads(descartados),descartados);
+      const lh=descartados.filter(function(l){return l.origem!=='linkleads';});const ll=descartados.filter(function(l){return l.origem==='linkleads';});
+      if(ll.length)darBaixa(idsDosLeads(ll),ll);
+      if(lh.length)processarLoteLH(lh.map(function(l){return {lead:l,destino:'excluido',motivo:'Descarte anterior'};}),{tenant:escopoImportacao,usuario:usuarioImportacao,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem}).catch(function(e){console.warn('Descarte LH preservado:',e.message);});
     }
 
     if (!lista.length) {
@@ -7337,13 +7339,14 @@
       lista.forEach(marcarNegociacaoParalela);
 
       const empresaRevisao=global.IADIntegracoes.empresaAtual(),usuarioRevisao=(Store.contexto().usuario||{}).id;
+      const origemRevisao={antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,tenant:empresaRevisao,usuario:usuarioRevisao};
       if(lista.some(function(l){return l._tenantLH&&l._tenantLH!==empresaRevisao;})){alert('Empresa alterada durante a análise. Busque novamente.');return;}
       const dlg = document.createElement('dialog');
       dlg.className = 'revisao-ia';
       dlg.innerHTML = V.revisaoDaImportacao(lista, avisoSegmento, avisoDeDescartados);
       avisoDeDescartados = 0;
       document.body.appendChild(dlg);
-      ligarMarcacaoEmLote(dlg, lista);
+      ligarMarcacaoEmLote(dlg, lista, origemRevisao);
       guardarRecusas(lista);
 
       dlg.addEventListener('close', function () {
@@ -7355,7 +7358,7 @@
                ou não, não entra. */
             return marca && !marca.closest('.achado').hidden && (l.origem !== 'linkleads' || marca.checked);
           });
-          const feitos = [], processados = [];
+          const feitos = [], processados = [], escolhasLH=[];
           const ordem=new Map(lista.map(function(l,i){const m=dlg.querySelector('[data-lead="'+i+'"]');return [l,m&&m.checked&&!global.IADLHBriefing.classify(l,true).blocked?1:0];}));
           selecionados.sort(function(a,b){return ordem.get(b)-ordem.get(a);});
           selecionados.forEach(function (l) {
@@ -7374,11 +7377,20 @@
             const mesma = dlg.querySelector('[data-negocio="' + i + '"]');
             if (mesma) l.usarNegociacaoAberta = mesma.checked ? l.negociacaoParalela : '';
             const marca = dlg.querySelector('[data-lead="' + i + '"]');
+            if(l.origem!=='linkleads'){escolhasLH.push({lead:l,segmento:escolha?escolha.value:'',marcado:marca.checked,destino:'importado'});return;}
             try {
               const resultado = importarUmLead(l, escolha ? escolha.value : '', marca.checked);
               if(resultado){feitos.push(resultado);processados.push(l);}
             } catch(e){console.error('Importação LH preservada na ponte:',e);}
           });
+          if(escolhasLH.length){
+            dlg.remove();
+            processarLoteLH(escolhasLH,origemRevisao).then(function(r){
+              alert('Importação LH — '+r.importados+' importado(s), '+r.nutridos+' para Nutrição, '+r.jaConcluidos+' já concluído(s), '+r.pendentes+' preservado(s) para revisão.'+(r.erros.length?'\n'+r.erros.join('\n'):''));
+              location.hash='#/pipeline';render();
+            }).catch(function(e){alert('Importação LH preservada na ponte: '+e.message);render();});
+            if(!feitos.length)return;
+          }
           if (feitos.length) {
             /* Baixa no balde de onde vieram, com os ids das entregas
                repetidas que foram juntadas neste lead. Dar baixa no balde
@@ -8138,6 +8150,73 @@
     return saida;
   }
 
+  function aguardarGravacaoLH(origem){
+    const N=global.IADNuvem,S=global.IADSincronia;
+    return new Promise(function(resolve,reject){
+      if(!N||!S||!N.conectado()||!S.temSessao())return reject(Error('Sem sessão de gravação.'));
+      const limite=Date.now()+45000;S.tentarDeNovo();
+      const verificar=function(){
+        if(global.IADIntegracoes.empresaAtual()!==origem.tenant||(Store.contexto().usuario||{}).id!==origem.usuario||!S.temSessao())return reject(Error('Sessão ou empresa mudou.'));
+        const estado=S.estado(),cas=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(estado.situacao==='ocioso'&&!estado.naFila&&!(estado.atrasadas||[]).length&&(!cas||(cas.disponivel&&cas.quantidade===0))&&!N.haMudancas())return resolve();
+        if(Date.now()>=limite||estado.situacao==='erro')return reject(Error(estado.recado||'Gravação não confirmada.'));
+        setTimeout(verificar,250);
+      };verificar();
+    });
+  }
+
+  async function processarLoteLH(escolhas,origem){
+    const N=global.IADNuvem,I=global.IADIntegracoes;
+    const escopo=function(){return I.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;};
+    if(!escopo()||!N||!N.reservarImportacaoLH||!N.concluirImportacaoLH||!global.crypto||!global.crypto.subtle||!global.sessionStorage||!global.navigator||!global.navigator.locks)throw Error('Importação segura requer sessão ativa e navegador com Web Locks.');
+    return global.navigator.locks.request('iad-lh:'+origem.tenant,async function(){
+      if(!escopo())throw Error('Sessão ou empresa mudou.');
+      const chaveToken='iad-lh-token:'+origem.tenant+':'+origem.usuario;
+      let token=global.sessionStorage.getItem(chaveToken);if(!token){token=global.crypto.randomUUID();global.sessionStorage.setItem(chaveToken,token);}
+      const importar=escolhas.some(function(x){return x.destino==='importado';});
+      if(importar){await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      const grupos=await Promise.all(escolhas.map(async function(x,i){
+        const ids=Array.from(new Set(idsDosLeads([x.lead]).map(String)));
+        if(!ids.length)throw Error('Entrega LH sem identificador.');
+        const identidade=Store.chaveDoLead(x.lead)||('entrega:'+ids[0]);
+        const b=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(identidade));
+        return {i:i,key:Array.from(new Uint8Array(b)).map(function(v){return v.toString(16).padStart(2,'0');}).join(''),ids:ids};
+      }));
+      if(!escopo())throw Error('Sessão ou empresa mudou.');
+      const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
+      if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
+      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,erros:[],ids:[]},conclusoes=[],ja=[];
+      const faltam=reservados.some(function(a){return a.refs&&(!Store.conta(a.refs.conta)||!Store.contato(a.refs.contato)||!Store.oportunidade(a.refs.op));});
+      if(importar&&faltam){await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      for(const a of reservados){
+        const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
+        if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
+        if(a.estado!=='reservado'){r.pendentes++;r.erros.push('Entrega ocupada ou identidade exige revisão.');continue;}
+        if(!escopo())throw Error('Sessão ou empresa mudou.');
+        try{
+          if(x.destino==='excluido'){Store.descartarLead(x.lead,x.motivo||'Excluído na importação');conclusoes.push(Object.assign({},g,{destino:'excluido'}));continue;}
+          if(a.refs){
+            const conta=Store.conta(a.refs.conta),contato=Store.contato(a.refs.contato),op=Store.oportunidade(a.refs.op);
+            if(!conta||!contato||!op||conta.tenantId!==origem.tenant||contato.contaId!==conta.id||op.contaId!==conta.id||!Store.visivel(conta,true)||!Store.visivel(contato,true)||!Store.visivel(op,true))throw Error('Registro anterior não visível; revisão necessária.');
+            x.lead._lhRefs=a.refs;x.lead.usarContaSugerida=true;if(!op.desfecho)x.lead.usarNegociacaoAberta=op.id;
+          }
+          const v=importarUmLead(x.lead,x.segmento,x.marcado);
+          conclusoes.push(Object.assign({},g,{destino:'importado',conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',nutricao:v.nutricao}));
+        }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
+      }
+      if(conclusoes.length){
+        if(conclusoes.some(function(x){return x.destino==='importado';}))await aguardarGravacaoLH(origem);
+        if(!escopo())throw Error('Sessão ou empresa mudou.');
+        const fim=await N.concluirImportacaoLH(origem.tenant,token,conclusoes);
+        if(!escopo()||!Array.isArray(fim))throw Error('Recibo de gravação não confirmado.');
+        const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
+        for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
+      }
+      const ids=Array.from(new Set(ja));if(ids.length){if(!escopo())throw Error('Sessão ou empresa mudou.');await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));r.ids=ids;leads=(leads||[]).filter(function(l){return !ids.includes(l.id);});}
+      return r;
+    });
+  }
+
   function confirmarBaixaLH(ids){
     if(!ids||!ids.length)return Promise.resolve();
     const N=global.IADNuvem,S=global.IADSincronia,I=global.IADIntegracoes;
@@ -8164,7 +8243,7 @@
     return confirmarBaixaLH(ids).catch(function(e){console.warn('Baixa preservada:',e.message);});
   }
 
-  function ligarMarcacaoEmLote(dlg, lista) {
+  function ligarMarcacaoEmLote(dlg, lista, origem) {
     const caixas = Array.prototype.slice.call(dlg.querySelectorAll('[data-lead]'));
     const conta = dlg.querySelector('[data-conta-marcados]');
     if (!caixas.length) return;
@@ -8239,6 +8318,7 @@
       b.addEventListener('click', function () {
         const i = Number(b.getAttribute('data-excluir'));
         const lead = lista[i];
+        if(lead&&lead.origem!=='linkleads'){b.disabled=true;processarLoteLH([{lead:lead,destino:'excluido'}],origem).then(function(r){if(r.ids.includes(lead.id)){sumir(i);pintar();}else alert('Entrega preservada para revisão.');}).catch(function(e){alert(e.message);}).finally(function(){b.disabled=false;});return;}
         const id = sumir(i);
         if (!id) return;
         /* Duas coisas, e a segunda é a que faltava: apagar a ENTREGA da ponte
@@ -8265,6 +8345,7 @@
           'reentregar as mesmas pessoas. Em outra campanha voltam a aparecer. ' +
           'Nada é apagado do CRM — estes leads nunca viraram registro.')) return;
         const excluidos = alvos.map(function (i) { return lista[i]; });
+        if(excluidos.every(function(l){return l.origem!=='linkleads';})){emLote.disabled=true;processarLoteLH(excluidos.map(function(l){return {lead:l,destino:'excluido',motivo:'Excluído em lote na importação'};}),origem).then(function(r){alvos.forEach(function(i){if(r.ids.includes(lista[i].id))sumir(i);});pintar();if(r.pendentes)alert(r.pendentes+' entrega(s) preservada(s) para revisão.');}).catch(function(e){alert(e.message);}).finally(function(){emLote.disabled=false;});return;}
         excluidos.forEach(function (l) { Store.descartarLead(l, 'Excluído em lote na importação'); });
         const ids = alvos.map(sumir).filter(Boolean);
         darBaixa(idsDosLeads(excluidos),excluidos);
@@ -8649,7 +8730,7 @@
     /* ---------- a empresa ---------- */
     const corporativos=corporativosDoLead(lead);
     const fonteCorp=lead.origem==='linkleads'?'LinkLeads':'Linked Helper';
-    let conta = contaJaExistente(lead);
+    let conta = lead._lhRefs?Store.conta(lead._lhRefs.conta):contaJaExistente(lead);
     const ehContaNova = !conta;
     if (!conta) {
       conta = Store.criarConta(Object.assign({
@@ -8680,7 +8761,7 @@
     }
 
     /* ---------- o contato ---------- */
-    let contato = contatoJaExistente(conta.id, lead);
+    let contato = lead._lhRefs?Store.contato(lead._lhRefs.contato):contatoJaExistente(conta.id, lead);
     const ehContatoNovo = !contato;
     if (!contato) {
       contato = Store.criarContato({
@@ -8778,7 +8859,7 @@
       ehNegocioNovo ? op : null,
       (tarefa && tarefa._criadaAgora) ? tarefa : null
     ]);
-    return { op: op, novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length, nutricao: !!(policy&&policy.nurture) };
+    return { op: op, contaId:conta.id,contatoId:contato.id,tarefaId:tarefa&&tarefa.id,novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length, nutricao: !!(policy&&policy.nurture) };
   }
 
   /* Empresa que veio do LH é empresa com quem ninguém falou ainda. A importação
