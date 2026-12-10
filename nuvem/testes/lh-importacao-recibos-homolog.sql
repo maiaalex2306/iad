@@ -1,0 +1,36 @@
+begin;
+do $test$
+declare t1 uuid:=gen_random_uuid();t2 uuid:=gen_random_uuid();u1 uuid:=gen_random_uuid();u2 uuid:=gen_random_uuid();u3 uuid:=gen_random_uuid();tok1 uuid:=gen_random_uuid();tok2 uuid:=gen_random_uuid();k text:=repeat('a',64);g jsonb;g2 jsonb;r jsonb;blocked boolean:=false;
+begin
+ insert into public.tenants(id,nome,ativo) values(t1,'LH TESTE TRANSACIONAL A',true),(t2,'LH TESTE TRANSACIONAL B',true);
+ insert into public.convites(email,tenant_id,papel) values(u1::text||'@example.test',t1,'usuario'),(u2::text||'@example.test',t1,'usuario'),(u3::text||'@example.test',t2,'usuario');
+ insert into auth.users(id,email) values(u1,u1::text||'@example.test'),(u2,u2::text||'@example.test'),(u3,u3::text||'@example.test');
+ execute 'set local role authenticated';
+ perform set_config('request.jwt.claim.sub',u1::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u1,'role','authenticated')::text,true);
+ g:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-fixture-a','lh-fixture-b')));
+ g2:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-fixture-c')));
+ r:=public.iad_lh_reservar(t1,tok1,g);if r->0->>'estado'<>'reservado' then raise exception 'claim inicial: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok1,g);if r->0->>'estado'<>'reservado' then raise exception 'retomada: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'ocupado' then raise exception 'mesmo usuário outra sessão: %',r;end if;
+ perform set_config('request.jwt.claim.sub',u2::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u2,'role','authenticated')::text,true);
+ r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'ocupado' then raise exception 'segundo usuário: %',r;end if;
+ r:=public.iad_lh_reservar(t1,tok2,g2);if r->0->>'estado'<>'ocupado' then raise exception 'nova entrega mesma identidade: %',r;end if;
+ r:=public.iad_lh_concluir(t1,tok2,jsonb_build_array((g->0)||jsonb_build_object('destino','excluido')));if r->0->>'estado'<>'sem_reserva' then raise exception 'conclusão de terceiro: %',r;end if;
+ begin perform public.iad_lh_reservar(t2,tok2,g);exception when insufficient_privilege then blocked:=true;end;
+ if not blocked then raise exception 'cross-tenant indevido';end if;
+ perform set_config('request.jwt.claim.sub',u3::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u3,'role','authenticated')::text,true);
+ r:=public.iad_lh_reservar(t2,tok2,g);if r->0->>'estado'<>'reservado' then raise exception 'tenant independente: %',r;end if;
+ perform set_config('request.jwt.claim.sub',u1::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u1,'role','authenticated')::text,true);
+ r:=public.iad_lh_concluir(t1,tok1,jsonb_build_array((g->0)||jsonb_build_object('destino','importado','conta','nao-existe','contato','nao-existe','op','nao-existe')));if r->0->>'estado'<>'sem_prova' then raise exception 'prova falsa: %',r;end if;
+ r:=public.iad_lh_concluir(t1,tok1,jsonb_build_array((g->0)||jsonb_build_object('destino','excluido')));if r->0->>'estado'<>'concluido' then raise exception 'conclusão legítima: %',r;end if;
+ perform set_config('request.jwt.claim.sub',u2::text,true);
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',u2,'role','authenticated')::text,true);
+ r:=public.iad_lh_reservar(t1,tok2,g);if r->0->>'estado'<>'concluido' then raise exception 'reentrega concluída: %',r;end if;
+ execute 'reset role';
+end $test$;
+select '11 assertions passed; synthetic data rolled back' resultado;
+rollback;
