@@ -61,6 +61,26 @@
     if(blocked)signals.length=0;
     return {priority,reason,days:nurture?Math.max(days,blocked?0:7):days,nurture,blocked,signals};
   }
+  /* Divide a transcrição sem eliminar caracteres. Histórico opaco não
+     atribui autoria; mensagens confirmadas continuam identificadas. */
+  function historyParts(lead,limite=4800){
+    if(!Number.isInteger(limite)||limite<256)throw Error('Limite de trecho inválido.');
+    const linhas=[];
+    for(const h of lead.historicoBruto||[])linhas.push({texto:'Histórico bruto ('+String(h.campo||'origem')+'; autoria não confirmada):\n'+String(h.valor||'')+'\n',cliente:false});
+    for(const m of mergeMessages(lead.conversa||[])){
+      const cliente=m.cliente===true||(m.cliente===undefined&&m.nosso===false&&fold(m.de)===fold(lead.contato||lead.nome)&&!!fold(m.de));
+      linhas.push({texto:(m.nosso===true?'SDR':cliente?'Prospect':'Autor não identificado')+' ['+(m.quando||'data não informada')+']: '+m.texto+'\n',cliente,original:m.texto});
+    }
+    const partes=[];let parte={texto:'',falas:[]};
+    function flush(){if(parte.texto){partes.push(parte);parte={texto:'',falas:[]};}}
+    for(const l of linhas){
+      if(l.texto.length<=limite&&parte.texto.length+l.texto.length>limite)flush();
+      if(l.texto.length<=limite){parte.texto+=l.texto;if(l.cliente)parte.falas.push(l.original);continue;}
+      flush();
+      for(let i=0;i<l.texto.length;){let fim=Math.min(l.texto.length,i+limite);if(fim<l.texto.length&&/[\uD800-\uDBFF]/.test(l.texto[fim-1]))fim--;const t=l.texto.slice(i,fim);parte.texto=t;if(l.cliente)parte.falas.push(t);flush();i=fim;}
+    }
+    flush();return partes.length?partes:[{texto:'',falas:[]}];
+  }
   function briefing(l,c,op,policy){
     const full=mergeMessages(l.conversa||[]);
     const last=full.filter(m=>m.cliente===true||(m.cliente===undefined&&m.nosso===false&&fold(m.de)===fold(l.nome)&&fold(l.nome))).pop();
@@ -86,6 +106,7 @@
       `Hipótese/reenquadramento (validar, não é necessidade comprovada): ${l.insight||'Investigar aderência conforme cargo, segmento e contexto.'}`,
       (hasContext||l.historicoBruto&&l.historicoBruto.length)&&ai.analise?`Leitura da IA (interpretação a validar): ${ai.analise}`:'',
       l.limiteAnaliseLH||'',
+      ...(Array.isArray(l.analiseTrechosLH)?l.analiseTrechosLH.map(t=>'Análise do trecho '+t.numero+'/'+t.total+' (interpretação a validar): '+t.resumo):[]),
       hasContext&&ai.hipoteses?`Hipóteses da IA (não confirmadas): ${ai.hipoteses}`:'',
       `Contexto CRM: ${op.titulo||''} | Etapa: ${op.etapa||''}${op.proximoCompromisso&&op.proximoCompromisso.data?' | Compromisso existente: '+op.proximoCompromisso.data:''}. Preservar compromissos e histórico existentes.`,
       `Próxima ação: ${approach}${!policy.blocked&&hasContext&&ai.acao?' Sugestão IA (validar): '+ai.acao:''}`,
@@ -100,5 +121,5 @@
     ].filter(Boolean).join('\n\n');
   }
   function appendNotes(old,block){old=String(old==null?'':old);return old.includes(block)?old:[old,block].filter(Boolean).join('\n\n────────────────────\n\n');}
-  return {mergeMessages,history,classify,briefing,appendNotes};
+  return {mergeMessages,history,historyParts,classify,briefing,appendNotes};
 })();if(typeof module==='object'&&module.exports)module.exports=api;else root.IADLHBriefing=api;})(typeof window!=='undefined'?window:globalThis);

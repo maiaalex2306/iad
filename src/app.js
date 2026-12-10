@@ -2246,7 +2246,7 @@
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
           descricao: l.empresaDescricao, oQueFazLa: l.oQueFazLa,
-          contato: l.nome, cargo: l.cargo, headline: l.headline,historicoBruto:l.historicoBruto||[],
+          contato: l.nome, cargo: l.cargo, headline: l.headline,origem:l.origem||'lh',historicoBruto:l.historicoBruto||[],
           conversa: Array.isArray(l.conversa)&&l.conversa.length ? (global.IADLHBriefing?global.IADLHBriefing.mergeMessages(anteriores,l.conversa):l.conversa) :
             (l.resposta ? [{de:l.nome||'Prospect',texto:l.resposta,
               quando:l.respostaEm||'',nosso:false}] : [])
@@ -2284,6 +2284,7 @@
           l.pergunta = achado.pergunta || '';
           l.briefingIA=achado.briefing || null;
           l.limiteAnaliseLH=achado.limiteAnaliseLH||'';
+          l.analiseTrechosLH=achado.analiseTrechosLH||[];
         });
         return sinaisLocaisProntos.then(function () {
           espera.close(); espera.remove();
