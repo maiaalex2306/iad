@@ -13,3 +13,11 @@ Base 24ee1e4a0888792abb6ea419948d256bf6497de7 (v286.119). Candidata, sem aprova�
 
 ## Homologação
 Testes sintéticos de parser, importador, Store, Engine, reimportação, manutenção de oportunidade ativa, tarefas e isolamento foram executados no código da branch. Workflow inclui Chromium e check Deno. Antes de merge/deploy: confirmar todos os resultados, realizar replay real de formato histórico e testes com usuários independentes, verificar idempotência concorrente no banco, versão pública e contrato autenticado de IA. A proteção CAS e confirmação da baixa não provam exclusão mútua de duas importações simultâneas; não liberar sem validar este cenário.
+
+## Revisão de 10/12/2026 — recibos e segurança
+- Migração `nuvem/migrations/20261210_lh_importacao_recibos.sql`: schema privado, RPCs autenticadas, reserva por entrega e identidade de pessoa/campanha, exclusão e recibo somente com prova no banco. Aplicada apenas em homologação.
+- Teste SQL `nuvem/testes/lh-importacao-recibos-homolog.sql`: usuários e tenants sintéticos, rollback total. 11 verificações aprovadas em PostgreSQL; teste de duas sessões concorrentes de navegador continua necessário.
+- Assistente de homologação v11 ativo com fonte igual à candidata; backup v10 em `backups/assistente-homolog-v10-pre-lh-20261210.ts`. Produção não modificada.
+- A importação individual LH usa a mesma revisão do lote. A reserva permanece protegida se a confirmação falhar; reprocessamento na mesma sessão usa o mesmo token. Se sessão original for perdida, não autorizar reprocessamento cego: conciliar recibo e dados antes de liberar. A reserva não prova exclusão mútua entre contatos diferentes da mesma empresa nem sincronização dos descartes entre dispositivos.
+- Textos longos ficam integralmente preservados no dossiê. A IA recebe até 6.000 caracteres de histórico por contato, com aviso explícito quando limitada; histórico bruto não vira evidência. A configuração LH precisa exportar o histórico completo.
+- Não publicar antes de homologar navegador autenticado, recuperação de reserva perdida, prova de importação positiva e testes integrados. GitHub Actions apresentou falhas sem logs disponíveis.

@@ -607,7 +607,7 @@
       const limite=6000, total=conversaCompleta.length+bruto.length;
       e.limiteAnaliseLH=total>limite?'Análise IA limitada ao trecho mais recente; histórico integral preservado nas observações.':'';
       const conversa=conversaCompleta.slice(-Math.min(limite,bruto?3500:limite));
-      const brutoTrecho=bruto.slice(-Math.max(0,limite-conversa.length));
+      const espacoBruto=Math.max(0,limite-conversa.length);const brutoTrecho=espacoBruto?bruto.slice(-espacoBruto):'';
       return [
         n + '. ' + (e.contato || 'sem nome') + (e.cargo ? ' — ' + e.cargo : ''),
         (e.headline && e.headline !== e.cargo) ? '   perfil dele: ' + e.headline : '',

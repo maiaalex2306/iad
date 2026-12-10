@@ -8190,7 +8190,7 @@
       if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
       const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,erros:[],ids:[]},conclusoes=[],ja=[];
       const faltam=reservados.some(function(a){return a.refs&&(!Store.conta(a.refs.conta)||!Store.contato(a.refs.contato)||!Store.oportunidade(a.refs.op));});
-      if(importar&&faltam){await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      if(importar&&faltam&&!N.haMudancas()){await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
       for(const a of reservados){
         const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
         if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
