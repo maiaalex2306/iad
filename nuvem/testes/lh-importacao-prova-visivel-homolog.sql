@@ -18,13 +18,20 @@ begin
  g:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-prova-a')));
  r:=public.iad_lh_reservar(t,tok1,g);if r->0->>'estado'<>'reservado' then raise exception 'reserva legítima: %',r;end if;
  r:=public.iad_lh_concluir(t,tok1,jsonb_build_array((g->0)||jsonb_build_object('destino','importado','conta',aid,'contato',cid,'op',oid,'tarefa','inexistente')));if r->0->>'estado'<>'sem_prova' then raise exception 'tarefa falsa: %',r;end if;
+ r:=public.iad_lh_concluir(t,tok1,jsonb_build_array((g->0)||jsonb_build_object('destino','importado','conta',aid,'contato',cid,'op',oid,'tarefa',tid)));if r->0->>'estado'<>'sem_prova' then raise exception 'existência não é prova da entrega: %',r;end if;
+ update public.oportunidades set eventos=coalesce(eventos,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('tipo','sistema','contatoId',cid,'lhRecibo',jsonb_build_object('key',k,'ids',jsonb_build_array('lh-prova-a'),'conta',aid,'contato',cid,'op',oid,'tarefa',tid,'tokenHash',encode(sha256(convert_to(tok1::text,'UTF8')),'hex')))) where id=oid;
  r:=public.iad_lh_concluir(t,tok1,jsonb_build_array((g->0)||jsonb_build_object('destino','importado','conta',aid,'contato',cid,'op',oid,'tarefa',tid)));if r->0->>'estado'<>'concluido' then raise exception 'prova válida: %',r;end if;
  g2:=jsonb_build_array(jsonb_build_object('i',0,'key',k,'ids',jsonb_build_array('lh-prova-b')));
  perform set_config('request.jwt.claim.sub',u2::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',u2,'role','authenticated')::text,true);
  r:=public.iad_lh_reservar(t,tok2,g2);if r->0->>'estado'<>'revisar' or r->0->'refs'<>'null'::jsonb then raise exception 'referência indevida: %',r;end if;
  perform set_config('request.jwt.claim.sub',u1::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',u1,'role','authenticated')::text,true);
  r:=public.iad_lh_reservar(t,tok1,g2);if r->0->>'estado'<>'reservado' or r->0->'refs'->>'op'<>oid then raise exception 'reconciliação válida: %',r;end if;
+ -- Gravação concluída, navegador perdido antes da baixa. Outro usuário não
+ -- recebe dados da carteira, apenas confirmação de que a entrega foi salva.
+ update public.oportunidades set eventos=coalesce(eventos,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('tipo','sistema','contatoId',cid,'lhRecibo',jsonb_build_object('key',k,'ids',jsonb_build_array('lh-prova-b'),'conta',aid,'contato',cid,'op',oid,'tarefa',tid,'tokenHash',encode(sha256(convert_to(tok1::text,'UTF8')),'hex')))) where id=oid;
+ perform set_config('request.jwt.claim.sub',u2::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',u2,'role','authenticated')::text,true);
+ r:=public.iad_lh_reservar(t,tok2,g2);if r->0->>'estado'<>'concluido' or r->0->'refs'<>'null'::jsonb then raise exception 'recuperação sem nova importação: %',r;end if;
  execute 'reset role';
 end $test$;
-select '7 assertions passed; synthetic data rolled back' resultado;
+select '9 assertions passed; synthetic data rolled back' resultado;
 rollback;
