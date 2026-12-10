@@ -2171,7 +2171,7 @@
     /* A baixa dos descartados vai junto: se a ponte reentregou alguém que já
        tinha sido descartado, apagar agora evita que ele volte na próxima. */
     if (descartados.length) {
-      darBaixa(idsDosLeads(descartados));
+      darBaixa(idsDosLeads(descartados),descartados);
     }
 
     if (!lista.length) {
@@ -2301,7 +2301,7 @@
     /* O caminho que transforma um lead em conta, contato e negociação. Exposto
        porque é onde o nome da empresa é decidido, e foi lá que o nome da
        pessoa acabou virando razão social. */
-    __importarUmLead: function (lead, segmento) { return importarUmLead(lead, segmento); },
+    __importarUmLead: function (lead, segmento, marcado) { return importarUmLead(lead, segmento, marcado); },
     /* O que a nota rápida consegue ler do próprio texto. Exposto porque é
        a única parte da tela com regra de verdade, e regra que decide em qual
        negócio uma tarefa vai cair precisa de teste. */
@@ -7380,7 +7380,8 @@
                errado, ou esquecer uma entrega, deixaria as respostas voltando
                a cada busca, para sempre. */
             const ids=idsDosLeads(processados);
-            confirmarBaixaLH(ids).then(function(){
+            const baixa=processados.every(function(l){return l.origem==='linkleads';})?darBaixa(ids,processados):confirmarBaixaLH(ids);
+            Promise.resolve(baixa).then(function(){
               leads=(leads||[]).filter(function(l){return processados.indexOf(l)===-1;});
             }).catch(function(e){alert('Importação ainda não confirmada na ponte. Entregas preservadas para nova tentativa: '+e.message);});
             /* Dizer "5 oportunidades criadas" quando três eram interação nova
@@ -8150,8 +8151,9 @@
     });
   }
 
-  function darBaixa(ids) {
-    if (!ids || !ids.length) return;
+  function darBaixa(ids,registros) {
+    if (!ids || !ids.length) return Promise.resolve();
+    if(registros&&registros.length&&registros.every(function(l){return l.origem==='linkleads';}))return vindosDoBaldeAntigo?global.IADIntegracoes.marcarNoBalde(ids,baldeDeOrigem):global.IADIntegracoes.marcarProcessados(ids);
     return confirmarBaixaLH(ids).catch(function(e){console.warn('Baixa preservada:',e.message);});
   }
 
@@ -8236,7 +8238,7 @@
            e registrar a PESSOA como descartada. Sem a segunda, a próxima
            mensagem dela chega com id novo e reaparece na lista. */
         Store.descartarLead(lead, 'Excluído na tela de importação');
-        darBaixa(idsDosLeads([lead]));
+        darBaixa(idsDosLeads([lead]),[lead]);
         leads = (leads || []).filter(function (l) { return l.id !== id; });
         pintar();
       });
@@ -8258,7 +8260,7 @@
         const excluidos = alvos.map(function (i) { return lista[i]; });
         excluidos.forEach(function (l) { Store.descartarLead(l, 'Excluído em lote na importação'); });
         const ids = alvos.map(sumir).filter(Boolean);
-        darBaixa(idsDosLeads(excluidos));
+        darBaixa(idsDosLeads(excluidos),excluidos);
         leads = (leads || []).filter(function (l) { return ids.indexOf(l.id) === -1; });
         pintar();
       });
@@ -8735,6 +8737,7 @@
     Store.salvar();
 
     const falasNovas = policy&&(policy.nurture||['P4','P5','P6','P7'].includes(policy.priority)) ? registrarTranscricaoDoLead(op,lead,contato.id) : registrarConversaDoLead(op, contato, lead);
+    let dossieNovo=false;
     if(policy){
       /* Nunca retirar uma negociação ativa do pipeline por um contato desmarcado. */
       if(policy.nurture && (ehNegocioNovo||op.nutricao)){
@@ -8744,13 +8747,13 @@
       const leadCompleto=Object.assign({},lead,{conversa:H.mergeMessages(anteriores,lead.conversa||[])});
       const dossie=H.briefing(leadCompleto,contato,op,policy)+(lead.canaisCitados&&((lead.canaisCitados.emails||[]).length||(lead.canaisCitados.telefones||[]).length)?'\n\nCanais citados na conversa (titularidade a confirmar): '+[...(lead.canaisCitados.emails||[]),...(lead.canaisCitados.telefones||[])].join(', '):'');
       const notas=H.appendNotes(op.notas,dossie);
-      if(notas!==op.notas)Store.atualizarOportunidade(op.id,{notas:notas});
+      if(notas!==op.notas){dossieNovo=true;Store.atualizarOportunidade(op.id,{notas:notas});}
       lead._dossie=dossie;
     }
     if (lead.insight && (!policy||!policy.nurture) && (!op.insight || !op.insight.texto)) {
       Store.definirInsight(op.id, { texto: lead.insight, estado: 'formulado' });
     }
-    const tarefa = policy&&policy.nurture ? tarefaNutricaoLH(op,contato,lead,policy,ehNegocioNovo||ehContatoNovo||falasNovas.length) : tarefaDoLead(op, contato, lead,
+    const tarefa = policy&&policy.nurture ? tarefaNutricaoLH(op,contato,lead,policy,ehNegocioNovo||ehContatoNovo||falasNovas.length||dossieNovo) : tarefaDoLead(op, contato, lead,
       ehNegocioNovo || ehContatoNovo || falasNovas.length, ehNegocioNovo);
 
     /* Só o que nasceu nesta leitura. A tarefa reaproveitada também fica de
@@ -8786,8 +8789,8 @@
   function tarefaNutricaoLH(op,contato,lead,policy,novidade){
     const abertas=Store.dados().tarefas.filter(function(t){return t.oportunidadeId===op.id&&t.contatoId===contato.id&&t.status==='aberta'&&/LH/.test(t.titulo||'');});
     if(policy.blocked){abertas.forEach(function(t){Store.atualizarTarefa(t.id,{titulo:'LH — NÃO CONTATAR (revisão interna)',descricao:lead._dossie});});return null;}
-    const existente=abertas.find(function(t){return /Nutrição LH/.test(t.titulo||'');});
-    if(existente){if(novidade)Store.atualizarTarefa(existente.id,{descricao:lead._dossie});return existente;}
+    const existente=abertas.find(function(t){return /Nutrição LH/.test(t.titulo||'');})||abertas.find(function(t){return /Empresa Importada do LH|Nova interação no LH/.test(t.titulo||'');});
+    if(existente){if(novidade||!/Nutrição LH/.test(existente.titulo||''))Store.atualizarTarefa(existente.id,{titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,descricao:lead._dossie,vencimento:Store.daquiADias(policy.days)});return existente;}
     if(!novidade)return null;
     Store.criarNoCatalogo('tiposTarefa',{nome:'Apresentação'});
     const nova=Store.criarTarefa({titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,tipo:'Apresentação',oportunidadeId:op.id,contatoId:contato.id,vencimento:Store.daquiADias(policy.days),origem:'planejada',descricao:lead._dossie,donoId:op.donoId||((Store.contexto().usuario||{}).id||null)});
@@ -8797,13 +8800,15 @@
   function tarefaDoLead(op, contato, lead, temNovidade, ehNegocioNovo) {
     Store.criarNoCatalogo('tiposTarefa', { nome: 'Apresentação' });
 
-    const aberta = Store.dados().tarefas.filter(function (t) {
+    const abertas = Store.dados().tarefas.filter(function (t) {
       return t.oportunidadeId === op.id && t.status === 'aberta' &&
-        /LH/.test(t.titulo || '') && !/Nutrição LH|NÃO CONTATAR/.test(t.titulo||'') && (lead.origem==='linkleads'||!contato||t.contatoId===contato.id);
-    })[0];
+        /LH/.test(t.titulo || '') && !/NÃO CONTATAR/.test(t.titulo||'') && (lead.origem==='linkleads'||!contato||t.contatoId===contato.id);
+    });
+    const aberta=abertas.find(function(t){return !/Nutrição LH/.test(t.titulo||'');})||abertas[0];
 
     if (aberta) {
       aberta._criadaAgora = false;
+      if(lead.origem!=='linkleads'&&/Nutrição LH/.test(aberta.titulo||'')){aberta.titulo='['+global.IADLHBriefing.classify(lead,true).priority+'] Nova interação no LH - Responder';aberta.vencimento=Store.hoje();temNovidade=true;}
       if (!temNovidade) return aberta;
       aberta.descricao = descricaoDaTarefaDoLead(op, contato, lead);
       /* O contato da tarefa passa a ser quem falou por último: é com ele que
@@ -8984,12 +8989,13 @@
     const dele = conversa.filter(function (m) { return m.cliente===true || (m.cliente===undefined&&m.nosso===false); });
     const ultima = dele[dele.length - 1];
     if (!ultima) return conversa;
+    if(lead.origem!=='linkleads'&&!/^\d{4}-\d{2}-\d{2}/.test(String(ultima.quando||lead.respostaEm||'')))return conversa;
 
     Store.registrarEvento(op.id, {
       tipo: 'decision', titulo: ultima.texto.slice(0, 160),
       dimensao: (lead.origem==='linkleads'||!global.IADLHBriefing||global.IADLHBriefing.classify(lead,true).signals.length) ? (E.sugerirDimensao(ultima.texto) || '') : '',
       forca: 'relato', contatoId: contato.id, canal: 'LinkedIn',
-      data: String(ultima.quando || Store.hoje()).slice(0,10)
+      data: String(ultima.quando || lead.respostaEm || Store.hoje()).slice(0,10)
     });
     return conversa;
   }

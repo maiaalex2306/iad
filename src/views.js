@@ -8313,6 +8313,7 @@
   ];
 
   function grupoDoLead(l) {
+    if(global.IADLHBriefing&&l.origem!=='linkleads'&&global.IADLHBriefing.classify(l,true).priority==='P4'&&l.respostaDaIA==='neutra')return 'cortesia';
     if (motivoDeDuvida(l)) return 'duvida';
     // Necessidade explícita do prospect vale mais que o rótulo genérico
     // "neutra" do classificador de segmentos; recusa segue no grupo dúvida.

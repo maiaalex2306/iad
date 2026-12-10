@@ -95,6 +95,6 @@
       'Informações ausentes devem ser verificadas. Nenhum e-mail, telefonema ou compromisso foi realizado por esta análise.'
     ].filter(Boolean).join('\n\n');
   }
-  function appendNotes(old,block){old=str(old);return old.includes(block)?old:[old,block].filter(Boolean).join('\n\n────────────────────\n\n');}
+  function appendNotes(old,block){old=String(old==null?'':old);return old.includes(block)?old:[old,block].filter(Boolean).join('\n\n────────────────────\n\n');}
   return {mergeMessages,history,classify,briefing,appendNotes};
 })();if(typeof module==='object'&&module.exports)module.exports=api;else root.IADLHBriefing=api;})(typeof window!=='undefined'?window:globalThis);
