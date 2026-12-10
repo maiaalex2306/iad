@@ -8157,6 +8157,7 @@
   }
 
   function motivoDeDuvida(l) {
+    if (global.IADLHBriefing && l.origem !== 'linkleads') {const p=global.IADLHBriefing.classify(l,true); if(p.blocked)return 'Não contatar: solicitação expressa'; if(['P4','P5','P6'].includes(p.priority))return p.reason;}
     if (l.saiuEm) return 'Saiu da ' + (l.empresa || 'empresa') + ' em ' + l.saiuEm;
     if (!l.resposta) return 'Ainda não respondeu — não há evidência do cliente';
     const recusa = recusaDoCliente(l);
@@ -8431,6 +8432,7 @@
           (l.campanha ? ' \u00b7 campanha: ' + esc(l.campanha) : '') +
           (rede ? ' \u00b7 ' + esc(rede) : '') + '</p>' +
         (duvida ? '<p class="compromisso small" style="margin:6px 0 0">' + esc(duvida) + '</p>' : '') +
+        (global.IADLHBriefing && l.origem !== 'linkleads' ? '<p class="small"><b>Prioridade:</b> ' + esc(global.IADLHBriefing.classify(l,!duvida).priority + ' — ' + global.IADLHBriefing.classify(l,!duvida).reason) + '</p>' : '') +
         (l.conversa && l.conversa.length
           ? '<p class="conversa">' + l.conversa.map(function (m) {
               return '<b>' + esc(m.nosso ? (l.operador || 'SDR') : (m.de || l.nome || 'Prospect')) + ':</b> ' + esc(m.texto);
@@ -8483,7 +8485,7 @@
       '<h2>Importar do ' + nomeOrigem + '</h2>' +
       '<p class="small muted">Cada marcado vira empresa, contato e oportunidade em ' +
       '<strong>Prospec\u00e7\u00e3o</strong> \u2014 ou <strong>Conex\u00e3o</strong>, se a pessoa j\u00e1 respondeu \u2014 ' +
-      'com origem ' + nomeOrigem + '. A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
+      'com origem ' + nomeOrigem + '. ' + (doLinkLeads ? '' : 'Desmarcados não excluídos seguem para Nutrição, sem retirar negócios ativos do pipeline. Observações incluem dossiê comercial. ') + 'A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
       (doLinkLeads ? ' O papel no grupo comprador confirmado no LinkLeads j\u00e1 vem preenchido.' : '') + '</p>' +
       /* O aviso de "N vieram desmarcados" saiu daqui: agora é o cabeçalho do
          próprio grupo que diz isso, no lugar onde eles estão. Dizer duas
@@ -8517,7 +8519,7 @@
       '<ul class="achados">' + linhas + '</ul>' +
       '</div><div class="rodape">' +
       '<button class="btn ghost" value="cancelar" type="submit">Cancelar</button>' +
-      '<button class="btn" value="ok" type="submit">Importar os marcados</button>' +
+      '<button class="btn" value="ok" type="submit">' + (doLinkLeads ? 'Importar os marcados' : 'Confirmar importação') + '</button>' +
       '</div></form>';
   }
 
