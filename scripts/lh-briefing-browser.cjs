@@ -41,10 +41,11 @@ const server=http.createServer((req,res)=>{
    N.diagnosticoPendenciasCAS=()=>({disponivel:true,quantidade:0});
    Y.temSessao=()=>true;Y.tentarDeNovo=()=>{};
    Y.estado=()=>({situacao:window.__commitOK?'ocioso':window.__fail?'erro':'salvando',naFila:!window.__commitOK,atrasadas:[],recado:window.__fail?'Falha sintética':''});
-   Y.agendar=()=>{};window.__ack=[];window.__commitOK=true;window.__receipts=[];
+   Y.agendar=()=>{};window.__ack=[];window.__commitOK=true;window.__receipts=[];window.__reserved=false;
+   const salvar=S.salvar;S.salvar=function(){const r=salvar.apply(S,arguments);if(window.__reserved)window.__commitOK=false;return r;};
    N.puxar=async()=>0;
-   N.reservarImportacaoLH=async(t,token,grupos)=>{window.__commitOK=false;return grupos.map(g=>({i:g.i,estado:'reservado',refs:null}));};
-   N.concluirImportacaoLH=async(t,token,grupos)=>{if(!window.__commitOK)throw Error('recibo prematuro');window.__receipts.push(...grupos.flatMap(g=>g.ids));return grupos.map(g=>({i:g.i,estado:'concluido'}));};
+   N.reservarImportacaoLH=async(t,token,grupos)=>{window.__reserved=true;return grupos.map(g=>({i:g.i,estado:'reservado',refs:null}));};
+   N.concluirImportacaoLH=async(t,token,grupos)=>{if(!window.__commitOK)throw Error('recibo prematuro');if(!grupos.every(g=>g.destino==='excluido'||S.obter().oportunidades.some(o=>o.id===g.op&&(o.eventos||[]).some(e=>e.lhRecibo&&g.ids.every(id=>e.lhRecibo.ids.includes(id))))))throw Error('prova específica ausente');window.__reserved=false;window.__receipts.push(...grupos.flatMap(g=>g.ids));return grupos.map(g=>({i:g.i,estado:'concluido'}));};
    I.marcarProcessados=async(ids,strict)=>{if(!window.__commitOK||!ids.every(id=>window.__receipts.includes(id)))throw Error('baixa prematura');window.__ack.push({ids,strict});return {ok:true,removidos:ids.length};};
    const user={id:'lh-v286120-test',nome:'Gestor teste',login:'lh-test',papel:'gestor',ativo:true,tenantId:'tenant-a'};
    const d=S.obter();d.tenants=[{id:'tenant-a',nome:'Empresa A'}];d.usuarios=[user];
@@ -80,7 +81,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(ack.strict,true);
   assert.deepEqual(ack.ids.sort(),['lh-frio','lh-quente','lh-recusa'].sort());
   // Outro lote com falha de sincronização: não deve receber baixa.
-  await page.evaluate(()=>{window.__commitOK=true;window.__fail=true;const l={...window.__leads[0],id:'lh-falha',nome:'Outra Pessoa',empresa:'Indústria Delta',linkedin:'https://linkedin.com/in/lh-falha'};window.App.revisarImportacao([l],'');});
+  await page.evaluate(()=>{window.__commitOK=true;window.__reserved=false;window.__fail=true;const l={...window.__leads[0],id:'lh-falha',nome:'Outra Pessoa',empresa:'Indústria Delta',linkedin:'https://linkedin.com/in/lh-falha'};window.App.revisarImportacao([l],'');});
   const second=page.locator('dialog.revisao-ia[open]');
   await second.getByRole('button',{name:'Confirmar importação'}).click();
   await page.waitForFunction(()=>window.IADStore.obter().oportunidades.length===4,null,{timeout:10000});

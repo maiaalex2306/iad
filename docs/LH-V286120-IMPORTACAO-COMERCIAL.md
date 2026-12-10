@@ -21,3 +21,17 @@ Testes sintéticos de parser, importador, Store, Engine, reimportação, manuten
 - A importação individual LH usa a mesma revisão do lote. A reserva permanece protegida se a confirmação falhar; reprocessamento na mesma sessão usa o mesmo token. Se sessão original for perdida, não autorizar reprocessamento cego: conciliar recibo e dados antes de liberar. A reserva não prova exclusão mútua entre contatos diferentes da mesma empresa nem sincronização dos descartes entre dispositivos.
 - Textos longos ficam integralmente preservados no dossiê. A IA recebe até 6.000 caracteres de histórico por contato, com aviso explícito quando limitada; histórico bruto não vira evidência. A configuração LH precisa exportar o histórico completo.
 - Não publicar antes de homologar navegador autenticado, recuperação de reserva perdida, prova de importação positiva e testes integrados. GitHub Actions apresentou falhas sem logs disponíveis.
+
+## Revisão final — histórico integral e recuperação
+- O limite fixo de 6.000 caracteres foi substituído por envio de todos os trechos (até 4.800 caracteres por trecho), com resumo contextual dos anteriores e sinalização de cobertura parcial. A transcrição integral continua nas observações. Troca de usuário/tenant/carteira interrompe as próximas chamadas.
+- Reserva por entrega, pessoa e chaves de empresa (CNPJ validado, domínio, nome normalizado). Releitura após reservar. Contas independentes não são bloqueadas pela reserva; identidades ambíguas ou registros sem visibilidade permanecem para revisão.
+- Token persistido por empresa/usuário no navegador, protegido por Web Locks. Recibo específico gravado na oportunidade e verificado no banco; recuperação automática de entrega já persistida antes da baixa. Se outro dispositivo não tem o token e não há prova gravada, a reserva permanece protegida: não expirar cegamente enquanto uma fila anterior pode conter gravações legítimas.
+- Ordem obrigatória dos arquivos SQL para instalação em ambiente novo:
+  1. `nuvem/migrations/20261210_lh_importacao_recibos.sql`
+  2. `nuvem/migrations/20261210_lh_importacao_recibos_prova_visivel.sql`
+  3. `nuvem/migrations/20261210_lh_recibo_prova_especifica_recuperacao.sql`
+  4. `nuvem/migrations/20261210_lh_concorrencia_conta_pessoa.sql`
+  Aplicados nessa ordem somente na homologação.
+- Testes SQL atualizados: 14 verificações de reserva e 9 de prova/recuperação, em PostgreSQL real com perfis e empresas sintéticos, revertidos integralmente.
+- Testes diretos de código: 55 verificações, incluindo lote simulado de 500 contatos e histórico longo; não constituem benchmark de latência real da IA nem homologação de navegador autenticado.
+- Bloqueador externo: GitHub Actions devolve falha em todos os workflows do PR, sem passos/logs. O navegador de homologação não tem sessão autenticada disponível; o ambiente local de execução não resolve o host GitHub para clonar o projeto. Não declarar produção homologada sem evidência. A versão pública e o banco de produção não foram alterados por esta revisão.
