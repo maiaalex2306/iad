@@ -2230,12 +2230,18 @@
 
       espera.querySelector('h2').textContent = 'Lendo as empresas e as conversas…';
       IA.classificarSegmentos(comEmpresa.map(function (l) {
+        const candidato=contaCandidata(l);const conta=candidato&&candidato.conta;
+        const contato=conta&&contatoJaExistente(conta.id,l);
+        const ops=conta?Store.dados().oportunidades.filter(function(o){return o.contaId===conta.id&&!o.desfecho;}):[];
+        const unico=ops.length===1?ops[0]:null;
+        const anteriores=unico&&contato?(unico.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;}):[];
         return {
+          contextoCRM:unico?('Etapa existente: '+unico.etapa+'; negociação: '+unico.titulo):'',
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
           descricao: l.empresaDescricao, oQueFazLa: l.oQueFazLa,
           contato: l.nome, cargo: l.cargo, headline: l.headline,
-          conversa: Array.isArray(l.conversa)&&l.conversa.length ? l.conversa :
+          conversa: Array.isArray(l.conversa)&&l.conversa.length ? (global.IADLHBriefing?global.IADLHBriefing.mergeMessages(anteriores,l.conversa):l.conversa) :
             (l.resposta ? [{de:l.nome||'Prospect',texto:l.resposta,
               quando:l.respostaEm||'',nosso:false}] : [])
         };
@@ -2270,6 +2276,7 @@
              que o vendedor decide a quem responder, e é lá que a página em
              branco cobra os vinte dias. */
           l.pergunta = achado.pergunta || '';
+          l.briefingIA=achado.briefing || null;
         });
         return sinaisLocaisProntos.then(function () {
           espera.close(); espera.remove();
@@ -7266,8 +7273,12 @@
 
     importarLeads: function (origem) {
       const doLinkLeads = origem === 'linkleads';
+      vindosDoBaldeAntigo=false;baldeDeOrigem='';
+      const empresaLeitura=global.IADIntegracoes.empresaAtual();
       const espera = janelaDeEspera();
       global.IADIntegracoes.buscar(doLinkLeads ? 'linkleads' : 'lh').then(function (lista) {
+        if(global.IADIntegracoes.empresaAtual()!==empresaLeitura){espera.close();espera.remove();alert('Empresa alterada durante a leitura. Busque novamente.');return;}
+        lista.forEach(function(l){l._tenantLH=empresaLeitura;});
         leads = lista;
         if (!lista.length) {
           espera.close(); espera.remove();
@@ -7320,6 +7331,8 @@
          lado e a nota do outro. A tela passa a perguntar em vez de decidir. */
       lista.forEach(marcarNegociacaoParalela);
 
+      const empresaRevisao=global.IADIntegracoes.empresaAtual();
+      if(lista.some(function(l){return l._tenantLH&&l._tenantLH!==empresaRevisao;})){alert('Empresa alterada durante a análise. Busque novamente.');return;}
       const dlg = document.createElement('dialog');
       dlg.className = 'revisao-ia';
       dlg.innerHTML = V.revisaoDaImportacao(lista, avisoSegmento, avisoDeDescartados);
@@ -7330,6 +7343,7 @@
 
       dlg.addEventListener('close', function () {
         if (dlg.returnValue === 'ok') {
+          if(global.IADIntegracoes.empresaAtual()!==empresaRevisao){dlg.remove();alert('Empresa alterada. Nenhum registro foi importado.');return;}
           const selecionados = lista.filter(function (l, i) {
             const marca = dlg.querySelector('[data-lead="' + i + '"]');
             /* O que foi excluído já saiu da ponte e está escondido: marcado
@@ -7337,6 +7351,8 @@
             return marca && !marca.closest('.achado').hidden && (l.origem !== 'linkleads' || marca.checked);
           });
           const feitos = [], processados = [];
+          const ordem=new Map(lista.map(function(l,i){const m=dlg.querySelector('[data-lead="'+i+'"]');return [l,m&&m.checked&&!global.IADLHBriefing.classify(l,true).blocked?1:0];}));
+          selecionados.sort(function(a,b){return ordem.get(b)-ordem.get(a);});
           selecionados.forEach(function (l) {
             const i = lista.indexOf(l);
             /* A empresa digitada entra como se tivesse vindo do LinkedIn: daí
@@ -7382,7 +7398,7 @@
               (selecionados.length-feitos.length) ? (selecionados.length-feitos.length)+' não concluído(s), preservado(s) na ponte' : ''
             ].filter(Boolean).join('\n') + '\n\nGravação em confirmação.');
             location.hash = '#/pipeline';
-          }
+          } else if(selecionados.length){alert('Nenhum contato concluído. Entregas preservadas na ponte.');}
           render();
         }
         dlg.remove();
@@ -8267,7 +8283,7 @@
     lista.forEach(function (l) {
       const motivo = V.recusaDoCliente(l);
       if (!motivo) return;
-      const dele = (l.conversa || []).filter(function (m) { return !m.nosso; });
+      const dele = (l.conversa || []).filter(function (m) { return m.nosso===false; });
       const ultima = dele[dele.length - 1];
       Store.registrarRecusa({
         leadId: l.id, campanha: l.campanha || '', sdr: l.operador || '',
@@ -8718,13 +8734,15 @@
     if(!policy||!policy.nurture||ehNegocioNovo) Store.vincularStakeholder(op, contato.id);
     Store.salvar();
 
-    const falasNovas = policy&&policy.nurture ? registrarTranscricaoDoLead(op,lead,contato.id) : registrarConversaDoLead(op, contato, lead);
+    const falasNovas = policy&&(policy.nurture||['P4','P5','P6','P7'].includes(policy.priority)) ? registrarTranscricaoDoLead(op,lead,contato.id) : registrarConversaDoLead(op, contato, lead);
     if(policy){
       /* Nunca retirar uma negociação ativa do pipeline por um contato desmarcado. */
       if(policy.nurture && (ehNegocioNovo||op.nutricao)){
         if(!op.nutricao)Store.colocarEmNutricao(op.id,{motivo:policy.reason,motivoTexto:'LH — '+policy.priority+' — '+contato.nome,revisarEm:policy.blocked?'':Store.daquiADias(policy.days)});
       } else if(!policy.nurture&&op.nutricao){Store.retomarNutricao(op.id,'Importação LH confirmada para Pipeline');}
-      const dossie=H.briefing(lead,contato,op,policy)+(lead.canaisCitados&&((lead.canaisCitados.emails||[]).length||(lead.canaisCitados.telefones||[]).length)?'\n\nCanais citados na conversa (titularidade a confirmar): '+[...(lead.canaisCitados.emails||[]),...(lead.canaisCitados.telefones||[])].join(', '):'');
+      const anteriores=(op.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});
+      const leadCompleto=Object.assign({},lead,{conversa:H.mergeMessages(anteriores,lead.conversa||[])});
+      const dossie=H.briefing(leadCompleto,contato,op,policy)+(lead.canaisCitados&&((lead.canaisCitados.emails||[]).length||(lead.canaisCitados.telefones||[]).length)?'\n\nCanais citados na conversa (titularidade a confirmar): '+[...(lead.canaisCitados.emails||[]),...(lead.canaisCitados.telefones||[])].join(', '):'');
       const notas=H.appendNotes(op.notas,dossie);
       if(notas!==op.notas)Store.atualizarOportunidade(op.id,{notas:notas});
       lead._dossie=dossie;
@@ -8772,7 +8790,7 @@
     if(existente){if(novidade)Store.atualizarTarefa(existente.id,{descricao:lead._dossie});return existente;}
     if(!novidade)return null;
     Store.criarNoCatalogo('tiposTarefa',{nome:'Apresentação'});
-    const nova=Store.criarTarefa({titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,tipo:'Apresentação',oportunidadeId:op.id,contatoId:contato.id,vencimento:Store.daquiADias(policy.days),origem:'planejada',descricao:lead._dossie,donoId:op.donoId||undefined});
+    const nova=Store.criarTarefa({titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,tipo:'Apresentação',oportunidadeId:op.id,contatoId:contato.id,vencimento:Store.daquiADias(policy.days),origem:'planejada',descricao:lead._dossie,donoId:op.donoId||((Store.contexto().usuario||{}).id||null)});
     nova._criadaAgora=true;return nova;
   }
 
@@ -8781,7 +8799,7 @@
 
     const aberta = Store.dados().tarefas.filter(function (t) {
       return t.oportunidadeId === op.id && t.status === 'aberta' &&
-        /LH/.test(t.titulo || '') && !/Nutrição LH|NÃO CONTATAR/.test(t.titulo||'') && (!contato||t.contatoId===contato.id);
+        /LH/.test(t.titulo || '') && !/Nutrição LH|NÃO CONTATAR/.test(t.titulo||'') && (lead.origem==='linkleads'||!contato||t.contatoId===contato.id);
     })[0];
 
     if (aberta) {
@@ -8798,9 +8816,9 @@
     if (!temNovidade) return null;
 
     const nova = Store.criarTarefa({
-      titulo: ehNegocioNovo
+      titulo: (lead.origem!=='linkleads'&&global.IADLHBriefing ? '['+global.IADLHBriefing.classify(lead,true).priority+'] ' : '')+(ehNegocioNovo
         ? 'Empresa Importada do LH - Fazer Contato'
-        : 'Nova interação no LH - Responder',
+        : 'Nova interação no LH - Responder'),
       tipo: 'Apresentação',
       oportunidadeId: op.id,
       contatoId: contato ? contato.id : null,
@@ -8930,7 +8948,7 @@
 
     const transcricao = conversa.map(function (m) {
       return (m.quando ? U.data(m.quando) + ' · ' : '') +
-        (m.nosso ? (lead.operador || 'SDR') : (m.de || lead.nome || 'Prospect')) + ': ' + m.texto;
+        (m.nosso===true ? (lead.operador || 'SDR') : (m.de || 'Autor não identificado')) + ': ' + m.texto;
     }).join('\n');
 
     /* RI-08: a IA so pode registrar hipoteses citando literalmente o que
@@ -8969,7 +8987,7 @@
 
     Store.registrarEvento(op.id, {
       tipo: 'decision', titulo: ultima.texto.slice(0, 160),
-      dimensao: E.sugerirDimensao(ultima.texto) || '',
+      dimensao: (lead.origem==='linkleads'||!global.IADLHBriefing||global.IADLHBriefing.classify(lead,true).signals.length) ? (E.sugerirDimensao(ultima.texto) || '') : '',
       forca: 'relato', contatoId: contato.id, canal: 'LinkedIn',
       data: String(ultima.quando || Store.hoje()).slice(0,10)
     });

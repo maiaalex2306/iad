@@ -44,7 +44,7 @@
     const last=messages[messages.length-1];
     const reply=fold(last?last.texto:l.resposta);
     const all=fold(messages.map(m=>m.texto).join(' '));
-    const blocked=/\b(?:nao me (?:contat|contact|envi|procur)|nao quero (?:mais )?receber|(?:remov|retir|tir)[ae][^.]{0,28}(?:lista|mailing|mensagens)|descadastr|pare de (?:enviar|contatar)|unsubscribe)\b/i.test(all+' '+reply)||
+    const blocked=/descadastr|unsubscribe/i.test(all+' '+reply)||/\b(?:nao me (?:contat|contact|envi|procur)|nao quero (?:mais )?receber|(?:remov|retir|tir)[ae][^.]{0,28}(?:lista|mailing|mensagens)|descadastr|pare de (?:enviar|contatar)|unsubscribe)\b/i.test(all+' '+reply)||
       /(?:nao me (?:contate|contacte|envie|procure)|nao quero receber|remova.me da lista|retire.me da lista)/i.test(all+' '+reply);
     const signals=[...(l.sinaisDaIA||[]),...(l.sinaisLocais||[])].filter(s=>s&&str(s.evidence)&&reply.includes(fold(s.evidence)));
     let priority='P3',reason='Resposta a qualificar',days=1;
@@ -55,6 +55,7 @@
     else if(l.respostaDaIA==='negativa'||/(?:nao (?:tenho|temos) interesse|nao interessa)/.test(reply)){priority='P5';reason='Recusa ou baixa aderência';days=90;}
     else if(signals.some(s=>['pedido_proposta','reuniao'].includes(s.type))){priority='P1';reason='Solicitação comercial explícita a validar';days=0;}
     else if(signals.some(s=>['modernizacao_ete','consumo_agua','reuso','expansao','problema','custos','interesse_solucoes'].includes(s.type))){priority='P2';reason='Sinal comercial específico a validar';days=0;}
+    else if(/^(?:sim|positivo|correto|pode)[!. ]*$/.test(reply)){priority='P3';reason='Resposta afirmativa — recuperar a pergunta original';days=1;}
     else if(l.respostaDaIA==='neutra'||/^(?:obrigad[oa]|valeu|ok|agradeco|otimo|tudo bem)[!. ]*$/.test(reply)){priority='P4';reason='Cortesia ou interesse indefinido';days=7;}
     const nurture=blocked||marked===false;
     return {priority,reason,days:nurture?Math.max(days,blocked?0:7):days,nurture,blocked,signals};
@@ -64,7 +65,8 @@
     const last=full.filter(m=>m.cliente===true||(m.cliente===undefined&&m.nosso===false&&fold(m.de)===fold(l.nome)&&fold(l.nome))).pop();
     const previous=last?full.slice(0,full.indexOf(last)).filter(m=>m.nosso===true).pop():null;
     const name=str(c.nome||l.nome).split(/\s+/)[0]||'Olá';
-    const hasContext=!!(last&&previous);
+    const hasContext=!!(last&&previous&&last.quando&&previous.quando&&previous.quando<=last.quando);
+    const ai=l.briefingIA||{};
     const approach=policy.blocked?'Não abordar; registrar a preferência do contato.':policy.priority==='P6'?'Confirmar vínculo e identificar o responsável correto, sem presumir a empresa atual.':!hasContext?'Recuperar a mensagem original e confirmar o assunto antes de propor solução.':policy.nurture?'Retomar apenas no prazo e pelo canal adequado; verificar aderência e momento.':'Dar continuidade ao assunto da SDR, confirmar necessidade e combinar o próximo passo.';
     const message=policy.blocked?'Não enviar.':policy.priority==='P6'?'Você poderia indicar qual área é responsável pelo assunto que abordamos?':hasContext&&str(l.pergunta)?str(l.pergunta):`${name}, tudo bem? Estou dando continuidade ao contato anterior. Podemos confirmar o assunto e entender se faz sentido conversar neste momento?`;
     return [
@@ -79,12 +81,14 @@
       `Resumo factual: ${last?'Prospect declarou: '+last.texto:'Não há resposta atribuída com segurança.'}${previous?' | Mensagem anterior da SDR: '+previous.texto:' | Mensagem anterior da SDR não identificada.'}`,
       `Sinais com citação: ${policy.signals.map(s=>`${s.type}: "${s.evidence}"`).join('; ')||'Nenhum sinal específico confirmado.'}`,
       `Hipótese/reenquadramento (validar, não é necessidade comprovada): ${l.insight||'Investigar aderência conforme cargo, segmento e contexto.'}`,
+      hasContext&&ai.analise?`Leitura da IA (interpretação a validar): ${ai.analise}`:'',
+      hasContext&&ai.hipoteses?`Hipóteses da IA (não confirmadas): ${ai.hipoteses}`:'',
       `Contexto CRM: ${op.titulo||''} | Etapa: ${op.etapa||''}. Preservar compromissos e histórico existentes.`,
-      `Próxima ação: ${approach}`,
+      `Próxima ação: ${approach}${!policy.blocked&&hasContext&&ai.acao?' Sugestão IA (validar): '+ai.acao:''}`,
       `LinkedIn (rascunho): ${message}`,
-      `E-mail (rascunho): ${policy.blocked?'Não enviar.':'Assunto: Continuidade do contato — '+(l.empresa||'qualificação')+'\\n'+message}`,
-      `Telefonema (roteiro): ${policy.blocked?'Não ligar.':`${name}, estou dando continuidade ao contato de ${l.operador||'nossa equipe'}. ${approach} Confirme se é um bom momento para conversar.`}`,
-      `Perguntas: ${policy.blocked?'Não abordar.':'Qual é a sua responsabilidade no tema? Existe necessidade ou projeto em avaliação? Quem mais participa? Qual o próximo passo adequado?'}`,
+      `E-mail (rascunho): ${policy.blocked?'Não enviar.':hasContext&&ai.email&&!policy.nurture?ai.email:'Assunto: Continuidade do contato — '+(l.empresa||'qualificação')+'\n'+message}`,
+      `Telefonema (roteiro): ${policy.blocked?'Não ligar.':hasContext&&ai.telefone&&!policy.nurture?ai.telefone:`${name}, estou dando continuidade ao contato de ${l.operador||'nossa equipe'}. ${approach} Confirme se é um bom momento para conversar.`}`,
+      `Perguntas: ${policy.blocked?'Não abordar.':hasContext&&ai.perguntas&&!policy.nurture?ai.perguntas:'Qual é a sua responsabilidade no tema? Existe necessidade ou projeto em avaliação? Quem mais participa? Qual o próximo passo adequado?'}`,
       `Prazo sugerido: ${policy.blocked?'Sem contato automático':policy.days===0?'Hoje':policy.days+' dia(s)'}`,
       `Histórico de mensagens recebidas na importação (${full.length}):\n${full.map(m=>`${m.quando||'Data não informada'} | ${m.de||'Autor não identificado'}: ${m.texto}`).join('\n')||'Não recebido.'}`,
       ...(l.historicoBruto||[]).map(h=>`Histórico original não estruturado (${h.campo}; autoria não inferida):\n${h.valor}`),

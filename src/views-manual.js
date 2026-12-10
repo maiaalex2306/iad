@@ -664,7 +664,7 @@
       passo(2, 'Os descartados saem antes de tudo',
         'Quem você excluiu antes naquela campanha nem chega à tela, e nem é lido pela IA. Com centenas de ' +
         'leads isso é dinheiro e minutos que não se gastam.') +
-      passo(3, 'A IA lê o lote inteiro numa chamada só',
+      passo(3, 'A IA lê as empresas e conversas em blocos',
         'Ela classifica o segmento de cada empresa, sugere o papel na compra de cada pessoa, tenta casar a ' +
         'empresa com uma conta que já existe, e marca quem respondeu <strong>não</strong> — a recusa educada, ' +
         'a que vem enrolada em elogio, a que não usa nenhuma palavra-chave.') +
@@ -672,9 +672,8 @@
         'Cada lead vem com o segmento sugerido e o motivo, a conta candidata a fundir, a conversa e o ' +
         'histórico. Quem a IA leu como recusa vem <strong>desmarcado</strong>. Você marca, desmarca, corrige ' +
         'o segmento, ou exclui de vez.') +
-      passo(5, 'O que você marcou vira empresa, contato e negociação',
-        'E o que você excluiu some da ponte e não volta mais naquela campanha — nem quando o Linked Helper ' +
-        'reentregar a mesma pessoa com identificação nova.') +
+      passo(5, 'Confirme Pipeline e Nutrição',
+        'Marcados seguem ao Pipeline; desmarcados não excluídos seguem à Nutrição, com motivo, revisão e preparação comercial. Se já existir negociação ativa, preserve a etapa e trabalhe a nutrição por contato. Excluídos não entram. A baixa depende da confirmação de gravação. Abra as Observações da oportunidade ou a tarefa para ler o dossiê: contato, canais, histórico, intenção, hipóteses e abordagem sugerida. Não contate quem solicitou exclusão de comunicações.') +
 
       '<h3>Como o app evita duplicar</h3>' +
       '<p class="small">Três perguntas, nesta ordem, e cada uma independente da anterior. ' +

@@ -607,6 +607,7 @@
         n + '. ' + (e.contato || 'sem nome') + (e.cargo ? ' — ' + e.cargo : ''),
         (e.headline && e.headline !== e.cargo) ? '   perfil dele: ' + e.headline : '',
         '   empresa: ' + (e.nome || 'sem nome'),
+        e.contextoCRM ? '   contexto interno confirmado: '+e.contextoCRM : '',
         (e.dominio || e.site) ? '   site: ' + (e.dominio || e.site) : '',
         e.cidade ? '   onde fica: ' + e.cidade : '',
         e.setor ? '   setor informado: ' + e.setor : '',
@@ -774,6 +775,7 @@
                 maisProximo: it.maisProximo || '', papel: it.papel || '', insight: it.insight || '',
                 contaExistente: it.contaExistente || '', porqueConta: it.porqueConta || '',
                 resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '', pergunta: typeof it.pergunta === 'string' ? it.pergunta : '',
+                briefing: it.briefing && typeof it.briefing==='object' ? it.briefing : null,
                 sinais: Array.isArray(it.sinais) ? it.sinais.slice(0,3) : []
               };
             });

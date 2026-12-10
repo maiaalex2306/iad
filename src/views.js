@@ -8119,7 +8119,7 @@
   ];
 
   function recusaDoCliente(l) {
-    const dele = (l.conversa || []).filter(function (m) { return !m.nosso; });
+    const dele = (l.conversa || []).filter(function (m) { return m.nosso===false; });
     const texto = dele.length ? dele.map(function (m) { return m.texto; }).join(' ') : (l.resposta || '');
     if (!texto) return '';
     const achada = RECUSAS.filter(function (r) { return r.re.test(texto); })[0];
@@ -8309,7 +8309,7 @@
     { id: 'cortesia', titulo: 'Responderam por cortesia',
       nota: 'Educação não é interesse. Precisam de uma pergunta, não de uma apresentação — e não viram negócio por terem respondido.' },
     { id: 'duvida', titulo: 'Vieram desmarcados',
-      nota: 'Quem recusou, quem saiu da empresa, quem não respondeu, ou quem veio sem empresa. Marque se quiser trazer assim mesmo.' }
+      nota: 'Quem recusou, saiu da empresa, não respondeu ou precisa qualificação. No LH, os desmarcados preservados seguem à Nutrição.' }
   ];
 
   function grupoDoLead(l) {

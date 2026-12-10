@@ -458,8 +458,10 @@
     });
   }
 
-  function marcarNoBalde(ids, balde) {
-    return requisitarNoBaldeAntigo('POST', { marcar: ids }, balde).catch(function (e) {
+  function marcarNoBalde(ids, balde, estrito) {
+    const pedido=requisitarNoBaldeAntigo('POST', { marcar: ids }, balde);
+    if(estrito)return pedido.then(function(r){if(!r||r.ok!==true||r.removidos!==ids.length)throw Error('Baixa da ponte não confirmada.');return r;});
+    return pedido.catch(function (e) {
       console.warn('Não consegui dar baixa no balde:', e);
     });
   }
@@ -654,9 +656,11 @@
     });
   }
 
-  function marcarProcessados(ids) {
+  function marcarProcessados(ids, estrito) {
     if (!ids || !ids.length) return Promise.resolve();
-    return requisitar('POST', { marcar: ids }).catch(function (e) {
+    const pedido=requisitar('POST', { marcar: ids });
+    if(estrito)return pedido.then(function(r){if(!r||r.ok!==true||r.removidos!==ids.length)throw Error('Baixa da ponte não confirmada.');return r;});
+    return pedido.catch(function (e) {
       console.warn('Não foi possível marcar como processado na ponte:', e);
     });
   }
