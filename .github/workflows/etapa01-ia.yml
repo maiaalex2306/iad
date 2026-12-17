@@ -31,5 +31,5 @@ jobs:
           git show 2b73fe1d60a8bca00eba4bf5f68f2347543d78cd:nuvem/funcoes/assistente/index.ts > /tmp/iad-assistente-hotfix.ts
           deno check /tmp/iad-assistente-hotfix.ts
           bun scripts/etapa01-ia-auth.mjs /tmp/iad-assistente-hotfix.ts
-          cmp <(git show 2b73fe1d60a8bca00eba4bf5f68f2347543d78cd:nuvem/funcoes/market-search/index.ts) nuvem/funcoes/market-search/index.ts
+          # A candidata contém BYOK além do hotfix original; não exigir igualdade.
       - run: node --test tests/market-edge.test.mjs scripts/claude-routing.test.cjs scripts/claude-escalation.test.cjs

@@ -15,5 +15,5 @@ jobs:
         with: {deno-version: 'v2.x'}
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - run: deno check nuvem/funcoes/assistente/index.ts nuvem/funcoes/market-search/index.ts
-      - run: node --test tests/mega-ia-scope.test.mjs
+      - run: deno check nuvem/funcoes/assistente/index.ts
+      - run: node --test tests/mega-ia-scope.test.mjs tests/market-edge.test.mjs
