@@ -1,0 +1,23 @@
+name: Etapa 01 email scope
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths:
+      - 'nuvem/funcoes/email/**'
+      - '.github/workflows/etapa01-email.yml'
+permissions:
+  contents: read
+concurrency:
+  group: etapa01-email-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  email:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check nuvem/funcoes/email/index.ts
+      - run: deno test nuvem/funcoes/email/escopo_test.ts
