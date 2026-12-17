@@ -14,7 +14,7 @@
   const esc=U.esc;el.textContent='Carregando…';
   N.empresasParaFinders().then(empresas=>{
    if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
-   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="equipe">Equipe interna</option><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
+   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="equipe">Equipe interna</option><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="lh">Recebimentos LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
    const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
    let seq=0;
    async function abrir(offset=0){
@@ -64,6 +64,15 @@
         if(!valid())return;const [scope,owner]=r?[r.escopo,r.responsavel]:(d.owner||'empresa:').split(':');gravar(call('iad_conexao_salvar',{p_id:r?.id||null,p_escopo:scope,p_responsavel:owner||null,p_canal:r?.canal||d.canal,p_nome:d.nome,p_config:{identificador:d.identificador,endereco:d.endereco,observacao:d.observacao},p_segredo:d.segredo||null,p_ativo:d.ativo==='true'}));
        });
       };novo(()=>editor(null));acao(i=>editor(rows[i]));
+     }else if(tab==='lh'){
+      const conns=(await call('iad_conexoes')).filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);if(!valid())return;
+      out.innerHTML='<p>Consulta segura de entregas por conexão. Nenhuma baixa ou importação é executada nesta consulta.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Consultar</button></form><div data-lh></div>';
+      const form=out.querySelector('form'),dest=out.querySelector('[data-lh]');let consulta=0;
+      form.onsubmit=async ev=>{ev.preventDefault();const id=form.elements.conexao.value,seq=++consulta,ok=()=>valid()&&seq===consulta&&form.elements.conexao.value===id;dest.textContent='Consultando…';
+       try{const [r]=await Promise.all([N.chamarFuncao('lh-conexao',{conexao:id}),g.IADCarregarOpcional('IADLHBriefing','lh-briefing.js')]);if(!ok())return;
+        const rows=r.itens.map(x=>g.IADIntegracoes.normalizar(x));dest.innerHTML='<p>'+rows.length+' entrega(s) consultada(s). Nenhuma baixa efetuada.</p>'+tabela(['Contato','Empresa','Campanha','Resposta','Prioridade'],rows.map(l=>'<tr>'+cel(l.nome)+cel(l.empresa)+cel(l.campanha)+cel(l.resposta)+cel(g.IADLHBriefing.classify(l,true).priority)+'</tr>'));
+       }catch(e){if(ok())dest.textContent=e.message;}
+      };
      }else if(tab==='campanhas'){
       const [rows,conns]=await Promise.all([call('iad_campanhas'),call('iad_conexoes')]);if(!valid())return;const lh=conns.filter(x=>x.canal==='lh'&&x.ativo);
       out.innerHTML='<p>Planejamento de ICP, pesquisa e cadência. Configure a campanha no Linked Helper após validar a conexão; este cadastro não executa automação externa.</p><button class="btn alt mini" data-novo>+ Campanha</button>'+tabela(['Campanha','Conexão','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(conns.find(c=>c.id===r.conexao_id)?.nome||'')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
