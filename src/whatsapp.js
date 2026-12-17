@@ -252,10 +252,11 @@
      O histórico dos 6 meses fica de fora da contagem de não lidas de
      propósito. Ele não é novidade, é passado — marcar 800 mensagens antigas
      como não lidas transformaria a tela num alarme inútil no primeiro dia. */
+  function chaveDaConversa(m){const tel=soDigitos(m.telefone);if(!m.tenant_id&&!m.phone_number_id)return m.telefone_curto||curto(tel);if(!tel)return '';return encodeURIComponent(JSON.stringify([m.tenant_id||'',m.phone_number_id||'',tel]));}
   function conversas() {
     const por = {};
     todas().forEach(function (m) {
-      const k = m.telefone_curto || curto(m.telefone);
+      const k = chaveDaConversa(m);
       if (!k) return;
       if (!por[k]) {
         por[k] = {
@@ -408,12 +409,12 @@
     const lista = todas();
     if (!lista.some(function (m) {
       return m.origem !== 'historico' && m.direcao === 'entrada' &&
-        !m.lida && !!(m.telefone_curto || curto(m.telefone));
+        !m.lida && !!chaveDaConversa(m);
     })) return 0;
 
     const grupos = new Map();
     lista.forEach(function (m) {
-      const chave = m.telefone_curto || curto(m.telefone);
+      const chave = chaveDaConversa(m);
       if (!chave) return;
       let grupo = grupos.get(chave);
       if (!grupo) {
@@ -479,7 +480,7 @@
       m.contato_id = contatoId || null;
       m.oportunidade_id = oportunidadeId || null;
     });
-    return N.vincularWhatsapp(c.chave, contatoId, oportunidadeId).catch(function () {});
+    return N.vincularWhatsapp(c.chave, contatoId, oportunidadeId, c.mensagens.map(m=>m.id)).catch(function () {});
   }
 
   /* O texto da conversa, do jeito que a IA vai ler quando o vendedor mandar.

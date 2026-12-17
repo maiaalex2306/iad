@@ -287,14 +287,18 @@
      Quando a mensagem não traz thread — acontece com quem escreve do zero —, o
      próprio id serve: uma conversa de uma mensagem só é melhor do que todas as
      órfãs empilhadas numa conversa falsa. */
-  function chaveDaConversa(m) { return String(m.thread || m.id || ''); }
+  function chaveDaConversa(m) {
+    const thread=String(m.thread||m.message_id||m.id||'');if(!thread)return '';
+    if(!m.tenant_id&&!m.dono_id&&!m.caixa)return thread;
+    return encodeURIComponent(JSON.stringify([m.tenant_id||'',m.dono_id||'',m.caixa||'',thread])).replace(/'/g,'%27');
+  }
 
   function conversas() {
     const por = {};
     todas().forEach(function (m) {
       const k = chaveDaConversa(m);
       if (!k) return;
-      if (!por[k]) por[k] = { chave: k, mensagens: [], naoLidas: 0, ultima: null, assunto: '' };
+      if (!por[k]) por[k] = { chave: k, thread:String(m.thread||m.message_id||m.id||''), mensagens: [], naoLidas: 0, ultima: null, assunto: '' };
       const c = por[k];
       c.mensagens.push(m);
       if (m.direcao === 'entrada' && !m.lida) c.naoLidas++;
@@ -470,7 +474,7 @@
     carregar: carregar, carregadas: carregadas, erro: erro, esquecer: esquecer,
     disponivel: disponivel, todas: todas,
     carregarCaixas: carregarCaixas, minhasCaixas: minhasCaixas,
-    conversas: conversas, conversasDaOportunidade: conversasDaOportunidade,
+    conversas: conversas, chaveDaConversa, conversasDaOportunidade: conversasDaOportunidade,
     paraCasar: paraCasar, casar: casar, naFila: naFila, limpo: limpo,
     naoLidasDaOp: naoLidasDaOp, totalNaoLidas: totalNaoLidas,
     endereco: endereco, dominio: dominio, ehGratuito: ehGratuito,

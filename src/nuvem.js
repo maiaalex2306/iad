@@ -1233,9 +1233,10 @@
      inteiro, não para uma mensagem: quem descobriu de quem é a conversa
      descobriu de quem são todas as mensagens dela, inclusive as que ainda vão
      chegar — por isso a próxima leitura reaproveita o vínculo. */
-  function vincularWhatsapp(telefoneCurto, contatoId, oportunidadeId) {
-    return chamar('/rest/v1/mensagens_whatsapp?telefone_curto=eq.' +
-      encodeURIComponent(telefoneCurto), {
+  function vincularWhatsapp(telefoneCurto, contatoId, oportunidadeId, ids) {
+    if(!Array.isArray(ids)||!ids.length)return Promise.resolve(null);
+    const alvo=ids.map(i=>'"'+String(i).replace(/["\\]/g,'')+'"').join(',');
+    return chamar('/rest/v1/mensagens_whatsapp?id=in.(' + encodeURIComponent(alvo)+')', {
       metodo: 'PATCH',
       cabecalhos: { prefer: 'return=minimal' },
       corpo: { contato_id: contatoId || null, oportunidade_id: oportunidadeId || null }

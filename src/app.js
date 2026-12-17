@@ -3751,7 +3751,7 @@
           corpo: d.corpo,
           /* Conversa nova começa a thread nela mesma: assim a resposta, que
              volta citando este id, encontra a conversa já formada. */
-          thread: (conversa && conversa.chave) || id,
+          thread: (conversa && conversa.thread) || id,
           responde_a: ultima ? (ultima.message_id || ultima.id) : '',
           enviada_em: new Date().toISOString(),
           contato_id: quem.id,
@@ -10181,9 +10181,9 @@
       if (m.direcao !== 'entrada') return false;
       if (m.analisada_em) return false;
       if ((m.analise_tentativas || 0) >= TENTATIVAS_DE_ANALISE) return false;
-      return !!porThread[String(m.thread || m.id || '')];
+      return !!porThread[Mail.chaveDaConversa(m)];
     }).map(function (m) {
-      return { m: m, op: porThread[String(m.thread || m.id || '')] };
+      return { m: m, op: porThread[Mail.chaveDaConversa(m)] };
     }).sort(function (a, b) {
       return String(a.m.enviada_em || '').localeCompare(String(b.m.enviada_em || ''));
     });
@@ -10278,11 +10278,11 @@
 
   function conversaAntes(m) {
     if (!Mail || !Mail.carregadas()) return '';
-    const chave = String(m.thread || m.id || '');
+    const chave = Mail.chaveDaConversa(m);
     if (!chave) return '';
 
     const antes = Mail.todas().filter(function (x) {
-      if (String(x.thread || x.id || '') !== chave) return false;
+      if (Mail.chaveDaConversa(x) !== chave) return false;
       if (x.id === m.id) return false;
       return String(x.enviada_em || '') <= String(m.enviada_em || '');
     }).sort(function (a, b) {
