@@ -16,7 +16,7 @@
    if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
    el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="equipe">Equipe interna</option><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="lh">Recebimentos LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
    const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');
-   const permitidas={equipe:['equipe'],acessos:['acessos'],integracoes:['conexoes','campanhas'],ia:['ia'],operacao:['lh','fila','indicadores']}[el.dataset.modo];if(permitidas){Array.from(area.options).forEach(o=>{if(!permitidas.includes(o.value))o.remove();});area.value=permitidas[0];}if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
+   const permitidas={equipe:['equipe'],acessos:['acessos'],integracoes:['conexoes','campanhas'],ia:['ia'],operacao:['lh','fila','indicadores'],lh:['lh'],fila:['fila'],indicadores:['indicadores']}[el.dataset.modo];if(permitidas){Array.from(area.options).forEach(o=>{if(!permitidas.includes(o.value))o.remove();});area.value=permitidas[0];if(permitidas.length===1)area.closest('label').hidden=true;}const preferida=A.ehAdmin()&&A.filtros?.().tenant!=='todas'?A.filtros?.().tenant:A.atual()?.tenantId;if(empresas.some(t=>t.id===preferida))emp.value=preferida;
    let seq=0;
    async function abrir(offset=0){
     const tenant=emp.value,tab=area.value,versao=++seq;const valid=()=>ok()&&seq===versao&&emp.value===tenant&&area.value===tab;
@@ -56,15 +56,15 @@
       const grupo=(d,title)=>'<h3>'+esc(title)+'</h3>'+tabela(['Nome','Total','Abertas','Em nutrição','Ganhas','Outros encerramentos','Valor aberto','Valor ganho informado','Ganhas sem valor'],rows.filter(r=>r.dimensao===d).map(r=>'<tr>'+cel(r.nome)+cel(r.total)+cel(r.abertas)+cel(r.nutricao)+cel(r.ganhas)+cel(r.encerradas_outras)+cel(moeda(r.valor_aberto))+cel(moeda(r.valor_ganho))+cel(r.ganhas_sem_valor)+'</tr>'));
       out.innerHTML='<p>Carteira atual. Origem e responsável são visões diferentes do mesmo negócio; não some os totais entre elas. Valor ganho usa somente o valor final registrado.</p>'+grupo('empresa','Empresa')+grupo('responsavel','Por responsável atual')+grupo('finder','Por origem Finder');
      }else if(tab==='conexoes'){
-      const [rows,equipe,finders]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant),todosFinders()]);if(!valid())return;
+      const rows=await call('iad_conexoes');if(!valid())return;
       out.innerHTML='<p>Cadastro de conexões e credenciais cifradas. A conexão só transporta dados após homologação do executor correspondente.</p><button class="btn alt mini" data-novo>+ Conexão</button>'+tabela(['Nome','Canal','Escopo','Credencial','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(r.canal)+cel(r.escopo)+cel(r.tem_segredo?'Protegida':'Não cadastrada')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
-      const editor=r=>{const owners=[{valor:'empresa:',rotulo:'Empresa — campanhas corporativas'}].concat(equipe.filter(x=>x.ativo).map(x=>({valor:'usuario:'+x.id,rotulo:(x.papel==='gestor'?'Gestor: ':'Usuário: ')+x.nome})),finders.filter(x=>x.ativo).map(x=>({valor:'finder:'+x.id,rotulo:'Finder: '+x.nome})));
+      const editor=async r=>{const [equipe,finders]=r?[[],[]]:await Promise.all([N.equipeComercial(tenant),todosFinders()]);if(!valid())return;const owners=[{valor:'empresa:',rotulo:'Empresa — campanhas corporativas'}].concat(equipe.filter(x=>x.ativo).map(x=>({valor:'usuario:'+x.id,rotulo:(x.papel==='gestor'?'Gestor: ':'Usuário: ')+x.nome})),finders.filter(x=>x.ativo).map(x=>({valor:'finder:'+x.id,rotulo:'Finder: '+x.nome})));
        const campos=r?[]:[opc('owner','Escopo',owners),opc('canal','Canal',['lh','email','whatsapp'])];
        campos.push(campo('nome','Nome da conexão'),campo('identificador','Identificador externo'),campo('endereco','Endereço sem credencial'),campo('observacao','Observação','textarea'),campo('segredo','Credencial (em branco mantém)','password'),status());
        U.formulario(r?'Editar conexão':'Nova conexão',campos,{...r?.configuracao,nome:r?.nome||'',ativo:String(r?.ativo??true)},d=>{
         if(!valid())return;const [scope,owner]=r?[r.escopo,r.responsavel]:(d.owner||'empresa:').split(':');gravar(call('iad_conexao_salvar',{p_id:r?.id||null,p_escopo:scope,p_responsavel:owner||null,p_canal:r?.canal||d.canal,p_nome:d.nome,p_config:{identificador:d.identificador,endereco:d.endereco,observacao:d.observacao},p_segredo:d.segredo||null,p_ativo:d.ativo==='true'}));
        });
-      };novo(()=>editor(null));acao(i=>editor(rows[i]));
+      };novo(()=>editor(null).catch(falha));acao(i=>editor(rows[i]).catch(falha));
      }else if(tab==='lh'){
       const [connections,equipe]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant)]);if(!valid())return;
       const conns=connections.filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);

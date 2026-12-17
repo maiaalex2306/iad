@@ -451,3 +451,7 @@ Cadastro completo: identificação, e-mail, telefone, WhatsApp, site, LinkedIn e
 
 ## Navegação reorganizada
 Cadastros contém apenas registros comerciais. Configuração concentra Empresas e pessoas, Finders, Acessos e conexões, IA por empresa e recursos existentes. Gestão comercial concentra carteiras, recebimentos, entradas Finder e indicadores.  As SDRs do mesmo gestor usam uma única ponte. Vendedores e Finders devem possuir conexões exclusivas de LH, e-mail e WhatsApp; o portal Finder e a configuração própria dos canais ainda exigem executor e homologação. Não utilize credenciais de terceiros.
+
+
+### Navegação e usabilidade
+Configuração abre em Primeiros passos. A navegação agrupa administração, integrações e sistema. Gestão comercial abre somente a área selecionada (Carteiras, Recebimentos LH, Indicações Finder ou Indicadores), evitando consultas das demais áreas. WhatsApp individual possui orientação explícita enquanto o executor não for homologado. A configuração de credenciais não equivale a teste real.

@@ -7093,7 +7093,7 @@
     ['lh', 'Linked Helper'],
     ['dados', 'Dados'],
     ['app', 'O aplicativo'],
-    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa']
+    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa'], ['whatsapp','WhatsApp']
   ];
 
   const AJUDA_CONFIG = {
@@ -7105,30 +7105,35 @@
     perf: 'Meça P50/P95 de abertura dos cards, rede e sincronização. Só liga quando você pedir; exporta apenas números técnicos.'
   };
 
-  let abaConfig = 'nuvem';
+  let abaConfig = 'inicio';
 
   function definirAbaConfig(a) { abaConfig = a; }
 
+  let abaGestao='carteiras';
+  function definirAbaGestao(aba){if(['carteiras','lh','fila','indicadores'].includes(aba))abaGestao=aba;}
   function gestaoComercial() {
-    if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<p>Acesso restrito à gestão da empresa.</p>';
-    return '<h1>Gestão comercial</h1><p class="small muted">Distribua oportunidades e acompanhe a equipe. A configuração de pessoas e conexões fica em Configuração.</p><div id="gestao-carteiras"></div><div id="mega-admin" data-modo="operacao"></div>';
+    if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Acesso restrito à gestão da empresa.</p></div>';
+    const areas=[['carteiras','Carteiras'],['lh','Recebimentos LH'],['fila','Indicações Finder'],['indicadores','Indicadores']];
+    return '<h1>Gestão comercial</h1><p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label])=>'<button type="button" class="iad-config-link" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
+      (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>');
   }
   function dados() {
     const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
     const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','integracoes','iaEmpresa'].includes(x[0])||gestor);
     if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
-    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','lh']],['Sistema',['dados','app','perf']]];
-    const nav=grupos.map(([nome,ids])=>{const itens=permitidas.filter(x=>ids.includes(x[0]));return itens.length?'<div style="margin-bottom:14px"><strong class="tiny muted">'+esc(nome)+'</strong>'+itens.map(x=>'<button type="button" class="btn '+(abaConfig===x[0]?'alt':'ghost')+' mini" style="display:block;width:100%;text-align:left;margin:4px 0" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
-    const atalho=(id,rotulo,desc)=>'<div class="card"><strong>'+esc(rotulo)+'</strong><p class="small">'+esc(desc)+'</p><button class="btn mini" onclick="App.abaConfig(\''+id+'\')">Abrir</button></div>';
-    const inicio=()=>'<h2>Prepare sua operação</h2><p class="small">Siga as etapas aplicáveis ao seu perfil. Cadastro não significa conexão validada.</p>'+
-      (gestor?atalho('pessoas','1. Empresa e equipe',admin?'Crie empresas e gestores.':'Reserve vendedores e SDRs da sua empresa.')+atalho('finders','2. Finders','Cadastre parceiros PF/PJ e reserve acesso ao portal.')+atalho('iaEmpresa','3. IA','Configure a chave e os modelos da empresa.')+atalho('integracoes','4. Conexões','Uma ponte LH compartilhada por gestor e suas SDRs; conexões próprias de vendedores e Finders. Configure e-mail e WhatsApp por titular.'):'')+
-      atalho('email','E-mail pessoal','Confira o endereço e a configuração existente.')+atalho('lh','LinkedHelper','Confira a ponte autorizada; preserve campanhas legadas.')+'<p><a href="#/playbook">Manual e treinamento passo a passo</a></p>';
-    const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,dados:configDados,app:configApp,perf:configDesempenho,
-      pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'')+'<div id="mega-admin" data-modo="equipe"></div>',
-      finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><div id="finders-nuvem"></div><div id="mega-admin" data-modo="acessos"></div>',
-      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Credencial cadastrada não comprova envio ou recebimento. Valide cada provedor antes de operar.</p><div id="mega-admin" data-modo="integracoes"></div>',
-      iaEmpresa:()=>'<h2>IA por empresa</h2><div id="mega-admin" data-modo="ia"></div>'}[abaConfig]||configNuvem;
-    return '<h1>Configuração</h1><div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start"><aside style="flex:0 1 190px;min-width:150px">'+nav+'</aside><section style="flex:1 1 320px;min-width:0">'+corpo(est)+'</section></div>';
+    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
+    const nav=grupos.map(([nome,ids])=>{const itens=ids.map(id=>permitidas.find(x=>x[0]===id)).filter(Boolean);return itens.length?'<div class="iad-config-group"><h3>'+esc(nome)+'</h3>'+itens.map(x=>'<button type="button" class="iad-config-link" aria-current="'+(abaConfig===x[0]?'page':'false')+'" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
+    const atalho=(id,rotulo,desc)=>'<button type="button" class="iad-config-step" onclick="App.abaConfig(\''+id+'\')"><strong>'+esc(rotulo)+'</strong><span>'+esc(desc)+'</span><span class="iad-config-action">Abrir configuração ›</span></button>';
+    const inicio=()=>'<div class="iad-config-intro"><h2>Prepare sua operação comercial</h2><p>Configure sua empresa, pessoas e canais. Uma credencial salva ainda não significa uma conexão validada.</p></div><div class="iad-config-steps">'+
+      (gestor?atalho('pessoas','1. Empresa e equipe',admin?'Crie empresas e gestores; convide as pessoas.':'Reserve vendedores e SDRs da sua empresa.')+atalho('finders','2. Finders','Cadastre parceiros PF/PJ e reserve acesso ao portal.')+atalho('iaEmpresa','3. IA da empresa','Defina provedor, modelos e credencial protegida.')+atalho('integracoes','4. Conexões comerciais','Uma ponte por gestor e suas SDRs. Conexões exclusivas dos vendedores e Finders.'):'')+
+      atalho('email','Minha caixa de e-mail','Configure e confira a sua caixa.')+atalho('whatsapp','WhatsApp','Consulte a configuração e a situação do canal.')+atalho('lh','LinkedHelper','Consulte a ponte existente, sem alterar campanhas legadas.')+'</div><div class="card"><strong>Precisa de orientação?</strong><p class="small">Siga o roteiro por perfil no Manual e no Treinamento de Vendas.</p><a class="btn mini" href="#/playbook">Abrir treinamento e manual</a></div>';
+    const pendenteWhats=()=>'<div class="card"><h2>WhatsApp individual</h2><p>Cadastre o número e a conexão do titular. O executor individual ainda exige homologação de envio e recebimento; o cadastro não ativa a conexão por si só.</p>'+(gestor?'<button class="btn mini" onclick="App.abaConfig(\'integracoes\')">Administrar conexões</button>':'<p class="small muted">Solicite a configuração ao gestor da sua empresa até a liberação da integração individual.</p>')+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-canais-individuais\');return false;">Consultar instruções</a></p></div>';
+    const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,whatsapp:pendenteWhats,dados:configDados,app:configApp,perf: configDesempenho,
+      pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'<p>Administre os vendedores da sua empresa. O administrador geral cadastra gestores e empresas.</p><div id="mega-admin" data-modo="equipe" aria-live="polite"></div>'),
+      finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><p class="small muted">Parceiros PF/PJ. O cadastro não concede acesso: reserve o acesso do representante abaixo.</p><div id="finders-nuvem" aria-live="polite"></div><h3>Acessos ao portal</h3><div id="mega-admin" data-modo="acessos" aria-live="polite"></div>',
+      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure LinkedHelper, e-mail e WhatsApp por titular. Credencial cadastrada não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="integracoes" aria-live="polite"></div>',
+      iaEmpresa:()=>'<h2>IA por empresa</h2><p class="small muted">Configure credenciais próprias e modelos. Consumo e limites reais devem ser validados antes de operar.</p><div id="mega-admin" data-modo="ia" aria-live="polite"></div>'}[abaConfig]||configNuvem;
+    return '<h1>Configuração</h1><div class="iad-config-layout"><nav aria-label="Áreas de configuração" class="iad-config-nav">'+nav+'</nav><section class="iad-config-content" aria-label="'+esc(permitidas.find(x=>x[0]===abaConfig)?.[1]||'Configuração')+'">'+corpo(est)+'</section></div>';
   }
 
   /* As duas datas da nuvem, separadas porque são dois fatos.
@@ -9030,7 +9035,7 @@
         .filter(function (r) { return podeIrParaNutricao(r.op) && selecaoPipeline[r.op.id]; })
         .map(function (r) { return r.op; });
     },
-    definirAbaConfig: definirAbaConfig, gestaoComercial,
+    definirAbaConfig: definirAbaConfig, gestaoComercial, definirAbaGestao,
     definirFiltroLH: definirFiltroLH, gerarListaLH: gerarListaLH,
     listaDeCampanha: listaDeCampanha, filtroDeCampanha: filtroDeCampanha,
     definirAbaCockpit: definirAbaCockpit,

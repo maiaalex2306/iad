@@ -1570,7 +1570,7 @@
   /* Os usuários do servidor só chegam por rede, então a tela desenha primeiro e
      se completa depois. Guardamos o resultado para não repetir a consulta a
      cada redesenho — que aqui acontece a cada clique. */
-  let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null;
+  let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null, contextoUsuariosNuvem='', pedidoUsuariosNuvem=0;
 
   function contextoFinder(){
     const N=global.IADNuvem,s=N.sessao(),u=A.atual();
@@ -1675,15 +1675,17 @@
 
   function pintarUsuariosNuvem(recarregar) {
     const alvo = document.getElementById('usuarios-nuvem');
-    if (!alvo) return;
-    const N = global.IADNuvem;
-
+    if (!alvo || !A.ehAdmin()) return;
+    const N = global.IADNuvem, ctx=contextoFinder();if(!ctx)return;
+    if(contextoUsuariosNuvem!==ctx){perfisNuvem=empresasNuvem=convitesNuvem=null;contextoUsuariosNuvem=ctx;}
     if (perfisNuvem && !recarregar) {
       alvo.innerHTML = V.listaUsuariosNuvem(perfisNuvem, empresasNuvem, (N.sessao().user || {}).id, convitesNuvem);
       return;
     }
+    const pedido=++pedidoUsuariosNuvem;const valido=()=>contextoFinder()===ctx&&pedido===pedidoUsuariosNuvem&&A.ehAdmin();
     Promise.all([N.perfisDaNuvem(), N.empresasDaNuvem(), N.convitesDaNuvem().catch(function () { return []; })])
       .then(function (r) {
+        if(!valido())return;
         perfisNuvem = r[0] || [];
         empresasNuvem = r[1] || [];
         convitesNuvem = r[2] || [];
@@ -1691,7 +1693,7 @@
       })
       .catch(function (e) {
         const destino = document.getElementById('usuarios-nuvem');
-        if (destino) destino.innerHTML = V.listaUsuariosNuvem({ erro: e.message }, [], null, null);
+        if (destino && valido()) destino.innerHTML = V.listaUsuariosNuvem({ erro: e.message }, [], null, null);
       });
   }
 
@@ -2746,11 +2748,12 @@
     pipelineMais: function () { V.maisPipeline(); render(); },
     pipelineMaisKanban: function (etapa) { V.maisKanban(etapa); render(); },
     revisaoMais: function () { V.maisRevisao(); render(); },
-    abaCadastro: function (aba) { V.definirAbaCadastro(aba); render(); window.scrollTo(0, 0); },
+    abaCadastro: function (aba) { const destino={usuarios:'pessoas',finders:'finders',gestaoConexoes:'integracoes'}[aba]; if(destino){V.definirAbaConfig(destino);if(location.hash==='#/dados')render();else location.hash='#/dados';return;}if(aba==='gestaoCarteiras'){V.definirAbaGestao('carteiras');if(location.hash==='#/gestao-comercial')render();else location.hash='#/gestao-comercial';return;} V.definirAbaCadastro(aba); render(); window.scrollTo(0, 0); },
     novoFinder: function(){editarFinder(null);},
     /* Trocar de aba é trocar de lista: aí sim começa do topo. */
     abaNutricao: function (aba) { V.definirAbaNutricao(aba); render(); window.scrollTo(0, 0); },
     abaConfig: function (aba) { V.definirAbaConfig(aba); render(); window.scrollTo(0, 0); },
+    abaGestao: function (aba) { V.definirAbaGestao(aba); render(); window.scrollTo(0, 0); },
 
     /* PERF-24: controles explícitos da aba Configuração > Desempenho.
        Não coletar métricas por padrão; não enviar nada para a nuvem.
