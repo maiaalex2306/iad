@@ -7110,7 +7110,7 @@
   }
   function dados() {
     const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
-    const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','integracoes','iaEmpresa'].includes(x[0])||gestor);
+    const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','iaEmpresa'].includes(x[0])||gestor);
     if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
     const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
     const nav=grupos.map(([nome,ids])=>{const itens=ids.map(id=>permitidas.find(x=>x[0]===id)).filter(Boolean);return itens.length?'<div class="iad-config-group"><h3>'+esc(nome)+'</h3>'+itens.map(x=>'<button type="button" class="iad-config-link" aria-current="'+(abaConfig===x[0]?'page':'false')+'" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
@@ -7122,7 +7122,7 @@
     const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,whatsapp:pendenteWhats,dados:configDados,app:configApp,perf: configDesempenho,
       pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'<p>Administre os vendedores da sua empresa. O administrador geral cadastra gestores e empresas.</p><div id="mega-admin" data-modo="equipe" aria-live="polite"></div>'),
       finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><p class="small muted">Parceiros PF/PJ. O cadastro não concede acesso: reserve o acesso do representante abaixo.</p><div id="finders-nuvem" aria-live="polite"></div><h3>Acessos ao portal</h3><div id="mega-admin" data-modo="acessos" aria-live="polite"></div>',
-      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure LinkedHelper, e-mail e WhatsApp por titular. Credencial cadastrada não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="integracoes" aria-live="polite"></div>',
+      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure seus canais autorizados. Credencial salva não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="'+(gestor?'integracoes':'minhas')+'" aria-live="polite"></div>',
       iaEmpresa:()=>'<h2>IA por empresa</h2><p class="small muted">Configure credenciais próprias e modelos. Consumo e limites reais devem ser validados antes de operar.</p><div id="mega-admin" data-modo="ia" aria-live="polite"></div>'}[abaConfig]||configNuvem;
     return '<h1>Configuração</h1><div class="iad-config-layout"><nav aria-label="Áreas de configuração" class="iad-config-nav">'+nav+'</nav><section class="iad-config-content" aria-label="'+esc(permitidas.find(x=>x[0]===abaConfig)?.[1]||'Configuração')+'">'+corpo(est)+'</section></div>';
   }

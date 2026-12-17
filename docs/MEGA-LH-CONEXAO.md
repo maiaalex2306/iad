@@ -3,3 +3,7 @@ Candidata: Edge Function `lh-conexao`, autenticação GoTrue e resolução servi
 
 ## Otimização e robustez do transporte
 Consulta autorizada vazia evita o RPC de gravação, mantendo o contrato de recebimento com zero itens; consultas com dados continuam exigindo confirmação durável antes da resposta. O Worker mantém envelopes não matriciais inteiros e preserva escalares como conteúdo bruto, evitando confirmação falsa de zero entregas. O gateway candidato também possui baixa por prova durável (ver MEGA-LH-IMPORTACAO.md); publicação real continua pendente.
+
+
+## Configuração pelo titular
+Vendedores: Configuração → Acessos e conexões; cadastram e editam conexões próprias e recebem LH explicitamente. Após recebimento, Pipeline → Recebimentos LH. Finder: Portal → Gerenciar conexões; somente o parceiro autenticado acessa a configuração de seu vínculo. Receber LH persiste entregas para o gestor; conversão em indicação e baixa automática ainda pendentes. E-mail e WhatsApp são cadastros, não executores homologados. Sem chamadas adicionais no login do portal.

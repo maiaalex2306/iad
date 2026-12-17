@@ -32,7 +32,9 @@
   global.IADCarregarOpcional = carregarOpcional;
   function iniciarMegaAdminSobDemanda(){
     const alvo=document.getElementById('mega-admin');
-    if(!alvo||!A.ehGestor())return;
+    if(!alvo)return;
+    if(alvo.dataset.modo==='minhas'&&!A.ehGestor()){const ctx=contextoConexoesPessoais();if(!ctx)return;carregarOpcional('IADMegaAdmin','mega-admin.js').then(m=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)m.pintar();}).catch(e=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)alvo.textContent=e.message;});return;}
+    if(!A.ehGestor())return;
     const ctx=contextoFinder();
     if(!ctx)return;
     if(global.IADMegaAdmin){global.IADMegaAdmin.pintar();return;}
@@ -1572,6 +1574,7 @@
      cada redesenho — que aqui acontece a cada clique. */
   let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null, contextoUsuariosNuvem='', pedidoUsuariosNuvem=0;
 
+  function contextoConexoesPessoais(){const s=global.IADNuvem.sessao(),u=A.atual();return s?.user?.id&&u?.tenantId&&u.papel==='usuario'?s.user.id+'|'+u.tenantId:'';}
   function contextoFinder(){
     const N=global.IADNuvem,s=N.sessao(),u=A.atual();
     return s&&s.user&&u&&A.ehGestor()?s.user.id+'|'+(u.tenantId||'')+'|'+u.papel:'';

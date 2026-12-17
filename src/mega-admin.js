@@ -8,8 +8,23 @@
  const list=(arr)=>arr.map(x=>({valor:x.id,rotulo:x.nome}));
  const status=()=>opc('ativo','Situação',['true','false']);
  const mensagem=r=>{if(r?.estado!=='ok')throw Error(r?.estado==='conta_sem_acesso'?'O responsável não tem acesso a esta conta.':r?.estado==='email_em_uso'?'E-mail já vinculado a outro acesso.':'Operação não confirmada: '+(r?.estado||'erro'));return r;};
+ function pintarMinhas(el){
+  const identity=()=>{const u=A.atual(),s=N.sessao();return u?.papel==='usuario'&&u.tenantId&&s?.user?.id?{tenant:u.tenantId,id:s.user.id}:null;};
+  const who=identity();if(!who)return;const stamp={};el.__mega=stamp;
+  const valid=()=>{const x=identity();return el===document.getElementById('mega-admin')&&el.__mega===stamp&&x?.tenant===who.tenant&&x.id===who.id;};
+  const call=(n,p={})=>rpc(n,{p_tenant:who.tenant,...p}),e=U.esc;
+  el.textContent='Carregando minhas conexões…';
+  call('iad_conexoes').then(rows=>{if(!valid())return;const own=rows.filter(r=>r.escopo==='usuario'&&r.responsavel===who.id);
+   el.innerHTML='<p class="small">Sua ponte LH individual é independente da ponte das SDRs do gestor. Os canais pessoais não ficam disponíveis a outros vendedores.</p><button class="btn mini" data-new>+ Minha conexão</button><div class="tabela-rolagem"><table><thead><tr><th>Conexão</th><th>Canal</th><th>Situação</th><th>Ações</th></tr></thead><tbody>'+own.map((r,i)=>'<tr><td>'+e(r.nome)+'</td><td>'+e(r.canal)+'</td><td>'+e(r.ativo?(r.tem_segredo?'Cadastrada; validar':'Sem credencial'):'Inativa')+'</td><td><button class="btn mini ghost" data-edit="'+i+'">Editar</button>'+(r.canal==='lh'&&r.ativo&&r.tem_segredo?'<button class="btn mini" data-receive="'+i+'">Receber LH</button>':'')+'</td></tr>').join('')+'</tbody></table></div><p data-status role="status"></p>';
+   const status=el.querySelector('[data-status]'),fail=x=>{if(valid())status.textContent=x.message;};
+   function edit(r){if(!valid())return;const fields=r?[]:[opc('canal','Canal',['lh','email','whatsapp'])];fields.push(campo('nome','Nome da conexão'),campo('identificador','Identificador externo'),campo('endereco','Endereço sem credencial'),campo('observacao','Observação','textarea'),campo('segredo','Credencial (em branco mantém)','password'),opc('ativo','Situação',['true','false']));U.formulario(r?'Editar minha conexão':'Minha conexão',fields,{...r?.configuracao,nome:r?.nome||'',ativo:String(r?.ativo??true)},x=>{if(!valid())return;call('iad_conexao_salvar',{p_id:r?.id||null,p_escopo:'usuario',p_responsavel:who.id,p_canal:r?.canal||x.canal,p_nome:x.nome,p_config:{identificador:x.identificador,endereco:x.endereco,observacao:x.observacao},p_segredo:x.segredo||null,p_ativo:x.ativo==='true'}).then(mensagem).then(()=>{if(valid())pintarMinhas(el);}).catch(fail);});}
+   el.querySelector('[data-new]').onclick=()=>edit(null);el.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(own[Number(b.dataset.edit)]));
+   el.querySelectorAll('[data-receive]').forEach(b=>b.onclick=async()=>{if(!valid()||b.disabled)return;b.disabled=true;status.textContent='Recebendo da ponte…';try{const r=await N.chamarFuncao('lh-conexao',{conexao:own[Number(b.dataset.receive)].id});if(valid())status.textContent='Recebimento confirmado: '+Number(r?.recebimento?.confirmados||0)+' entrega(s). Revise em Pipeline → Recebimentos LH.';}catch(x){fail(x);}finally{if(valid())b.disabled=false;}});
+  }).catch(x=>{if(valid())el.textContent=x.message;});
+ }
  function pintar(){
-  const el=document.getElementById('mega-admin'),ctx=contexto();if(!el||!ctx)return;
+  const el=document.getElementById('mega-admin');if(el?.dataset.modo==='minhas'&&!A.ehGestor()){pintarMinhas(el);return;}
+  const ctx=contexto();if(!el||!ctx)return;
   const token={};el.__mega=token;const ok=()=>el===document.getElementById('mega-admin')&&el.__mega===token&&contexto()===ctx;
   const esc=U.esc;el.textContent='Carregando…';
   N.empresasParaFinders().then(empresas=>{

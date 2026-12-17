@@ -37,7 +37,7 @@ declare m iad_gestao_interno.finder_membros;
 begin
  if iad_gestao_interno.gestor_tenant(p_tenant) then return true;end if;
  if auth.uid() is null then return false;end if;
- if p_escopo='usuario' then return coalesce(p_responsavel=auth.uid() and p_tenant=public.meu_tenant(),false);end if;
+ if p_escopo='usuario' then return coalesce(p_responsavel=auth.uid() and exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id and t.ativo where p.id=auth.uid() and p.ativo and p.papel in ('usuario','gestor') and p.tenant_id=p_tenant),false);end if;
  if p_escopo='finder' then m:=iad_gestao_interno.finder_identidade();return coalesce(m.tenant_id=p_tenant and m.finder_id=p_responsavel,false);end if;
  return false;
 end $f$;

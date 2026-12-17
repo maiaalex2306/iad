@@ -129,7 +129,7 @@ begin
  if m.usuario_id is null then raise exception 'Acesso Finder não autorizado' using errcode='42501';end if;
  select coalesce(jsonb_agg(to_jsonb(s)),'[]'::jsonb) into linhas from (
  select id,titulo,empresa,valor,estado,criado_em from iad_gestao_interno.finder_entradas where usuario_id=m.usuario_id order by criado_em desc,id limit 101 offset greatest(coalesce(p_offset,0),0)) s;
- return jsonb_build_object('nome',m.nome,'entradas',linhas);
+ return jsonb_build_object('nome',m.nome,'entradas',linhas,'tenant_id',m.tenant_id,'finder_id',m.finder_id);
 end $f$;
 create function public.iad_finder_enviar(p_id uuid,p_titulo text,p_empresa text,p_contato text,p_email text,p_telefone text,p_notas text,p_valor numeric)
 returns jsonb language plpgsql security definer set search_path='' as $f$
