@@ -1,0 +1,21 @@
+name: Etapa 01 LH bridge scope
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['ponte/worker.js','tests/etapa01-ponte.test.mjs','.github/workflows/etapa01-ponte.yml']
+permissions:
+  contents: read
+concurrency:
+  group: etapa01-ponte-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check ponte/worker.js
+      - run: node --test tests/etapa01-ponte.test.mjs

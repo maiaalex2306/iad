@@ -27,11 +27,8 @@
    entregas ficam guardadas embaixo dele. Ler exige o mesmo identificador, e o
    app só pede o da empresa de quem está logado.
 
-   Isso é isolamento operacional, não criptográfico: quem tiver a chave de
-   leitura E souber o identificador de outra empresa consegue ler o balde dela.
-   Como o identificador é um UUID que só aparece para quem administra, e a
-   chave de leitura já é de dentro do sistema, o risco real que isto elimina é
-   o que acontece sozinho — importar por engano a prospecção do vizinho.
+   Cada empresa exige seu par explícito de credenciais. Conexões individuais
+   usam c=IDENTIFICADOR_DA_CONEXAO, com par e prefixo independentes.
 
    No Linked Helper, no campo Webhook URL:
      https://ponte-iad.SEU-SUBDOMINIO.workers.dev/?k=CHAVE_ESCRITA&e=IDENTIFICADOR_DA_EMPRESA
@@ -68,16 +65,6 @@
    Sabemos de quem é o link porque nós mesmos o emitimos para uma pessoa;
    coletar mais do que isso seria dado pessoal novo sem necessidade.
 */
-
-/* O identificador vem da URL, que é lugar de dado público e de dado inventado.
-   Sanear aqui é o que impede alguém de escrever "../" ou um nome de mil
-   caracteres e bagunçar as chaves do KV. Vazio quer dizer o balde antigo, o
-   que mantém funcionando quem já publicou a ponte antes desta mudança. */
-function balde(url) {
-  const bruto = String(url.searchParams.get('e') || '').trim();
-  const limpo = bruto.replace(/[^a-zA-Z0-9-]/g, '').slice(0, 64);
-  return limpo;
-}
 
 /* Chaves separadas por balde. O prefixo diferente — "e:" contra "lead:" — é
    de propósito: assim a listagem antiga não enxerga as novas, e uma ponte
@@ -149,7 +136,7 @@ function pareceRobo(requisicao) {
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'content-type',
+  'Access-Control-Allow-Headers': 'content-type, x-token',
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
 };
 
@@ -180,17 +167,77 @@ const json = (dados, status) => new Response(JSON.stringify(dados), {
        "26506113-....": { "escrita": "...", "leitura": "..." }
      }
 
-   Empresa sem entrada no mapa continua valendo as chaves antigas — é o que
-   deixa a troca acontecer sem derrubar quem já estava entregando, e é o que
-   mantém o balde antigo (sem `e=`) alcançável para resgate. */
-function chavesDoBalde(bucket, ambiente) {
-  let mapa = {};
-  try { mapa = JSON.parse(ambiente.CHAVES_POR_EMPRESA || '{}'); } catch (e) { mapa = {}; }
-  const dela = (bucket && mapa[bucket]) || null;
-  return {
-    escrita: (dela && dela.escrita) || ambiente.CHAVE_ESCRITA,
-    leitura: (dela && dela.leitura) || ambiente.CHAVE_LEITURA
-  };
+   Empresa sem entrada no mapa é recusada. O balde antigo (sem e) só usa
+   suas próprias chaves. CONEXOES_POR_EMPRESA é um mapa empresa -> conexão -> par. */
+// Escopos explícitos: nunca usar uma chave global para uma empresa desconhecida.
+// O balde legado mantém seu prefixo e seu par exclusivamente para resgate.
+const idValido = v => typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v);
+const chaveValida = v => typeof v === 'string' && v.length > 0 && v.trim() === v;
+function mapaValido(raw) {
+  const m = JSON.parse(raw || '{}');
+  if (!m || typeof m !== 'object' || Array.isArray(m)) throw Error('mapa inválido');
+  return m;
+}
+function escopoDaPonte(url, ambiente) {
+  for (const p of ['e','c','k','token']) if (url.searchParams.getAll(p).length > 1) return null;
+  const empresa = url.searchParams.get('e');
+  const conexao = url.searchParams.get('c');
+  if ((empresa !== null && !idValido(empresa)) || (conexao !== null && (!idValido(conexao) || !empresa))) return null;
+  try {
+    const mapa = mapaValido(ambiente.CHAVES_POR_EMPRESA);
+    const conexoes = mapaValido(ambiente.CONEXOES_POR_EMPRESA);
+    const pares = new Map();
+    const usadas = new Map();
+    function registrar(id, par) {
+      if (!par || !chaveValida(par.escrita) || !chaveValida(par.leitura) || par.escrita === par.leitura) return;
+      pares.set(id, par);
+      for (const chave of [par.escrita, par.leitura]) usadas.set(chave, (usadas.get(chave) || 0) + 1);
+    }
+    // Incluir também pares inválidos na contagem de chaves impediria o uso
+    // de credenciais reutilizadas em configuração parcial.
+    function reservarInvalido(par) {
+      if (!par) return;
+      for (const chave of [par.escrita, par.leitura]) if (chaveValida(chave)) usadas.set(chave,(usadas.get(chave)||0)+1);
+    }
+    function incluir(id,par) {
+      registrar(id,par);
+      if (!pares.has(id)) reservarInvalido(par);
+    }
+    incluir('', {escrita:ambiente.CHAVE_ESCRITA,leitura:ambiente.CHAVE_LEITURA});
+    for (const [e,par] of Object.entries(mapa)) {
+      if (!idValido(e)) return null;
+      incluir(e,par);
+    }
+    for (const [e,lista] of Object.entries(conexoes)) {
+      if (!idValido(e) || !lista || typeof lista !== 'object' || Array.isArray(lista)) return null;
+      for (const [c,par] of Object.entries(lista)) {
+        if (!idValido(c)) return null;
+        incluir(e+':conn:'+c,par);
+      }
+    }
+    const bucket = conexao ? empresa+':conn:'+conexao : empresa || '';
+    const par = pares.get(bucket);
+    if (!par || usadas.get(par.escrita)!==1 || usadas.get(par.leitura)!==1) return null;
+    return {bucket, escrita:par.escrita, leitura:par.leitura};
+  } catch { return null; }
+}
+// KV supports up to 100 keys per bulk get. Keep the existing 500-item limit,
+// original order, and key namespace. No mutation or acknowledgement on read.
+async function listarItens(ambiente, prefix) {
+  const nomes = [];
+  let cursor;
+  do {
+    const pagina = await ambiente.LEADS.list({prefix,limit:500-nomes.length,cursor});
+    nomes.push(...pagina.keys.map(k=>k.name));
+    cursor = pagina.list_complete ? null : pagina.cursor;
+  } while (cursor && nomes.length < 500);
+  const lotes = [];
+  for (let i=0;i<nomes.length;i+=100) lotes.push(nomes.slice(i,i+100));
+  const resultados = await Promise.all(lotes.map(async nomesLote=>{
+    const valores = await ambiente.LEADS.get(nomesLote);
+    return nomesLote.map(k=>{const bruto=valores.get(k);return bruto ? JSON.parse(bruto) : null;});
+  }));
+  return resultados.flat().filter(Boolean);
 }
 
 export default {
@@ -231,9 +278,13 @@ export default {
       return new Response(null, { status: 302, headers: { Location: link.destino, 'Cache-Control': 'no-store' } });
     }
 
+    const escopo = escopoDaPonte(url, ambiente);
+    if (!escopo) return json({erro:'não autorizado'},401);
+    const bucket = escopo.bucket;
+
     /* 1. Entrada: o Linked Helper posta aqui, com a chave de escrita na URL. */
     if (requisicao.method === 'POST' && url.searchParams.get('k')) {
-      const esperada = chavesDoBalde(balde(url), ambiente).escrita;
+      const esperada = escopo.escrita;
       if (url.searchParams.get('k') !== esperada) return json({ erro: 'chave de escrita inválida' }, 401);
 
       /* Lemos como texto primeiro: se vier algo que não é JSON, guardamos o
@@ -246,7 +297,6 @@ export default {
       const lista = Array.isArray(corpo) ? corpo : (corpo.data || corpo.items || [corpo]);
       if (!lista.length) return json({ ok: true, recebidos: 0 });
 
-      const bucket = balde(url);
       await Promise.all(lista.map((item) => {
         const id = crypto.randomUUID();
         return ambiente.LEADS.put(
@@ -261,7 +311,7 @@ export default {
 
     /* Daqui para baixo é o app, que usa a chave de leitura. */
     const token = url.searchParams.get('token') || requisicao.headers.get('x-token');
-    if (token !== chavesDoBalde(balde(url), ambiente).leitura) return json({ erro: 'não autorizado' }, 401);
+    if (!token || token !== escopo.leitura) return json({ erro: 'não autorizado' }, 401);
 
     /* 1-B. Emitir um link rastreado.
 
@@ -285,7 +335,7 @@ export default {
 
       const id = novoIdDeLink();
       const link = {
-        id: id, empresa: balde(url), destino: destino,
+        id: id, empresa: bucket, destino: destino,
         titulo: String(corpo.titulo || '').slice(0, 200),
         contatoId: String(corpo.contatoId || '').slice(0, 64),
         oportunidadeId: String(corpo.oportunidadeId || '').slice(0, 64),
@@ -303,26 +353,12 @@ export default {
     /* 1-C. As aberturas que ainda não viraram sinal. Mesmo desenho dos leads:
             o app busca, transforma, e avisa o que já processou. */
     if (url.pathname === '/aberturas' && requisicao.method === 'GET') {
-      const prefixo = prefixoDasAberturas(balde(url));
-      const chaves = [];
-      let cursor;
-      do {
-        const pagina = await ambiente.LEADS.list({ prefix: prefixo, limit: 1000, cursor });
-        chaves.push(...pagina.keys);
-        cursor = pagina.list_complete ? null : pagina.cursor;
-      } while (cursor && chaves.length < 500);
-
-      const itens = await Promise.all(chaves.slice(0, 500).map(async (k) => {
-        const bruto = await ambiente.LEADS.get(k.name);
-        return bruto ? JSON.parse(bruto) : null;
-      }));
-      return json({ itens: itens.filter(Boolean) });
+      return json({ itens: await listarItens(ambiente, prefixoDasAberturas(bucket)) });
     }
 
     if (url.pathname === '/aberturas' && requisicao.method === 'POST') {
       const corpo = await requisicao.json().catch(() => ({}));
       const ids = Array.isArray(corpo.marcar) ? corpo.marcar : [];
-      const bucket = balde(url);
       await Promise.all(ids.map((id) => ambiente.LEADS.delete(chaveDaAbertura(bucket, id))));
       return json({ ok: true, removidos: ids.length });
     }
@@ -334,27 +370,13 @@ export default {
          mais leads do que cabe numa página some do app sem erro nenhum —
          ninguém descobre que faltou, porque a resposta é 200 e a lista
          parece completa. Teto de 500 para a resposta não ficar gigante. */
-      const prefixo = prefixoDoBalde(balde(url));
-      const chaves = [];
-      let cursor;
-      do {
-        const pagina = await ambiente.LEADS.list({ prefix: prefixo, limit: 1000, cursor });
-        chaves.push(...pagina.keys);
-        cursor = pagina.list_complete ? null : pagina.cursor;
-      } while (cursor && chaves.length < 500);
-
-      const itens = await Promise.all(chaves.slice(0, 500).map(async (k) => {
-        const bruto = await ambiente.LEADS.get(k.name);
-        return bruto ? JSON.parse(bruto) : null;
-      }));
-      return json({ itens: itens.filter(Boolean) });
+      return json({ itens: await listarItens(ambiente, prefixoDoBalde(bucket)) });
     }
 
     /* 3. Baixa: o app avisa o que já virou oportunidade, para não repetir. */
     if (requisicao.method === 'POST') {
       const corpo = await requisicao.json().catch(() => ({}));
       const ids = Array.isArray(corpo.marcar) ? corpo.marcar : [];
-      const bucket = balde(url);
       await Promise.all(ids.map((id) => ambiente.LEADS.delete(chaveDoLead(bucket, id))));
       return json({ ok: true, removidos: ids.length });
     }
