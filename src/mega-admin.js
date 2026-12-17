@@ -15,7 +15,8 @@
   N.empresasParaFinders().then(empresas=>{
    if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
    el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="equipe">Equipe interna</option><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="lh">Recebimentos LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
-   const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
+   const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');
+   const permitidas={equipe:['equipe'],acessos:['acessos'],integracoes:['conexoes','campanhas'],ia:['ia'],operacao:['lh','fila','indicadores']}[el.dataset.modo];if(permitidas){Array.from(area.options).forEach(o=>{if(!permitidas.includes(o.value))o.remove();});area.value=permitidas[0];}if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
    let seq=0;
    async function abrir(offset=0){
     const tenant=emp.value,tab=area.value,versao=++seq;const valid=()=>ok()&&seq===versao&&emp.value===tenant&&area.value===tab;
@@ -67,7 +68,7 @@
      }else if(tab==='lh'){
       const [connections,equipe]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant)]);if(!valid())return;
       const conns=connections.filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);
-      out.innerHTML='<p>Recebimentos persistidos por conexão. Campanhas corporativas chegam à gestão. Para SDR por gestor, use conexão individual cujo responsável seja o gestor. Distribua para si, outro gestor ou vendedor da empresa. Distribuir não cria oportunidade nem dá baixa na ponte.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Receber da ponte</button><button class="btn mini" type="button" data-fila'+(conns.length?'':' disabled')+'>Consultar fila</button></form><div data-lh></div>';
+      out.innerHTML='<p>Recebimentos persistidos por conexão. Campanhas corporativas chegam à gestão. Todas as SDRs de um gestor usam a mesma conexão LH, cujo responsável é o gestor. Distribua para si, outro gestor ou vendedor da empresa. Distribuir não cria oportunidade nem dá baixa na ponte.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Receber da ponte</button><button class="btn mini" type="button" data-fila'+(conns.length?'':' disabled')+'>Consultar fila</button></form><div data-lh></div>';
       const form=out.querySelector('form'),dest=out.querySelector('[data-lh]');let consulta=0;
       async function listar(receber,off=0){const id=form.elements.conexao.value,seq=++consulta,ok=()=>valid()&&seq===consulta&&form.elements.conexao.value===id;if(!id)return;dest.textContent='Consultando…';
        try{

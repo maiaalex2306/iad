@@ -361,7 +361,7 @@ Adicionar tutoriais interativos com dados sintéticos para cada tela, registro d
 
 ### Administrador geral: empresas e usuários
 
-**Fluxo disponível:** Cadastros → Usuários → Usuários no servidor → + Empresa. Informe nome e CNPJ, se disponível. Empresa do sistema não é Conta prospectada. Confira a lista Empresas que usam o sistema; não duplique nome/CNPJ.
+**Fluxo disponível:** Configuração → Empresas e pessoas → Usuários no servidor → + Empresa. Informe nome e CNPJ, se disponível. Empresa do sistema não é Conta prospectada. Confira a lista Empresas que usam o sistema; não duplique nome/CNPJ.
 
 
 - Clique + Pessoa; informe nome, e-mail, WhatsApp opcional, empresa e papel. O servidor registra e solicita convite; a pessoa define sua senha. Se falhar, confira convites pendentes antes de repetir.
@@ -369,15 +369,15 @@ Adicionar tutoriais interativos com dados sintéticos para cada tela, registro d
 - Selecione empresa específica no filtro administrativo. Cadastros: contas, depois contatos, oportunidades e tarefas. Para CSV, Configuração → Importar planilha na ordem indicada. Confira gravação e responsável.
 - Confirme login real e carteira de cada pessoa; perfil habilitado não prova convite aceito.
 
-**Após publicação:** Cadastros → Acessos e conexões → Equipe interna → + Reservar vendedor. Gestor reserva acesso na própria empresa (sem e-mail automático); vendedor cria conta com e-mail reservado. Gestor pode bloquear/reativar vendedor, não promover administrador nem transferir tenant.
+**Após publicação:** Configuração → Empresas e pessoas → Equipe interna → + Reservar vendedor. Gestor reserva acesso na própria empresa (sem e-mail automático); vendedor cria conta com e-mail reservado. Gestor pode bloquear/reativar vendedor, não promover administrador nem transferir tenant.
 
 ### Finders: cadastro, portal e aprovação
 
 Candidata: não conceda acesso externo antes da publicação e homologação do portal.
 
 
-- Gestor/admin: Cadastros → Finders. Novo Finder: empresa contratante, PF/PJ, nome/razão social, e-mail, telefone, observação e situação. Cadastro não concede acesso.
-- Cadastros → Acessos e conexões → Acessos Finder → + Reservar acesso. Selecione Finder ativo, nome e e-mail do representante. Reserva expira em sete dias; não envia e-mail automaticamente.
+- Gestor/admin: Configuração → Finders. Novo Finder: empresa contratante, PF/PJ, nome/razão social, e-mail, telefone, observação e situação. Cadastro não concede acesso.
+- Configuração → Finders → Acessos Finder → + Reservar acesso. Selecione Finder ativo, nome e e-mail do representante. Reserva expira em sete dias; não envia e-mail automaticamente.
 - Envie ao parceiro o endereço do Portal Finder exibido. Criar conta com convite reservado, confirmar e-mail e Entrar com e-mail autorizado e senha de pelo menos oito caracteres.
 - Nova oportunidade: título, empresa prospectada, contato, e-mail, telefone, valor estimado e histórico. Enviar ao gestor; acompanhar Minhas oportunidades (Recebida/Aceita pelo gestor). Se envio não confirmado, repita os mesmos dados, não crie outra entrada.
 - Gestor: Acessos e conexões → Entradas dos Finders → Analisar / aceitar. Localize conta existente (cadastre em Cadastros → Contas se necessário), selecione responsável ativo e confirme. Confira Pipeline e origem Finder.
@@ -389,10 +389,10 @@ Finder externo não vê carteira geral. Bloquear/reativar acesso não apaga hist
 Banco parcialmente publicado; novas telas dependem da liberação integrada.
 
 
-- Cadastros → Gestão de carteiras: selecione empresa; filtre Todas, Todos os Finders, Sem origem Finder, Um Finder ou Um responsável. Use busca e Anterior/Próxima.
+- Gestão comercial → Carteiras: selecione empresa; filtre Todas, Todos os Finders, Sem origem Finder, Um Finder ou Um responsável. Use busca e Anterior/Próxima.
 - Origem atribui Finder ativo sem mudar responsável. Distribuir seleciona gestor/vendedor ativo. Escolha manter tarefas ou transferir somente tarefas abertas do responsável anterior; conta, contatos, tarefas concluídas e de terceiros não mudam automaticamente.
 - Se conta ou contatos forem inacessíveis ao destino, regularize acesso; conflito de revisão exige atualizar e conferir antes de repetir. Não force gravação.
-- Cadastros → Acessos e conexões → Indicadores comerciais: Empresa, Por responsável atual, Por origem Finder. Compare totais, abertas, nutrição, ganhas, outros encerramentos, valor aberto, valor ganho informado e ganhas sem valor.
+- Gestão comercial → Indicadores comerciais: Empresa, Por responsável atual, Por origem Finder. Compare totais, abertas, nutrição, ganhas, outros encerramentos, valor aberto, valor ganho informado e ganhas sem valor.
 
 Origem e responsável são dimensões do mesmo negócio, não some seus totais. Valor ganho usa valor final registrado, não estimativa.
 
@@ -401,7 +401,7 @@ Origem e responsável são dimensões do mesmo negócio, não some seus totais. 
 Novo fluxo por conexão depende da publicação do Worker, segredos, fila/RPCs e teste externo. Preserve o fluxo anterior.
 
 
-- Gestor/admin: Cadastros → Acessos e conexões → Conexões → + Conexão. Escolha empresa, escopo Empresa (corporativo) ou Usuário (SDR), canal lh, nome, identificador/endereço sem credencial, observação e credencial de leitura protegida.
+- Gestor/admin: Configuração → Acessos e conexões → Conexões → + Conexão. Escolha empresa, escopo Empresa (corporativo) ou Usuário (gestor responsável pelas SDRs ou vendedor individual), canal lh, nome, identificador/endereço sem credencial, observação e credencial de leitura protegida.
 - Operador técnico: Cloudflare com pares exclusivos de escrita/leitura por empresa/conexão, mantendo LEADS e pares antigos. Webhook LH usa e (empresa), c (conexão), k (escrita); leitura usa chave da conexão. Não exponha chaves. Cadastro Finder não habilita importação interna.
 - Pesquisas e campanhas LH → + Campanha: conexão ativa, região, segmento, ICP, personas, palavras-chave, mensagens, cadência, destino e critérios. Planejamento não executa campanha: configure Linked Helper separadamente.
 - Recebimentos LH da central: escolha conexão → Receber da ponte → Consultar fila. Confira contato, empresa, campanha, resposta, prioridade; Distribuir escolhe responsável. Campanha corporativa chega primeiro ao gestor; não reatribua após reserva de importação.
@@ -414,7 +414,7 @@ Novo fluxo por conexão depende da publicação do Worker, segredos, fila/RPCs e
 
 Os executores individuais ainda não estão homologados. O cadastro não envia, recebe ou sincroniza sozinho. Preserve os canais atuais.
 
-Após liberação: Cadastros → Acessos e conexões → Conexões → + Conexão → Usuário e responsável → email ou whatsapp. Informe nome, identificador/endereço sem segredo e credencial apenas no campo protegido (vazio mantém). Valide envio/recebimento autorizado e vínculo ao contato antes do uso real.
+Após liberação: Configuração → Acessos e conexões → Conexões → + Conexão → Usuário e responsável → email ou whatsapp. Informe nome, identificador/endereço sem segredo e credencial apenas no campo protegido (vazio mantém). Valide envio/recebimento autorizado e vínculo ao contato antes do uso real.
 
 E-mail por dono; WhatsApp por número registrado e atribuído. Gestores/admin conforme escopo; histórico sem vínculo preservado para gestão. Atribuir número altera visibilidade do histórico e exige decisão explícita. Não compartilhe credenciais nem substitua conexão individual por conta global. Registre evidência relevante em Tarefas; mensagem não pontua IAD automaticamente.
 
@@ -422,7 +422,7 @@ E-mail por dono; WhatsApp por número registrado e atribuído. Gestores/admin co
 
 Configuração e roteamento candidatos; consumo real, auditoria e limites ainda exigem homologação.
 
-Gestor/admin: Cadastros → Acessos e conexões → IA por empresa → Configurar IA. Modos legado (servidor), byok (chave própria), desativado (sem chamadas). BYOK: Anthropic, OpenAI ou Groq conforme suporte do fluxo, modelo principal, rápido e chave protegida (vazio mantém). Não use chave de outra empresa. BYOK não faz fallback global.
+Gestor/admin: Configuração → IA por empresa → Configurar IA. Modos legado (servidor), byok (chave própria), desativado (sem chamadas). BYOK: Anthropic, OpenAI ou Groq conforme suporte do fluxo, modelo principal, rápido e chave protegida (vazio mantém). Não use chave de outra empresa. BYOK não faz fallback global.
 
 Valide modelo, ferramenta, resposta autenticada, consumo e limite antes de escalar. Não há comprovação de painel completo de orçamento nesta entrega. Use modelo rápido em tarefas simples e principal quando necessário; evite chamadas pagas repetidas. Inteligência Comercial é interna; Inteligência de Mercado pesquisa externamente. IA sugere, vendedor valida, motor calcula; só evidência do comprador move o IAD.
 
@@ -439,11 +439,15 @@ Valide modelo, ferramenta, resposta autenticada, consumo e limite antes de escal
 ## Roteiro do gestor — implantação da própria empresa
 
 Primeiro acesso do gestor — roteiro obrigatório- Confirme sua empresa, papel Gestor e acesso. Revise dados cadastrais da empresa com o administrador geral; cadastre produtos, segmentos, fontes, contas e contatos autorizados.
-- Cadastros → Acessos e conexões → Equipe interna: reserve os vendedores e SDRs. Oriente criação de conta e confirme login. Cadastros → Finders: cadastre PF/PJ e, quando necessário, reserve acesso ao portal.
+- Configuração → Empresas e pessoas → Equipe interna: reserve os vendedores e SDRs. Oriente criação de conta e confirme login. Configuração → Finders: cadastre PF/PJ e, quando necessário, reserve acesso ao portal.
 - IA por empresa: selecione provedor, modelo rápido e principal; use BYOK com API própria, sem fallback global. Confirme resposta, consumo e limites. Não cole segredos em observações.
 - Conexões: cadastre e-mail e WhatsApp individuais do responsável, identificador e credencial protegida; valide envio, recebimento, titularidade e histórico. Cadastre LH com par exclusivo de chaves e endereço sem segredo. O suporte técnico provisiona a ponte Cloudflare; não altere campanhas anteriores.
-- Para SDRs que trabalham para um gestor, crie uma conexão LH distinta por SDR/campanha, escopo Usuário e selecione o gestor como responsável inicial (não a SDR). Nomeie a conexão com SDR e campanha. Configure o webhook correspondente no LH. O gestor recebe, revisa e usa Distribuir para ele próprio, outro gestor ou vendedor ativo da mesma empresa. A conexão e o payload preservam a origem recebida; a atribuição atual não deve substituir a origem. Campanha corporativa sem gestor específico fica na fila gerencial da empresa. Após importação iniciada, redistribua a oportunidade em Gestão de carteiras, não o recebimento.
+- Para SDRs que trabalham para um gestor, crie uma única conexão LH compartilhada por todas as SDRs daquele gestor, escopo Usuário e selecione o gestor como responsável inicial. Nomeie a conexão pelo gestor; mantenha a identificação da SDR e campanha no payload quando disponível. Configure o webhook correspondente no LH. O gestor recebe, revisa e usa Distribuir para ele próprio, outro gestor ou vendedor ativo da mesma empresa. A conexão e o payload preservam a origem recebida; a atribuição atual não deve substituir a origem. Campanha corporativa sem gestor específico fica na fila gerencial da empresa. Após importação iniciada, redistribua a oportunidade em Gestão comercial, não o recebimento.
 - Pipeline → Recebimentos LH: o destinatário revisa, prioriza e confirma Pipeline/Nutrição. Confira dossiê, histórico, próximo passo e indicadores. Faça uma entrega controlada por conexão antes de escalar.
 Disponibilidade: novos executores e publicação integrada ainda pendentes; não trate configuração ou reserva como homologação. Se uma etapa falhar, preserve dados e acione suporte com versão e erro, sem chaves.
 
 Cadastro completo: identificação, e-mail, telefone, WhatsApp, site, LinkedIn e endereço estruturado (CEP, logradouro, número, complemento, bairro, cidade, UF, país). Finders PF/PJ usam documentos e identificação correspondentes ao tipo; cadastro comercial não concede acesso ao portal. Dados ausentes são opcionais e não devem ser inventados.
+
+
+## Navegação reorganizada
+Cadastros contém apenas registros comerciais. Configuração concentra Empresas e pessoas, Finders, Acessos e conexões, IA por empresa e recursos existentes. Gestão comercial concentra carteiras, recebimentos, entradas Finder e indicadores.  As SDRs do mesmo gestor usam uma única ponte. Vendedores e Finders devem possuir conexões exclusivas de LH, e-mail e WhatsApp; o portal Finder e a configuração própria dos canais ainda exigem executor e homologação. Não utilize credenciais de terceiros.

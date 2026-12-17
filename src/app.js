@@ -126,7 +126,7 @@
     { hash: '#/revisao', ico: '🔄', nome: 'Revisão', render: V.revisao,
       ajuda: 'A reunião semanal numa tela: o que mudou na decisão de cada cliente nos últimos 7 dias.' },
     { hash: '#/cadastros', ico: '📇', nome: 'Cadastros', render: V.cadastros,
-      ajuda: 'Empresas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e usuários.' },
+      ajuda: 'Contas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e fontes.' },
     /* Logo abaixo de Cadastros, e fora dele. Era uma aba lá dentro, entre
        Oportunidades e Segmentos, e aba de cadastro é lugar de lista que
        quase não muda. Isto aqui é trabalho de todo mês: decidir quem sai da
@@ -137,6 +137,7 @@
     /* Saiu da engrenagem do topo e entrou no menu: era a única tela do app
        escondida atrás de um ícone, e ninguém procura nuvem, backup e
        importação num símbolo. */
+    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     { hash: '#/dados', ico: '⚙️', nome: 'Configuração', render: V.dados,
       ajuda: 'Nuvem, Linked Helper, backup, importação de planilha, instalação no celular e demonstração.' },
     { hash: '#/contas', ico: '🏢', nome: 'Contas', render: V.contas, foraDasAbas: true },
@@ -576,7 +577,8 @@
       else if (rota.hash === '#/inteligencia') iniciarInteligenciaComercial();
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
-      else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
+      else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); pintarUsuariosNuvem(); pintarFinders(); iniciarMegaAdminSobDemanda(); }
+      else if (rota.hash === '#/gestao-comercial') { pintarGestaoCarteiras(); iniciarMegaAdminSobDemanda(); }
       else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); iniciarMegaAdminSobDemanda(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
@@ -1464,7 +1466,7 @@
     const assinatura = autorizado ? 'gestor-admin' : 'outros';
     if (assinatura === assinaturaMenuInteligencia) return;
     nav.innerHTML = ROTAS.filter(function (r) {
-      return !r.foraDasAbas && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
+      return !r.foraDasAbas && (autorizado || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
     }).map(function (r) {
       return '<a href="' + r.hash + '"' + (r.ajuda ? ' data-ajuda-titulo="' + r.nome + '" data-ajuda="' + U.esc(r.ajuda) + '"' : '') +
         '><span class="ico">' + r.ico + '</span>' + r.nome + '</a>';

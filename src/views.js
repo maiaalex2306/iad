@@ -5973,7 +5973,7 @@
   const ABAS_CADASTRO = [
     ['empresas', 'Contas'], ['contatos', 'Contatos'], ['oportunidades', 'Oportunidades'],
     ['segmentos', 'Segmentos'], ['tiposTarefa', 'Tipos de tarefa'], ['produtos', 'Produtos'],
-    ['fontes', 'Fontes'], ['usuarios', 'Usuários'], ['finders', 'Finders'], ['gestaoCarteiras', 'Gestão de carteiras'], ['gestaoConexoes','Acessos e conexões']
+    ['fontes', 'Fontes']
   ];
   let abaCadastro = 'empresas';
   let buscaCadastro = '';
@@ -6020,7 +6020,7 @@
   function cadastros() {
     const est = Store.dados();
     const podeFinder=global.IADAuth.ehGestor()&&global.IADNuvem.conectado();
-    if(['finders','gestaoCarteiras','gestaoConexoes'].includes(abaCadastro)&&!podeFinder)abaCadastro='empresas';
+    if(!ABAS_CADASTRO.some(a=>a[0]===abaCadastro))abaCadastro='empresas';
     const abas=ABAS_CADASTRO.filter(a=>!['finders','gestaoCarteiras','gestaoConexoes'].includes(a[0])||podeFinder).map(function (a) {
       return '<button class="pill' + (abaCadastro === a[0] ? ' orange' : '') + '" onclick="App.abaCadastro(\'' + a[0] + '\')" data-ajuda="' + esc(AJUDA_CADASTRO[a[0]] || '') + '">' + esc(a[1]) + '</button>';
     }).join(' ');
@@ -7093,7 +7093,7 @@
     ['lh', 'Linked Helper'],
     ['dados', 'Dados'],
     ['app', 'O aplicativo'],
-    ['perf', 'Desempenho']
+    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa']
   ];
 
   const AJUDA_CONFIG = {
@@ -7109,22 +7109,26 @@
 
   function definirAbaConfig(a) { abaConfig = a; }
 
+  function gestaoComercial() {
+    if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<p>Acesso restrito à gestão da empresa.</p>';
+    return '<h1>Gestão comercial</h1><p class="small muted">Distribua oportunidades e acompanhe a equipe. A configuração de pessoas e conexões fica em Configuração.</p><div id="gestao-carteiras"></div><div id="mega-admin" data-modo="operacao"></div>';
+  }
   function dados() {
-    const est = Store.dados();
-    const abas = ABAS_CONFIG.map(function (a) {
-      return '<button class="pill' + (abaConfig === a[0] ? ' orange' : '') +
-        '" onclick="App.abaConfig(\'' + a[0] + '\')" data-ajuda="' +
-        esc(AJUDA_CONFIG[a[0]] || '') + '">' + esc(a[1]) + '</button>';
-    }).join(' ');
-
-    const corpo = {
-      nuvem: configNuvem, email: configEmail, lh: configLinkedHelper,
-      dados: configDados, app: configApp, perf: configDesempenho
-    }[abaConfig] || configNuvem;
-
-    return '<h1>Configuração</h1>' +
-      '<div class="row" style="margin:8px 0 14px">' + abas + '</div>' +
-      corpo(est);
+    const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
+    const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','integracoes','iaEmpresa'].includes(x[0])||gestor);
+    if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
+    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','lh']],['Sistema',['dados','app','perf']]];
+    const nav=grupos.map(([nome,ids])=>{const itens=permitidas.filter(x=>ids.includes(x[0]));return itens.length?'<div style="margin-bottom:14px"><strong class="tiny muted">'+esc(nome)+'</strong>'+itens.map(x=>'<button type="button" class="btn '+(abaConfig===x[0]?'alt':'ghost')+' mini" style="display:block;width:100%;text-align:left;margin:4px 0" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
+    const atalho=(id,rotulo,desc)=>'<div class="card"><strong>'+esc(rotulo)+'</strong><p class="small">'+esc(desc)+'</p><button class="btn mini" onclick="App.abaConfig(\''+id+'\')">Abrir</button></div>';
+    const inicio=()=>'<h2>Prepare sua operação</h2><p class="small">Siga as etapas aplicáveis ao seu perfil. Cadastro não significa conexão validada.</p>'+
+      (gestor?atalho('pessoas','1. Empresa e equipe',admin?'Crie empresas e gestores.':'Reserve vendedores e SDRs da sua empresa.')+atalho('finders','2. Finders','Cadastre parceiros PF/PJ e reserve acesso ao portal.')+atalho('iaEmpresa','3. IA','Configure a chave e os modelos da empresa.')+atalho('integracoes','4. Conexões','Uma ponte LH compartilhada por gestor e suas SDRs; conexões próprias de vendedores e Finders. Configure e-mail e WhatsApp por titular.'):'')+
+      atalho('email','E-mail pessoal','Confira o endereço e a configuração existente.')+atalho('lh','LinkedHelper','Confira a ponte autorizada; preserve campanhas legadas.')+'<p><a href="#/playbook">Manual e treinamento passo a passo</a></p>';
+    const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,dados:configDados,app:configApp,perf:configDesempenho,
+      pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'')+'<div id="mega-admin" data-modo="equipe"></div>',
+      finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><div id="finders-nuvem"></div><div id="mega-admin" data-modo="acessos"></div>',
+      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Credencial cadastrada não comprova envio ou recebimento. Valide cada provedor antes de operar.</p><div id="mega-admin" data-modo="integracoes"></div>',
+      iaEmpresa:()=>'<h2>IA por empresa</h2><div id="mega-admin" data-modo="ia"></div>'}[abaConfig]||configNuvem;
+    return '<h1>Configuração</h1><div style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start"><aside style="flex:0 1 190px;min-width:150px">'+nav+'</aside><section style="flex:1 1 320px;min-width:0">'+corpo(est)+'</section></div>';
   }
 
   /* As duas datas da nuvem, separadas porque são dois fatos.
@@ -9026,7 +9030,7 @@
         .filter(function (r) { return podeIrParaNutricao(r.op) && selecaoPipeline[r.op.id]; })
         .map(function (r) { return r.op; });
     },
-    definirAbaConfig: definirAbaConfig,
+    definirAbaConfig: definirAbaConfig, gestaoComercial,
     definirFiltroLH: definirFiltroLH, gerarListaLH: gerarListaLH,
     listaDeCampanha: listaDeCampanha, filtroDeCampanha: filtroDeCampanha,
     definirAbaCockpit: definirAbaCockpit,
