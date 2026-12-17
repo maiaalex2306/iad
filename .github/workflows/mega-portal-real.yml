@@ -2,7 +2,7 @@ name: Mega portal Finder real
 on:
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
-    paths: ['scripts/mega-portal-real.cjs','.github/workflows/mega-portal-real.yml','nuvem/sql/mega-portal-finder.sql','nuvem/sql/mega-conexoes-ia.sql','src/finder-portal.js','finder.html']
+    paths: ['scripts/mega-portal-real.cjs','.github/workflows/mega-portal-real.yml','nuvem/sql/mega-portal-finder.sql','nuvem/sql/mega-conexoes-ia.sql','nuvem/sql/mega-lh-fila.sql','nuvem/sql/mega-lh-importacao.sql','src/finder-portal.js','finder.html']
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
           supabase init --force
           supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
           export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-06-origem.sql nuvem/correcao-07-convite-gestor.sql nuvem/correcao-08-nome-do-convite.sql nuvem/correcao-09-bloqueio.sql nuvem/correcao-28-cadastro-administrativo.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/perf-03b-journal.sql nuvem/perf-03c-journal-privado.sql nuvem/perf-03d-cas.sql nuvem/sql/etapa02-cadastro-finders.sql nuvem/sql/mega-gestao-carteiras.sql nuvem/sql/mega-portal-finder.sql nuvem/sql/mega-conexoes-ia.sql; do
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-06-origem.sql nuvem/correcao-07-convite-gestor.sql nuvem/correcao-08-nome-do-convite.sql nuvem/correcao-09-bloqueio.sql nuvem/correcao-28-cadastro-administrativo.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/perf-03b-journal.sql nuvem/perf-03c-journal-privado.sql nuvem/perf-03d-cas.sql nuvem/sql/etapa02-cadastro-finders.sql nuvem/sql/mega-gestao-carteiras.sql nuvem/sql/mega-portal-finder.sql nuvem/sql/mega-conexoes-ia.sql nuvem/sql/mega-lh-conexao.sql nuvem/sql/mega-lh-fila.sql nuvem/migrations/20261210_lh_importacao_recibos.sql nuvem/sql/mega-lh-importacao.sql; do
             psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
           done
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
