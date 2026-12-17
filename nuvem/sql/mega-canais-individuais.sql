@@ -25,7 +25,7 @@ grant execute on function public.iad_whatsapp_atribuir_numero(uuid,text,uuid,uui
 -- Caixa Finder: representante autenticado, recebimento pelo executor existente.
 alter table public.caixas_email add column finder_id uuid;
 alter table public.caixas_email add constraint iad_caixa_finder_tenant foreign key(tenant_id,finder_id) references public.finders(tenant_id,id) on delete restrict;
-alter table public.caixas_email add constraint iad_caixa_finder_recebe check(finder_id is null or (envia is false and provedor='gmail' and imap_servidor='' and smtp_servidor=''));
+alter table public.caixas_email add constraint iad_caixa_finder_recebe check(finder_id is null or (provedor='gmail' and imap_servidor='' and smtp_servidor='' and imap_porta=993 and smtp_porta=465));
 create function public.iad_finder_email_contexto()
 returns jsonb language plpgsql stable security definer set search_path='' as $f$
 declare m iad_gestao_interno.finder_membros;
@@ -46,21 +46,21 @@ begin
  return jsonb_build_object('estado','ok','id',cid);
 end $f$;
 create function public.iad_finder_email_caixas()
-returns table(id uuid,endereco text,nome_exibicao text,estado text,erro text,ultima_leitura timestamptz,ativo boolean,tem_senha boolean)
+returns table(id uuid,endereco text,nome_exibicao text,estado text,erro text,ultima_leitura timestamptz,ativo boolean,tem_senha boolean,envia boolean)
 language plpgsql stable security definer set search_path='' as $f$
 declare m iad_gestao_interno.finder_membros;
 begin
  m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
- return query select c.id,c.endereco,c.nome_exibicao,c.estado,c.erro,c.ultima_leitura,c.ativo,c.senha_em is not null
+ return query select c.id,c.endereco,c.nome_exibicao,c.estado,c.erro,c.ultima_leitura,c.ativo,c.senha_em is not null,c.envia
  from public.caixas_email c where c.tenant_id=m.tenant_id and c.dono_id=m.usuario_id and c.finder_id=m.finder_id order by c.endereco,c.id;
 end $f$;
 create function public.iad_finder_emails(p_offset int default 0)
-returns table(id text,caixa text,direcao text,de text,para text,assunto text,corpo text,enviada_em timestamptz)
+returns table(id text,caixa text,direcao text,de text,para text,assunto text,corpo text,enviada_em timestamptz,estado text,envio_reivindicado_em timestamptz)
 language plpgsql stable security definer set search_path='' as $f$
 declare m iad_gestao_interno.finder_membros;
 begin
  m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
- return query select e.id,e.caixa,e.direcao,e.de,e.para,e.assunto,e.corpo,e.enviada_em
+ return query select e.id,e.caixa,e.direcao,e.de,e.para,e.assunto,e.corpo,e.enviada_em,e.estado,e.envio_reivindicado_em
  from public.emails e join public.caixas_email c on c.tenant_id=e.tenant_id and c.dono_id=e.dono_id and c.endereco=e.caixa
  where e.tenant_id=m.tenant_id and e.dono_id=m.usuario_id and c.finder_id=m.finder_id order by e.enviada_em desc,e.id limit 101 offset greatest(coalesce(p_offset,0),0);
 end $f$;
@@ -136,3 +136,70 @@ begin
 end $f$;
 revoke all on function public.iad_whatsapp_titulares(uuid),public.iad_whatsapp_titular_salvar(uuid,text,uuid,uuid,uuid,uuid),public.iad_finder_whatsapp(int) from public,anon,authenticated;
 grant execute on function public.iad_whatsapp_titulares(uuid),public.iad_whatsapp_titular_salvar(uuid,text,uuid,uuid,uuid,uuid),public.iad_finder_whatsapp(int) to authenticated;
+
+-- Envio Finder exclusivamente por RPC; mantém o acesso externo segregado.
+alter table public.emails add column envio_reivindicado_em timestamptz;
+create or replace function iad_seguranca_interno.validar_fila_email()
+returns trigger language plpgsql security definer set search_path='' as $guard$
+declare u uuid:=auth.uid(); admin boolean:=public.sou_admin(); candidatos uuid[]; dono uuid; m iad_gestao_interno.finder_membros;
+begin
+ if new.estado is distinct from 'fila' then return new; end if;
+ if new.direcao is distinct from 'saida' or new.caixa is null or new.caixa='' or new.de is distinct from new.caixa then raise exception 'Remetente da fila inválido.' using errcode='42501';end if;
+ if u is not null and exists(select 1 from public.perfis where id=u and papel='finder') then
+  m:=iad_gestao_interno.finder_identidade();
+  if m.usuario_id is null or new.tenant_id is distinct from m.tenant_id or new.dono_id is distinct from m.usuario_id or not exists(select 1 from public.iad_email_caixas_ativas(m.usuario_id,m.tenant_id,new.caixa) c where c.finder_id=m.finder_id and c.envia and c.senha_em is not null) then raise exception 'Caixa Finder não autorizada.' using errcode='42501';end if;
+  return new;
+ end if;
+ if u is not null and not admin and (public.meu_tenant() is distinct from new.tenant_id or (new.dono_id is not null and new.dono_id<>u)) then raise exception 'Caixa não autorizada.' using errcode='42501';end if;
+ select array_agg(c.dono_id) into candidatos from public.caixas_email c join public.perfis p on p.id=c.dono_id join public.tenants t on t.id=c.tenant_id where c.finder_id is null and c.tenant_id=new.tenant_id and c.endereco=new.caixa and c.ativo is true and c.envia is not false and p.ativo is true and t.ativo is true and p.papel in ('admin','gestor','usuario') and (p.papel='admin' or p.tenant_id=c.tenant_id) and ((u is not null and not admin and c.dono_id=u) or ((admin or u is null) and (new.dono_id is null or new.dono_id=c.dono_id)));
+ if coalesce(array_length(candidatos,1),0)<>1 then raise exception 'Caixa não autorizada ou ambígua.' using errcode='42501';end if;
+ dono:=candidatos[1];new.dono_id:=dono;return new;
+end $guard$;
+create function public.iad_finder_email_envio(p_caixa uuid,p_ativo boolean)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;n int;
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ if p_ativo is null then raise exception 'Situação inválida' using errcode='22023';end if;
+ update public.caixas_email set envia=p_ativo where id=p_caixa and tenant_id=m.tenant_id and dono_id=m.usuario_id and finder_id=m.finder_id and ativo and (not p_ativo or senha_em is not null);
+ get diagnostics n=row_count;return jsonb_build_object('estado',case when n=1 then 'ok' else 'caixa_inacessivel_ou_sem_senha' end);
+end $f$;
+create function public.iad_finder_email_enfileirar(p_id uuid,p_caixa uuid,p_para text,p_assunto text,p_corpo text,p_resposta text default null)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;c public.caixas_email;old public.emails;reply public.emails;mid text;dest text:=lower(btrim(coalesce(p_para,'')));th text;ra text:='';
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ if p_id is null or length(dest)>254 or dest!~'^[A-Za-z0-9.!#$%&''*+/=?^_~+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$' or length(coalesce(p_assunto,'')) not between 1 and 500 or p_assunto~E'[\r\n]' or length(btrim(coalesce(p_corpo,'')))<1 or length(p_corpo)>64000 then raise exception 'Mensagem inválida' using errcode='22023';end if;
+ select * into c from public.caixas_email where id=p_caixa and tenant_id=m.tenant_id and dono_id=m.usuario_id and finder_id=m.finder_id and ativo and envia and senha_em is not null for share;
+ if not found then raise exception 'Caixa de envio não autorizada' using errcode='42501';end if;
+ mid:='<iad-finder-'||p_id::text||'@iadcrm.com.br>';th:=mid;
+ if coalesce(p_resposta,'')<>'' then
+  select * into reply from public.emails where id=p_resposta and tenant_id=m.tenant_id and dono_id=m.usuario_id and caixa=c.endereco and estado in ('recebida','enviada');
+  if not found then raise exception 'Mensagem de resposta inacessível' using errcode='42501';end if;
+  if dest is distinct from lower(btrim(case when reply.direcao='entrada' then reply.de else reply.para end)) then raise exception 'Destinatário da resposta diferente' using errcode='22023';end if;
+  ra:=coalesce(reply.message_id,reply.id);th:=coalesce(nullif(reply.thread,''),ra);
+ end if;
+ perform pg_advisory_xact_lock(hashtextextended(mid,3261));
+ select * into old from public.emails where id=mid;
+ if found then
+  if old.tenant_id is distinct from m.tenant_id or old.dono_id is distinct from m.usuario_id or old.caixa is distinct from c.endereco or old.para is distinct from dest or old.assunto is distinct from p_assunto or old.corpo is distinct from p_corpo or old.responde_a is distinct from ra then raise exception 'Identificador já utilizado' using errcode='23505';end if;
+  return jsonb_build_object('estado','ok','id',mid,'situacao',old.estado);
+ end if;
+ insert into public.emails(id,tenant_id,dono_id,caixa,direcao,de,de_nome,para,assunto,corpo,thread,responde_a,enviada_em,estado,lida)
+ values(mid,m.tenant_id,m.usuario_id,c.endereco,'saida',c.endereco,c.nome_exibicao,dest,p_assunto,p_corpo,th,ra,now(),'fila',true);
+ return jsonb_build_object('estado','ok','id',mid,'situacao','fila');
+end $f$;
+-- Exclusividade do disparo Finder: uma tentativa, sem reenvio automático
+-- caso o SMTP aceite e a confirmação no banco falhe.
+create function public.iad_email_finder_claim(p_caixa uuid,p_id text)
+returns boolean language plpgsql security invoker set search_path='' as $f$
+declare c public.caixas_email;n int;
+begin
+ select * into c from public.caixas_email where id=p_caixa and finder_id is not null and ativo and envia and senha_em is not null for share;
+ if not found or not exists(select 1 from public.iad_email_caixas_ativas(c.dono_id,c.tenant_id,c.endereco) x where x.id=c.id) then return false;end if;
+ update public.emails set envio_reivindicado_em=now() where id=p_id and tenant_id=c.tenant_id and dono_id=c.dono_id and caixa=c.endereco and estado='fila' and direcao='saida' and envio_reivindicado_em is null;
+ get diagnostics n=row_count;return n=1;
+end $f$;
+revoke all on function public.iad_finder_email_envio(uuid,boolean),public.iad_finder_email_enfileirar(uuid,uuid,text,text,text,text),public.iad_email_finder_claim(uuid,text) from public,anon,authenticated;
+grant execute on function public.iad_finder_email_envio(uuid,boolean),public.iad_finder_email_enfileirar(uuid,uuid,text,text,text,text) to authenticated;
+grant execute on function public.iad_email_finder_claim(uuid,text) to service_role;

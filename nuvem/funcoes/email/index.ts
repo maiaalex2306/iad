@@ -896,17 +896,20 @@ async function rodar(donoId?: string, tenantId?: string): Promise<Record<string,
       await alterar('caixas_email?id=eq.' + caixa.id, { estado: 'erro', erro: motivo });
     }
 
-    if (!caixa.finder_id && caixa.envia !== false) {
+    if (caixa.envia !== false) {
       // Fila exige dono/empresa/caixa; mensagens legadas sem dono devem ser conciliadas antes do deploy.
       const fila = await consultar('emails?select=*&estado=eq.fila' +
-        escopoFila(caixa) + '&order=enviada_em.asc&limit=20');
+        escopoFila(caixa) + (caixa.finder_id?'&envio_reivindicado_em=is.null':'') + '&order=enviada_em.asc&limit=20');
       for (const msg of fila) {
         if (!mensagemDaCaixa(msg, caixa)) continue;
+        if(caixa.finder_id){
+          try{const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_finder_claim',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_caixa:caixa.id,p_id:msg.id}),signal:AbortSignal.timeout(10000)});if(!r.ok||await r.json()!==true)continue;}catch{linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}
+        }
         try {
           await mandar(caixa, senha, msg);
-          await alterar('emails?id=eq.' + encodeURIComponent(msg.id) + escopoFila(caixa) + '&estado=eq.fila',
+          const confirmado=await alterar('emails?id=eq.' + encodeURIComponent(msg.id) + escopoFila(caixa) + '&estado=eq.fila',
             { estado: 'enviada', erro: '', enviada_em: new Date().toISOString() });
-          linha.enviados = (linha.enviados as number) + 1;
+          if(confirmado)linha.enviados = (linha.enviados as number) + 1;else linha.erroAoEnviar='SMTP aceitou; registro não confirmado. Não reenviar sem conciliar.';
         } catch (e) {
           /* Marcada com o motivo, nunca sumindo: mensagem que o vendedor
              escreveu e desapareceu sem explicação é a pior falha possível

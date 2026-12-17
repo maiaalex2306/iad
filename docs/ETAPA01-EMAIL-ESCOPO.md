@@ -15,3 +15,7 @@ A RPC iad_email_receber confirma cada mensagem pelo tenant, dono, endereço e Me
 
 ## Recebimento Finder — candidata
 O portal oferece Minha caixa (Gmail/Google Workspace com senha de aplicativo) usando o mesmo executor IMAP e cofre de senhas. Caixa vinculada ao representante autenticado; cron e recebimento verificam vínculo ativo e tenant. Sem fallback de senha de outra caixa. Somente recebimento; envio, provedores adicionais e teste real ainda não homologados. Não aplicar SQL ou Edge Function isoladamente.
+
+
+## Envio Finder e vínculo de mensagens — candidata
+Caixa Gmail/Workspace autenticada por IMAP pode habilitar envio explicitamente. RPC enfileira com identidade comprovada e idempotência; executor existente reivindica mensagem Finder apenas uma vez, evitando reenvio automático quando a confirmação SMTP for incerta. Mensagens podem ser vinculadas pelo Finder a oportunidades de sua carteira, com histórico sem cópia do payload e bloqueio entre titulares. Homologação de SMTP externo continua necessária.
