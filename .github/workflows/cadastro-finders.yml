@@ -2,7 +2,7 @@ name: Cadastro Finders
 on:
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
-    paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','.github/workflows/cadastro-finders.yml']
+    paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','scripts/finder-browser.cjs','.github/workflows/cadastro-finders.yml']
 permissions:
   contents: read
 jobs:
@@ -16,3 +16,14 @@ jobs:
           node-version: 22
       - run: node --check src/app.js && node --check src/views.js && node --check src/nuvem.js
       - run: node --test tests/finder-cadastro.test.cjs tests/lh-briefing-import.test.cjs tests/lh-receipt-flow.test.cjs scripts/nutricao-sync-null-guard.test.cjs scripts/nutrition-history-sync.test.cjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/finder-browser.cjs
