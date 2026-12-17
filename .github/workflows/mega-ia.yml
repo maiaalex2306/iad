@@ -1,0 +1,19 @@
+name: Mega IA por empresa
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['nuvem/funcoes/assistente/index.ts','nuvem/funcoes/market-search/index.ts','tests/mega-ia-scope.test.mjs','.github/workflows/mega-ia.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: {deno-version: 'v2.x'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: deno check nuvem/funcoes/assistente/index.ts nuvem/funcoes/market-search/index.ts
+      - run: node --test tests/mega-ia-scope.test.mjs

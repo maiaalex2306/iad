@@ -1413,15 +1413,16 @@ export function valeOutroProvedor(_status: number): boolean {
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
 async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string; modelo?: string }): Promise<string> {
-  if (!PROVEDORES.length) {
+                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[] }): Promise<string> {
+  const fila=marca?.fila||PROVEDORES;
+  if (!fila.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
       'IA_CHAVE_ANTHROPIC) nos Secrets da função e publique de novo.');
   }
 
   const falhas: string[] = [];
-  for (let i = 0; i < PROVEDORES.length; i++) {
-    const prov = PROVEDORES[i];
+  for (let i = 0; i < fila.length; i++) {
+    const prov = fila[i];
     try {
       const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido);
       if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
@@ -1429,8 +1430,8 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
     } catch (e) {
       const erro = e as RecusaDaIA;
       const status = Number(erro.status) || 0;
-      falhas.push(prov.nome + ' — ' + String(erro.message || 'falhou'));
-      const ultimo = i === PROVEDORES.length - 1;
+      falhas.push(prov.nome + ' — ' + String(erro.message || 'falhou').split(prov.chave).join('[credencial]'));
+      const ultimo = i === fila.length - 1;
       if (ultimo || !valeOutroProvedor(status)) break;
       /* Fica no log do servidor, não na tela: a pessoa pediu uma análise, não
          um relatório de infraestrutura. O que ela precisa saber — que o
@@ -2892,7 +2893,19 @@ function formatoDaChave(k: string): string {
    frase falava da chave pública, que na maioria das vezes estava certa. Quem
    lê "o formato é nova (publicável)" seguido de "se não for nova (publicável),
    faça X" fica sem nada para fazer. */
-type Chamador = { ok: boolean; erro?: string; renove?: boolean };
+type Chamador = { ok: boolean; erro?: string; renove?: boolean; usuarioId?: string };
+// Credenciais por requisição; nenhum estado mutável global nem fallback de BYOK.
+async function resolverIAEmpresa(base: string, usuario: string): Promise<{modo:string;provedor?:string;modelo?:string;modelo_rapido?:string;chave?:string}> {
+ const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
+ if(!service||!usuario)throw Error('Configuração de IA indisponível.');
+ const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
+ if(!r.ok)throw Error('Configuração de IA indisponível.');
+ const c=await r.json();
+ if(!c||!['legado','byok','desativado'].includes(c.modo))throw Error('Configuração de IA inválida.');
+ if(c.modo==='byok'&&(!['anthropic','openai','groq'].includes(c.provedor)||!c.chave||!c.modelo||!c.modelo_rapido))throw Error('Configuração de IA incompleta.');
+ return c;
+}
+
 
 async function conferirChamador(req: Request): Promise<Chamador> {
   if (!URL_SUPABASE) {
@@ -2939,7 +2952,7 @@ async function conferirChamador(req: Request): Promise<Chamador> {
         if (perfil && perfil.id === u.id && perfil.ativo === true &&
           ['admin', 'gestor', 'usuario'].includes(perfil.papel) &&
           (perfil.papel === 'admin' || (perfil.tenant_id && perfil.tenants?.ativo === true))) {
-          return { ok: true };
+          return { ok: true, usuarioId: u.id };
         }
       } catch { /* falha fechada: nunca consumir IA sem confirmar autorização */ }
       return { ok: false, erro: 'Seu perfil ou empresa não está autorizado a utilizar a IA.' };
@@ -2973,10 +2986,6 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return responder({ erro: 'metodo' }, 405);
 
-  if (!PROVEDORES.length) {
-    return responder({ erro: 'A função está no ar, mas sem nenhuma chave de IA configurada. ' +
-      'Ponha IA_CHAVE_OPENAI (ou IA_CHAVE_ANTHROPIC) em Edge Functions → assistente → Secrets.' }, 503);
-  }
   /* Um 401 daqui tem quatro causas que não se parecem: falta o endereço do
      projeto, falta a chave pública, a chave é de formato ou de projeto errado,
      ou a sessão de quem está usando venceu. Dizer sempre a mesma coisa manda
@@ -2996,6 +3005,13 @@ Deno.serve(async (req: Request) => {
   }
 
   const tipo = String(pedido.tipo || '');
+  let filaEmpresa: Provedor[];
+  try{
+    const c=await resolverIAEmpresa(URL_SUPABASE,quem.usuarioId||'');
+    if(c.modo==='desativado')return responder({erro:'IA desativada para esta empresa.'},403);
+    filaEmpresa=c.modo==='byok'?[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}]:PROVEDORES;
+  }catch{return responder({erro:'Não foi possível confirmar a configuração de IA da empresa.'},503);}
+  if(!filaEmpresa.length)return responder({erro:'Nenhum provedor configurado para esta empresa.'},503);
 
   /* Quem responde, em que ordem, com que modelo — e NUNCA a chave.
 
@@ -3009,7 +3025,7 @@ Deno.serve(async (req: Request) => {
      é lido, não é cortado, não é devolvido de forma nenhuma. */
   if (tipo === 'diagnostico') {
     return responder({
-      provedores: PROVEDORES.map((p, i) => ({
+      provedores: filaEmpresa.map((p, i) => ({
         ordem: i + 1,
         id: p.id,
         nome: p.nome,
@@ -3125,7 +3141,7 @@ Deno.serve(async (req: Request) => {
     /* Local, nunca global: num isolate que atende dois pedidos ao mesmo tempo,
        uma variável de módulo devolveria o nome do provedor do pedido do
        vizinho — e nome errado é pior do que nome nenhum. */
-    const quem: { provedor?: string; modelo?: string } = {};
+    const quem: { provedor?: string; modelo?: string; fila?: Provedor[] } = {fila:filaEmpresa};
     const responderIA = (corpo: unknown, status = 200) => {
       if (status === 200 && corpo && typeof corpo === 'object' && quem.provedor) {
         (corpo as Record<string, unknown>).provedor = quem.provedor;
