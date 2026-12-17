@@ -47,7 +47,7 @@ const server=http.createServer((req,res)=>{
    N.listarFinders=async(offset,busca)=>{window.__reads++;return window.__finders.filter(x=>x.nome.toLowerCase().includes(busca.toLowerCase())).slice(offset,offset+101);};
    N.empresasParaFinders=async()=>[{id:'tenant-a',nome:'Empresa A'}];
    N.salvarFinder=async(id,data)=>{if(id){const f=window.__finders.find(x=>x.id===id);Object.assign(f,data);return f;}const f={...data,id:'finder-'+(window.__finders.length+1),tenants:{nome:'Empresa A'}};window.__finders.push(f);return f;};
-   location.hash='#/cadastros';
+   N.gestaoRPC=async()=>[];location.hash='#/dados';
   });
   const tab=page.getByRole('button',{name:'Finders',exact:true});
   await tab.waitFor({timeout:15000});
@@ -55,7 +55,7 @@ const server=http.createServer((req,res)=>{
   const t=Date.now();await tab.click();
   await page.getByText('Nenhum Finder encontrado.').waitFor();
   const openMs=Date.now()-t;
-  await page.getByRole('button',{name:'+ Novo',exact:true}).click();
+  await page.getByRole('button',{name:'+ Novo Finder',exact:true}).click();
   let dlg=page.locator('dialog[open]');await dlg.waitFor();
   await dlg.locator('[name="tipo"]').selectOption('PJ');
   await dlg.locator('[name="nome"]').fill('Empresa parceira teste');
@@ -68,7 +68,7 @@ const server=http.createServer((req,res)=>{
   await page.getByRole('cell',{name:'Inativo',exact:true}).waitFor();
   const r=await page.evaluate(()=>({finders:window.__finders.length,ativo:window.__finders[0].ativo,reads:window.__reads,ops:window.IADStore.obter().oportunidades.length}));
   assert.equal(r.finders,1);assert.equal(r.ativo,false);assert.equal(r.ops,0);
-  await page.evaluate(()=>{const A=window.IADAuth,S=window.IADStore;const u={...A.atual(),id:'seller-fixture',papel:'usuario'};S.obter().usuarios.push(u);A.abrirSessao(u);window.App.abaCadastro('finders');});
+  await page.evaluate(()=>{const A=window.IADAuth,S=window.IADStore;const u={...A.atual(),id:'seller-fixture',papel:'usuario'};S.obter().usuarios.push(u);A.abrirSessao(u);window.App.abaConfig('finders');});
   await tab.waitFor({state:'hidden'});assert.equal(await page.locator('#finders-nuvem').count(),0);
   assert.deepEqual(errors,[],'Erros JS: '+errors.join(' | '));
   console.log('FINDER_BROWSER_PASS '+JSON.stringify({create:true,edit:true,deactivate:true,sellerHidden:true,openMs,reads:r.reads,synthetic:true}));

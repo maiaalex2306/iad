@@ -12,4 +12,4 @@ test('one scoped RPC per portfolio request, CAS owner and independent origin',as
  assert.equal(calls[2].opt.corpo.p_revisao,5);assert.equal(calls[2].opt.corpo.p_destino,'seller');
  assert.equal(calls[1].opt.corpo.p_destino,undefined);assert.equal(calls[2].opt.corpo.p_finder,undefined);
 });
-test('manager tab is lazy, scoped, reports conflict instead of pretending success',()=>{assert.match(views,/gestaoCarteiras/);assert.match(app,/if\(!el\|\|!ctx\)return;/);assert.match(app,/conta_sem_acesso/);assert.match(app,/contextoFinder\(\)===ctx/);});
+test('manager tab is lazy, scoped, reports conflict instead of pretending success',()=>{assert.match(views,/function gestaoComercial\(\)/);assert.match(views,/id="gestao-carteiras"/);assert.match(views,/!global\.IADAuth\.ehGestor\(\)\|\|!global\.IADNuvem\.conectado\(\)/);assert.match(app,/if\(!el\|\|!ctx\)return;/);assert.match(app,/conta_sem_acesso/);assert.match(app,/contextoFinder\(\)===ctx/);});

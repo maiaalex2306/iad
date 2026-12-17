@@ -1,5 +1,7 @@
 name: Cadastro Finders
 on:
+  pull_request:
+    paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','tests/mega-carteiras.test.cjs','scripts/finder-browser.cjs','src/mega-admin.js','src/finder-portal.js','finder.html','tests/mega-lazy.test.cjs','.github/workflows/cadastro-finders.yml']
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
     paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','scripts/finder-browser.cjs','src/mega-admin.js','src/finder-portal.js','finder.html','tests/mega-lazy.test.cjs','.github/workflows/cadastro-finders.yml']
