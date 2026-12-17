@@ -6,7 +6,9 @@ que é a única coisa que move as oito decisões — fica num aparelho.
 
 ---
 
-## Onde estamos — conferido em 19/09/2026
+## Onde estamos — histórico de 19/09/2026
+
+**Atualização técnica de 17/12/2026:** backend WhatsApp v17 e migração `20261217150231` publicados. Ingresso assinado por WABA e número verificados, retenção privada e gravação em lote. Não há números cadastrados em produção na verificação desta data; o estado externo da Meta não foi revalidado. Consultar `docs/ETAPA01-WHATSAPP-INGRESSO.md`.
 
 Esta seção existe porque o documento dizia "nada aqui foi executado ainda"
 muito depois de metade ter sido executada. Plano que não sabe o que já
@@ -262,8 +264,7 @@ corpo com o App Secret. Sem essa conferência, qualquer um que descubra o
 endereço grava mensagem falsa no CRM de qualquer cliente. É a parte mais
 importante da função.
 
-**Descobrir de quem é.** O `phone_number_id` do payload vira `tenant_id` pela
-tabela `whatsapp_numeros`. Número desconhecido é descartado, não adivinhado.
+**Descobrir de quem é.** O `phone_number_id` e o WABA (`entry.id`) do payload assinado precisam corresponder a um número ativo e empresa ativa em `whatsapp_numeros`. A RPC privada por permissão grava os lotes e retém mensagens sem vínculo confirmado em `iad_whatsapp_interno.pendencias`, sem atribuir empresa por suposição.
 
 **Gravar, tratando três eventos:**
 
@@ -277,21 +278,9 @@ Gravação idempotente pelo `wamid`. A Meta reentrega o webhook quando não
 recebe 200 rápido, e sem isso a mesma mensagem entraria duas vezes — o mesmo
 problema que o Linked Helper já nos deu.
 
-### Publicar, pelo painel, sem instalar nada
+### Publicar o servidor
 
-O painel do Supabase publica Edge Functions direto do navegador. Não precisa
-da CLI, nem de Docker, nem de Deno. É o mesmo caminho da função `assistente`.
-
-1. Abra o código e copie tudo (Ctrl+A, Ctrl+C):
-   <https://raw.githubusercontent.com/maiaalex2306/iad/claude/decisoes-estagios-vendas-eckjo0/nuvem/funcoes/whatsapp/index.ts>
-2. No painel do projeto: **Edge Functions** → **Deploy a new function** →
-   **Via Editor**.
-3. Nome da função: exatamente `whatsapp`, minúsculo e sem acento. O nome vira
-   o endereço, e é ele que a Meta vai chamar.
-4. Apague o exemplo do editor, cole o código, **Deploy**.
-
-O que sobe é um arquivo só, sem dependências. Publicar de novo por cima
-substitui a versão anterior — não há como "quebrar" pela metade.
+A partir da v17, publicar os dois arquivos `nuvem/funcoes/whatsapp/index.ts` e `handler.ts`, após instalar `nuvem/sql/etapa01-whatsapp-ingresso.sql` no banco de destino e aprovar o workflow `Etapa 01 WhatsApp ingress`. O entrypoint é `index.ts`; manter Verify JWT desligado, pois a assinatura Meta é verificada no handler. Não publicar apenas o arquivo antigo nem alterar as credenciais Meta. O backend de produção já foi atualizado em 17/12/2026.
 
 ### Três segredos, e o Verify JWT desligado
 
@@ -302,22 +291,8 @@ Na função, em **Secrets**:
 | `IAD_CHAVE_SECRETA` | a `service_role` do projeto, que ignora o RLS para gravar |
 | `WA_TOKEN_VERIFICACAO` | o texto que você inventa e repete no painel da Meta |
 | `WA_SEGREDO_APP` | o App Secret do aplicativo, com que a Meta assina cada POST |
-| `WA_TENANT_PADRAO` | o `tenant_id` que recebe mensagem de número ainda não cadastrado |
 
-`WA_TENANT_PADRAO` existe por causa de uma corrida que acontece uma vez só. O
-`phone_number_id` só é conhecido **depois** de conectar o número, e o `history`
-chega nos minutos seguintes. Entre conectar e cadastrar a linha em
-`whatsapp_numeros` existe uma janela de alguns minutos — e é exatamente dentro
-dela que os 6 meses chegam. Com este segredo definido, nada se perde.
-
-Pegue o valor com:
-
-```sql
-select id, nome from public.tenants order by criado_em;
-```
-
-Deixe vazio numa instalação com várias empresas: ali chutar o dono da conversa
-seria mostrar o cliente de um para outro, e descartar é o certo.
+`WA_TENANT_PADRAO` não é mais utilizado. Números sem vínculo confirmado são retidos privadamente para preservar inclusive o histórico inicial. Não atribuir mensagens a uma empresa até comprovar a propriedade do número e do WABA no processo oficial da Meta.
 
 `SUPABASE_URL` já existe no ambiente. Segredo trocado só vale no deploy
 seguinte: publique de novo depois de mexer.
@@ -348,15 +323,22 @@ Só agora, e com a função já publicada e testada.
 4. Confirmar o código no aparelho.
 5. Nos minutos seguintes, conferir se o `history` chegou e quantas mensagens
    gravou. É a única chance.
-6. Cadastrar o número, agora que o `phone_number_id` é conhecido. Ele aparece
-   no log da função, no aviso da empresa padrão:
+6. Comprovar no painel Meta o `phone_number_id`, WABA e a empresa proprietária. O administrador cadastra o número, incluindo o WABA verificado. Não cadastrar a partir de suposição ou somente do número exibido.
 
 ```sql
-insert into public.whatsapp_numeros (phone_number_id, tenant_id, numero, nome)
-values ('<o id que apareceu no log>', '<o tenant>', '+55 ...', 'Comercial');
+insert into public.whatsapp_numeros (phone_number_id, waba_id, tenant_id, numero, nome)
+values ('<id Meta confirmado>', '<WABA confirmado>', '<empresa confirmada>', '+55 ...', 'Comercial');
 ```
 
-   A partir daí a empresa padrão deixa de ser usada para este número.
+7. Conciliar mensagens retidas após verificar o vínculo, em sessão administrativa autorizada. Consultar apenas os metadados agregados:
+
+```sql
+select phone_number_id, waba_id, count(*) as pendencias
+from iad_whatsapp_interno.pendencias
+group by phone_number_id, waba_id;
+```
+
+Reprocessar os dados do par comprovado em lotes de até 500 pela RPC `iad_whatsapp_receber` em contexto de serviço autorizado. Conferir os registros gravados; a operação é idempotente. Não apagar pendências automaticamente. O processo de recuperação e a política de retenção serão incorporados à administração de conexões antes da ativação ampla de parceiros.
 
 ---
 
