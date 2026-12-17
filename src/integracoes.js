@@ -452,8 +452,13 @@
      identificador, lê o balde daquela empresa — que é o caso de quem digitou
      o `e=` errado no Linked Helper e mandou meses de prospecção para o balde
      do vizinho. */
+  function briefingPronto(){
+    if(global.IADLHBriefing)return Promise.resolve(global.IADLHBriefing);
+    if(typeof global.IADCarregarOpcional!=='function')return Promise.reject(Error('Carregador LH indisponível.'));
+    return global.IADCarregarOpcional('IADLHBriefing','lh-briefing.js');
+  }
   function buscarNoBalde(balde) {
-    return requisitarNoBaldeAntigo('GET', null, balde).then(function (corpo) {
+    return Promise.all([briefingPronto(),requisitarNoBaldeAntigo('GET', null, balde)]).then(function ([,corpo]) {
       return (corpo.itens || []).map(normalizar);
     });
   }
@@ -648,7 +653,7 @@
      o que é do outro fica na ponte, intocado, até o outro botão buscar. */
   function buscar(origem) {
     const quero = origem === 'linkleads' ? 'linkleads' : 'lh';
-    return requisitar('GET').then(function (corpo) {
+    return Promise.all([briefingPronto(),requisitar('GET')]).then(function ([,corpo]) {
       const lista = Array.isArray(corpo) ? corpo : (corpo.itens || corpo.items || corpo.data || []);
       return lista.map(normalizar)
         .filter(function (i) { return i.origem === quero; })

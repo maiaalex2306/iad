@@ -30,6 +30,18 @@
   /* Exposto porque o `ui.js` também precisa de módulo opcional, e precisa do
      MESMO cache: dois carregadores importariam `documentos.js` duas vezes. */
   global.IADCarregarOpcional = carregarOpcional;
+  function iniciarMegaAdminSobDemanda(){
+    const alvo=document.getElementById('mega-admin');
+    if(!alvo||!A.ehGestor())return;
+    const ctx=contextoFinder();
+    if(!ctx)return;
+    if(global.IADMegaAdmin){global.IADMegaAdmin.pintar();return;}
+    carregarOpcional('IADMegaAdmin','mega-admin.js').then(function(m){
+      if(document.getElementById('mega-admin')===alvo&&contextoFinder()===ctx)m.pintar();
+    }).catch(function(e){
+      if(document.getElementById('mega-admin')===alvo&&contextoFinder()===ctx)alvo.textContent='Não foi possível carregar administração: '+e.message;
+    });
+  }
   let carregandoDemo = false;
 
   /* PERF-36K1: o Método é conteúdo estático, não deve ser analisado no shell.
@@ -565,7 +577,7 @@
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
       else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
-      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); if(global.IADMegaAdmin)global.IADMegaAdmin.pintar(); }
+      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); iniciarMegaAdminSobDemanda(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
          página nenhuma tinha esse gancho — sem esta linha o microfone é um
@@ -7432,6 +7444,13 @@
     },
 
     revisarImportacao: function (lista, avisoSegmento) {
+      if(!global.IADLHBriefing){
+        const tenant=global.IADIntegracoes.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
+        return carregarOpcional('IADLHBriefing','lh-briefing.js').then(function(){
+          if(global.IADIntegracoes.empresaAtual()!==tenant||(Store.contexto().usuario||{}).id!==usuario){alert('Sessão ou empresa alterada. Busque novamente.');return;}
+          return App.revisarImportacao(lista,avisoSegmento);
+        }).catch(function(e){alert('Não foi possível carregar a análise LH: '+e.message);});
+      }
       /* Antes de desenhar: descobrir quais leads abririam uma SEGUNDA
          negociação numa empresa que já tem uma. A regra da importação é uma
          negociação por empresa POR CAMPANHA, e duas campanhas tocando a mesma
