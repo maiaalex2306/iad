@@ -343,3 +343,94 @@ Na auditoria PERF-40 de 07/11/2026, o diagnóstico administrativo em produção 
 
 Adicionar tutoriais interativos com dados sintéticos para cada tela, registro de evidência e gestão da carteira; versão de procedimento por função (vendedor, gestor e admin); links contextuais do botão de ajuda para o capítulo exato; e um mapa de cobertura automatizado que compara rotas, flags e controles visíveis com seus capítulos.
 
+
+
+## Complemento de 17/12/2026 — entrega integrada (não equivale a publicação)
+
+### Nova metodologia: implantação por empresa
+
+**Referência de produção em 17/12/2026 (v286.119):** administração de empresas e usuários, carteira e integrações corporativas já configuradas.
+
+**Entrega integrada candidata:** Finders, gestão de carteiras e indicadores têm componentes no banco de produção; novas telas, portal, fila LH por conexão, canais individuais e IA por empresa exigem publicação e validação real. Cadastro não equivale a integração funcionando. Confirme a versão e o aceite operacional antes de usar os procedimentos candidatos.
+
+
+- Crie a empresa e seus usuários; confira o tenant e as permissões.
+- Cadastre contas, contatos, oportunidades, tarefas, produtos e catálogos autorizados.
+- Após liberação, configure Finders, carteiras, conexões, campanhas e IA; teste uma entrega controlada por empresa antes de escalar.
+- Preserve as campanhas anteriores, webhooks, chaves, KV, dados e históricos. Novas empresas recebem credenciais exclusivas; não copie carteira entre empresas.
+
+### Administrador geral: empresas e usuários
+
+**Fluxo disponível:** Cadastros → Usuários → Usuários no servidor → + Empresa. Informe nome e CNPJ, se disponível. Empresa do sistema não é Conta prospectada. Confira a lista Empresas que usam o sistema; não duplique nome/CNPJ.
+
+
+- Clique + Pessoa; informe nome, e-mail, WhatsApp opcional, empresa e papel. O servidor registra e solicita convite; a pessoa define sua senha. Se falhar, confira convites pendentes antes de repetir.
+- Gestor administra a própria empresa; Usuário é vendedor/SDR; Administrador tem alcance global. Edite ou bloqueie acessos sem apagar históricos.
+- Selecione empresa específica no filtro administrativo. Cadastros: contas, depois contatos, oportunidades e tarefas. Para CSV, Configuração → Importar planilha na ordem indicada. Confira gravação e responsável.
+- Confirme login real e carteira de cada pessoa; perfil habilitado não prova convite aceito.
+
+**Após publicação:** Cadastros → Acessos e conexões → Equipe interna → + Reservar vendedor. Gestor reserva acesso na própria empresa (sem e-mail automático); vendedor cria conta com e-mail reservado. Gestor pode bloquear/reativar vendedor, não promover administrador nem transferir tenant.
+
+### Finders: cadastro, portal e aprovação
+
+Candidata: não conceda acesso externo antes da publicação e homologação do portal.
+
+
+- Gestor/admin: Cadastros → Finders. Novo Finder: empresa contratante, PF/PJ, nome/razão social, e-mail, telefone, observação e situação. Cadastro não concede acesso.
+- Cadastros → Acessos e conexões → Acessos Finder → + Reservar acesso. Selecione Finder ativo, nome e e-mail do representante. Reserva expira em sete dias; não envia e-mail automaticamente.
+- Envie ao parceiro o endereço do Portal Finder exibido. Criar conta com convite reservado, confirmar e-mail e Entrar com e-mail autorizado e senha de pelo menos oito caracteres.
+- Nova oportunidade: título, empresa prospectada, contato, e-mail, telefone, valor estimado e histórico. Enviar ao gestor; acompanhar Minhas oportunidades (Recebida/Aceita pelo gestor). Se envio não confirmado, repita os mesmos dados, não crie outra entrada.
+- Gestor: Acessos e conexões → Entradas dos Finders → Analisar / aceitar. Localize conta existente (cadastre em Cadastros → Contas se necessário), selecione responsável ativo e confirme. Confira Pipeline e origem Finder.
+
+Finder externo não vê carteira geral. Bloquear/reativar acesso não apaga histórico. Não há comprovação de pagamento automático de comissões.
+
+### Gestão de carteiras e indicadores
+
+Banco parcialmente publicado; novas telas dependem da liberação integrada.
+
+
+- Cadastros → Gestão de carteiras: selecione empresa; filtre Todas, Todos os Finders, Sem origem Finder, Um Finder ou Um responsável. Use busca e Anterior/Próxima.
+- Origem atribui Finder ativo sem mudar responsável. Distribuir seleciona gestor/vendedor ativo. Escolha manter tarefas ou transferir somente tarefas abertas do responsável anterior; conta, contatos, tarefas concluídas e de terceiros não mudam automaticamente.
+- Se conta ou contatos forem inacessíveis ao destino, regularize acesso; conflito de revisão exige atualizar e conferir antes de repetir. Não force gravação.
+- Cadastros → Acessos e conexões → Indicadores comerciais: Empresa, Por responsável atual, Por origem Finder. Compare totais, abertas, nutrição, ganhas, outros encerramentos, valor aberto, valor ganho informado e ganhas sem valor.
+
+Origem e responsável são dimensões do mesmo negócio, não some seus totais. Valor ganho usa valor final registrado, não estimativa.
+
+### LinkedHelper: conexões, campanhas e recebimentos
+
+Novo fluxo por conexão depende da publicação do Worker, segredos, fila/RPCs e teste externo. Preserve o fluxo anterior.
+
+
+- Gestor/admin: Cadastros → Acessos e conexões → Conexões → + Conexão. Escolha empresa, escopo Empresa (corporativo) ou Usuário (SDR), canal lh, nome, identificador/endereço sem credencial, observação e credencial de leitura protegida.
+- Operador técnico: Cloudflare com pares exclusivos de escrita/leitura por empresa/conexão, mantendo LEADS e pares antigos. Webhook LH usa e (empresa), c (conexão), k (escrita); leitura usa chave da conexão. Não exponha chaves. Cadastro Finder não habilita importação interna.
+- Pesquisas e campanhas LH → + Campanha: conexão ativa, região, segmento, ICP, personas, palavras-chave, mensagens, cadência, destino e critérios. Planejamento não executa campanha: configure Linked Helper separadamente.
+- Recebimentos LH da central: escolha conexão → Receber da ponte → Consultar fila. Confira contato, empresa, campanha, resposta, prioridade; Distribuir escolhe responsável. Campanha corporativa chega primeiro ao gestor; não reatribua após reserva de importação.
+- Vendedor: Pipeline → Recebimentos LH → conexão autorizada/atribuída → revisar lote de até 100. Confirme identidade, segmento, mensagem original e histórico. Marcados ao Pipeline; desmarcados não excluídos à Nutrição; exclusão somente explícita. Confira dossiê em Observações ou tarefa: contatos, canais, histórico, intenção, hipóteses, abordagem.
+- Negociação ativa preserva etapa e histórico; nutrição pode ser por contato. Não aborde quem pediu não contato. Baixa só após prova durável de importação/exclusão; falha mantém recibo para conciliar. Não reimporte cegamente.
+
+**Prioridades:** P1 pedido explícito de proposta/reunião; P2 sinal específico; P3 qualificar/afirmação sem contexto; P4 momento futuro/cortesia; P5 silêncio/recusa; P6 vínculo a confirmar; P7 não contato. Não são pontos IAD. Recupere a pergunta original antes de interpretar “sim”. Não repita consultas em andamento nem use resgate para contornar autorização.
+
+### E-mail e WhatsApp individuais
+
+Os executores individuais ainda não estão homologados. O cadastro não envia, recebe ou sincroniza sozinho. Preserve os canais atuais.
+
+Após liberação: Cadastros → Acessos e conexões → Conexões → + Conexão → Usuário e responsável → email ou whatsapp. Informe nome, identificador/endereço sem segredo e credencial apenas no campo protegido (vazio mantém). Valide envio/recebimento autorizado e vínculo ao contato antes do uso real.
+
+E-mail por dono; WhatsApp por número registrado e atribuído. Gestores/admin conforme escopo; histórico sem vínculo preservado para gestão. Atribuir número altera visibilidade do histórico e exige decisão explícita. Não compartilhe credenciais nem substitua conexão individual por conta global. Registre evidência relevante em Tarefas; mensagem não pontua IAD automaticamente.
+
+### IA por empresa: modelos e consumo
+
+Configuração e roteamento candidatos; consumo real, auditoria e limites ainda exigem homologação.
+
+Gestor/admin: Cadastros → Acessos e conexões → IA por empresa → Configurar IA. Modos legado (servidor), byok (chave própria), desativado (sem chamadas). BYOK: Anthropic, OpenAI ou Groq conforme suporte do fluxo, modelo principal, rápido e chave protegida (vazio mantém). Não use chave de outra empresa. BYOK não faz fallback global.
+
+Valide modelo, ferramenta, resposta autenticada, consumo e limite antes de escalar. Não há comprovação de painel completo de orçamento nesta entrega. Use modelo rápido em tarefas simples e principal quando necessário; evite chamadas pagas repetidas. Inteligência Comercial é interna; Inteligência de Mercado pesquisa externamente. IA sugere, vendedor valida, motor calcula; só evidência do comprador move o IAD.
+
+### Checklist de implantação e desempenho
+
+- Admin: confirme versão, empresa, usuários, papéis e duplicidades. Preserve operação anterior e pendências CAS.
+- Gestor: defina ICP, cadência, origem e responsáveis. Após liberação teste entrada Finder, distribuição, recebimento LH, Pipeline e Nutrição.
+- Vendedor: somente registros autorizados, contato/histórico, tarefas, evidência e próximo passo.
+- Operador: teste e-mail, WhatsApp e IA autorizados; valide isolamento entre empresas/usuários, concorrência, falha de rede, reenvio e baixa.
+- Meça mediana e P95 de abertura, leitura, gravação e tempo do provedor com volume representativo. CPU e benchmark local não equivalem a latência real. Evite repetir importação/IA. Registre versão, duração, volume e erro sem segredos.
+- Concilie pendências CAS, preserve cópia e não limpe armazenamento. CI aprovada ou credencial salva não equivalem a operação real. Ative campanhas novas somente após validação externa e publicação.
