@@ -26,4 +26,29 @@ begin
  if exists(select 1 from public.mensagens_whatsapp where id like k||'%') then raise exception 'inactive number';end if;
  execute 'reset role';perform set_config('iad.canais.result','{"email_owner":true,"wa_owner":true,"manager_history":true,"corporate_private":true,"cross_tenant_denied":true,"cas":true,"inactive_denied":true}',true);
 end $t$;
-select current_setting('iad.canais.result')::jsonb evidence;rollback;
+select current_setting('iad.canais.result')::jsonb evidence;
+
+do $email$
+declare a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();u uuid:=gen_random_uuid();v uuid:=gen_random_uuid();c uuid;d uuid;k text:=gen_random_uuid()::text;r jsonb;j jsonb;
+begin
+ insert into public.tenants(id,nome,ativo) values(a,'Mail A',true),(b,'Mail B',true);
+ insert into public.convites(email,tenant_id,papel) values(u||'@example.test',a,'usuario'),(v||'@example.test',b,'usuario');
+ insert into auth.users(id,email) values(u,u||'@example.test'),(v,v||'@example.test');
+ insert into public.caixas_email(tenant_id,dono_id,endereco,provedor,ativo) values(a,u,'a@example.test','gmail',true) returning id into c;
+ insert into public.caixas_email(tenant_id,dono_id,endereco,provedor,ativo) values(b,v,'b@example.test','gmail',true) returning id into d;
+ insert into public.emails(id,tenant_id,dono_id,caixa,direcao,assunto,thread,enviada_em) values(k,a,u,'a@example.test','entrada','Legado',k,now());
+ j:=jsonb_build_object('id',k,'tenant_id',a,'dono_id',u,'caixa','a@example.test','direcao','entrada','de','remetente@example.test','de_nome','','para','a@example.test','copia','','assunto','Mesmo ID','corpo','Histórico','thread',k,'responde_a','','enviada_em',now(),'estado','recebida');
+ execute 'set local role service_role';
+ r:=public.iad_email_receber(c,jsonb_build_array(j));if (r->>'confirmados')::int<>1 or (r->>'novos')::int<>0 then raise exception 'legacy replay';end if;
+ j:=j||jsonb_build_object('tenant_id',b,'dono_id',v,'caixa','b@example.test');
+ r:=public.iad_email_receber(d,jsonb_build_array(j));if (r->>'novos')::int<>1 then raise exception 'copy lost';end if;
+ r:=public.iad_email_receber(d,jsonb_build_array(j));if (r->>'novos')::int<>0 then raise exception 'duplicate';end if;
+ begin perform public.iad_email_receber(c,jsonb_build_array(j));raise exception 'wrong owner accepted';exception when invalid_parameter_value then null;end;
+ execute 'reset role';if (select count(*) from public.emails where coalesce(message_id,id)=k)<>2 then raise exception 'identity';end if;
+ execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',u::text,true);
+ if (select count(*) from public.emails where coalesce(message_id,id)=k)<>1 then raise exception 'email cross tenant';end if;
+ execute 'reset role';perform set_config('iad.email.scope','{"legacy_preserved":true,"same_message_two_mailboxes":true,"idempotent":true,"wrong_owner_denied":true,"isolated":true}',true);
+end $email$;
+select current_setting('iad.email.scope')::jsonb email_evidence;
+
+rollback;

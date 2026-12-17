@@ -3752,7 +3752,7 @@
           /* Conversa nova começa a thread nela mesma: assim a resposta, que
              volta citando este id, encontra a conversa já formada. */
           thread: (conversa && conversa.chave) || id,
-          responde_a: ultima ? ultima.id : '',
+          responde_a: ultima ? (ultima.message_id || ultima.id) : '',
           enviada_em: new Date().toISOString(),
           contato_id: quem.id,
           conta_id: op.contaId,

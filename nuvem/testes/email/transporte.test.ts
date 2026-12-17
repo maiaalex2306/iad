@@ -16,6 +16,7 @@ const patches: any[] = [];
 const segredos: Record<string, string> = {};
 let filaDeEnvio: any[] = [];
 let gravados: any[] = [];
+let falharGravacao=false;
 
 function corpoDeUmEmail(id: string, de: string, assunto: string, texto: string) {
   const linhas = [
@@ -205,8 +206,9 @@ const fetchDeVerdade = globalThis.fetch;
     const guardada = m ? segredos[m[1]!] : '';
     return ok(guardada ? [{ senha_cifrada: guardada }] : []);
   }
-  if (u.includes('/rest/v1/emails') && op.method === 'POST') {
-    gravados = gravados.concat(JSON.parse(op.body)); return new Response('', { status: 201 });
+  if (u.includes('/rest/v1/rpc/iad_email_receber') && op.method === 'POST') {
+    if(falharGravacao)return new Response('fixture failure',{status:503});
+    const lote=JSON.parse(op.body);if(!lote.p_caixa)throw Error('caixa ausente');gravados=gravados.concat(lote.p_linhas);return ok({estado:'ok',confirmados:lote.p_linhas.length,novos:lote.p_linhas.length});
   }
   if (u.includes('/rest/v1/emails') && op.method === 'PATCH') {
     patches.push({ url: u, corpo: JSON.parse(op.body) }); return new Response(null, { status: 204 });
@@ -422,6 +424,11 @@ conferir('a caixa voltou a sem-credencial',
   patches.some((p) => p.corpo.estado === 'sem-credencial'),
   JSON.stringify(patches.map((p) => p.corpo)).slice(0, 200));
 
+console.log('\n13a. Falha de gravação não avança marcas');
+patches.length=0;falharGravacao=true;filaDeEnvio=[];
+r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
+conferir('a gravação recusada mantém UID/marcas',!patches.some(p=>p.corpo.marcas||p.corpo.ultimo_uid!==undefined));
+conferir('erro de recebimento explícito',corpo.caixas.some((c:any)=>c.erroAoReceber));falharGravacao=false;
 console.log('\n13. A senha continua sem aparecer');
 const tudo2 = JSON.stringify({ patches, gravados, segredos });
 conferir('nem a do Alexandre', !tudo2.includes('aaaabbbbccccdddd'));

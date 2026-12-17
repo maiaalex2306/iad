@@ -65,7 +65,7 @@ const CHAVE_MESTRA = Deno.env.get('EMAIL_CHAVE_MESTRA') || '';
    correção ou a versão de antes — e eu passei a tarde inteira sem saber, o
    que é pior do que o defeito. O carimbo volta em toda resposta e aparece na
    tela, e aí a pergunta "você republicou?" tem resposta em vez de palpite. */
-const VERSAO_DA_FUNCAO = '2026-12-17-escopo';
+const VERSAO_DA_FUNCAO = '2026-12-17-recibo-caixa';
 
 /* A lista tem de conter TODO cabeçalho que o app manda. O navegador pede
    permissão para eles antes de enviar o pedido de verdade (o "preflight"), e
@@ -315,21 +315,22 @@ async function alterar(caminho: string, corpo: unknown): Promise<boolean> {
 
 /* resolution=ignore-duplicates porque o Message-ID é a chave primária: a mesma
    mensagem reentregue pelo servidor vira no-op, não erro. */
-async function gravarEmails(linhas: Record<string, unknown>[]): Promise<number> {
+async function gravarEmails(caixaId: string, linhas: Record<string, unknown>[]): Promise<number> {
   if (!linhas.length) return 0;
-  const r = await fetch(URL_SUPABASE + '/rest/v1/emails', {
+  const r = await fetch(URL_SUPABASE + '/rest/v1/rpc/iad_email_receber', {
     method: 'POST',
     headers: {
       apikey: SERVICE, authorization: 'Bearer ' + SERVICE,
-      'content-type': 'application/json',
-      prefer: 'resolution=ignore-duplicates,return=minimal'
+      'content-type': 'application/json'
     },
-    body: JSON.stringify(linhas)
+    body: JSON.stringify({p_caixa:caixaId,p_linhas:linhas}), signal:AbortSignal.timeout(15000)
   });
   if (!r.ok) {
-    console.error('gravar e-mails falhou', r.status, await r.text().catch(() => ''));
-    return 0;
+    console.error('gravar e-mails falhou', r.status);
+    throw Error('Gravação de mensagens não confirmada; leitura será repetida.');
   }
+  const prova=await r.json().catch(()=>null);
+  if(prova?.estado!=='ok'||prova.confirmados!==linhas.length)throw Error('Recibo de gravação inválido; leitura será repetida.');
   return linhas.length;
 }
 
@@ -848,7 +849,7 @@ async function rodar(donoId?: string, tenantId?: string): Promise<Record<string,
       if (lidas.length) linha.pastas = lidas.join(', ');
       if (enviados) linha.achouEnviados = enviados;
       if (mensagens.length) {
-        linha.recebidos = await gravarEmails(mensagens.map((m) => ({
+        linha.recebidos = await gravarEmails(caixa.id,mensagens.map((m) => ({
           id: m.id, tenant_id: caixa.tenant_id, dono_id: caixa.dono_id, caixa: caixa.endereco,
           direcao: enderecoIgual(m.de, caixa.endereco) ? 'saida' : 'entrada',
           de: m.de, de_nome: m.deNome, para: m.para, copia: m.copia,

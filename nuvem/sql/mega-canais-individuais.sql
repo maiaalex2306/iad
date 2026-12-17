@@ -17,3 +17,28 @@ begin
 end $f$;
 revoke all on function public.iad_whatsapp_atribuir_numero(uuid,text,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.iad_whatsapp_atribuir_numero(uuid,text,uuid,uuid) to authenticated;
+
+-- Message-ID de transporte não é chave global de uma caixa.
+-- IDs antigos permanecem; uma segunda caixa recebe cópia própria.
+alter table public.emails add column message_id text;
+create unique index iad_emails_identidade_caixa on public.emails(tenant_id,dono_id,caixa,(coalesce(message_id,id))) where dono_id is not null;
+create function public.iad_email_receber(p_caixa uuid,p_linhas jsonb)
+returns jsonb language plpgsql security invoker set search_path='' as $f$
+declare c public.caixas_email;n int;
+begin
+ if jsonb_typeof(p_linhas) is distinct from 'array' or jsonb_array_length(p_linhas)>100 or octet_length(p_linhas::text)>8388608 then raise exception 'Lote inválido' using errcode='22023';end if;
+ select * into c from public.caixas_email where id=p_caixa and ativo for share;
+ if not found or not exists(select 1 from public.tenants where id=c.tenant_id and ativo) then raise exception 'Caixa inativa' using errcode='42501';end if;
+ if exists(select 1 from jsonb_array_elements(p_linhas) j where jsonb_typeof(j) is distinct from 'object' or coalesce(j->>'id','')='' or length(j->>'id')>1000 or (j->>'tenant_id') is distinct from c.tenant_id::text or (j->>'dono_id') is distinct from c.dono_id::text or (j->>'caixa') is distinct from c.endereco or coalesce(j->>'direcao','') not in ('entrada','saida') or (j->>'estado') is distinct from 'recebida') then raise exception 'Mensagem ou caixa inválida' using errcode='22023';end if;
+ -- Uma trava por caixa protege repetição concorrente. Chave física derivada
+ -- do tenant, dono, endereço e ID de transporte; não muda o ID no cabeçalho.
+ perform pg_advisory_xact_lock(hashtextextended(c.id::text,8197));
+ insert into public.emails(id,message_id,tenant_id,dono_id,caixa,direcao,de,de_nome,para,copia,assunto,corpo,thread,responde_a,enviada_em,estado)
+ select 'iad-mail-'||encode(sha256(convert_to(jsonb_build_array(c.tenant_id,c.dono_id,c.endereco,j->>'id')::text,'UTF8')),'hex'),j->>'id',c.tenant_id,c.dono_id,c.endereco,j->>'direcao',j->>'de',j->>'de_nome',j->>'para',j->>'copia',j->>'assunto',j->>'corpo',coalesce(nullif(j->>'thread',''),j->>'id'),j->>'responde_a',(j->>'enviada_em')::timestamptz,'recebida'
+ from jsonb_array_elements(p_linhas) j on conflict do nothing;
+ get diagnostics n=row_count;
+ if exists(select 1 from jsonb_array_elements(p_linhas) j where not exists(select 1 from public.emails x where x.tenant_id=c.tenant_id and x.dono_id=c.dono_id and x.caixa=c.endereco and coalesce(x.message_id,x.id)=j->>'id')) then raise exception 'Gravação não confirmada' using errcode='23505';end if;
+ return jsonb_build_object('estado','ok','confirmados',jsonb_array_length(p_linhas),'novos',n);
+end $f$;
+revoke all on function public.iad_email_receber(uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.iad_email_receber(uuid,jsonb) to service_role;
