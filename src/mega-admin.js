@@ -14,7 +14,7 @@
   const esc=U.esc;el.textContent='Carregando…';
   N.empresasParaFinders().then(empresas=>{
    if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
-   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option></select></label></div><div data-painel></div>';
+   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
    const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
    let seq=0;
    async function abrir(offset=0){
@@ -44,6 +44,11 @@
         if(!valid())return;N.contasParaGestao(tenant,d.busca,0).then(contas=>{if(!valid())return;if(!contas.length)return alert('Cadastre ou localize a conta em Cadastros → Contas antes de aceitar.');const dest=equipe.filter(x=>x.ativo&&['usuario','gestor'].includes(x.papel));if(!dest.length)return alert('Nenhum responsável ativo.');U.formulario('Aceitar oportunidade',[opc('conta','Conta',list(contas.slice(0,100))),opc('dono','Responsável',list(dest))],{},x=>{if(valid())gravar(call('iad_finder_aceitar',{p_id:r.id,p_conta:x.conta,p_dono:x.dono}));});}).catch(falha);
        });
       });
+     }else if(tab==='indicadores'){
+      const rows=await call('iad_indicadores_carteira');if(!valid())return;
+      const moeda=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+      const grupo=(d,title)=>'<h3>'+esc(title)+'</h3>'+tabela(['Nome','Total','Abertas','Em nutrição','Ganhas','Outros encerramentos','Valor aberto','Valor ganho informado','Ganhas sem valor'],rows.filter(r=>r.dimensao===d).map(r=>'<tr>'+cel(r.nome)+cel(r.total)+cel(r.abertas)+cel(r.nutricao)+cel(r.ganhas)+cel(r.encerradas_outras)+cel(moeda(r.valor_aberto))+cel(moeda(r.valor_ganho))+cel(r.ganhas_sem_valor)+'</tr>'));
+      out.innerHTML='<p>Carteira atual. Origem e responsável são visões diferentes do mesmo negócio; não some os totais entre elas. Valor ganho usa somente o valor final registrado.</p>'+grupo('empresa','Empresa')+grupo('responsavel','Por responsável atual')+grupo('finder','Por origem Finder');
      }else if(tab==='conexoes'){
       const [rows,equipe,finders]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant),todosFinders()]);if(!valid())return;
       out.innerHTML='<p>Cadastro de conexões e credenciais cifradas. A conexão só transporta dados após homologação do executor correspondente.</p><button class="btn alt mini" data-novo>+ Conexão</button>'+tabela(['Nome','Canal','Escopo','Credencial','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(r.canal)+cel(r.escopo)+cel(r.tem_segredo?'Protegida':'Não cadastrada')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
