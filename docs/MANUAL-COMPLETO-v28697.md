@@ -434,3 +434,16 @@ Valide modelo, ferramenta, resposta autenticada, consumo e limite antes de escal
 - Operador: teste e-mail, WhatsApp e IA autorizados; valide isolamento entre empresas/usuários, concorrência, falha de rede, reenvio e baixa.
 - Meça mediana e P95 de abertura, leitura, gravação e tempo do provedor com volume representativo. CPU e benchmark local não equivalem a latência real. Evite repetir importação/IA. Registre versão, duração, volume e erro sem segredos.
 - Concilie pendências CAS, preserve cópia e não limpe armazenamento. CI aprovada ou credencial salva não equivalem a operação real. Ative campanhas novas somente após validação externa e publicação.
+
+
+## Roteiro do gestor — implantação da própria empresa
+
+Primeiro acesso do gestor — roteiro obrigatório- Confirme sua empresa, papel Gestor e acesso. Revise dados cadastrais da empresa com o administrador geral; cadastre produtos, segmentos, fontes, contas e contatos autorizados.
+- Cadastros → Acessos e conexões → Equipe interna: reserve os vendedores e SDRs. Oriente criação de conta e confirme login. Cadastros → Finders: cadastre PF/PJ e, quando necessário, reserve acesso ao portal.
+- IA por empresa: selecione provedor, modelo rápido e principal; use BYOK com API própria, sem fallback global. Confirme resposta, consumo e limites. Não cole segredos em observações.
+- Conexões: cadastre e-mail e WhatsApp individuais do responsável, identificador e credencial protegida; valide envio, recebimento, titularidade e histórico. Cadastre LH com par exclusivo de chaves e endereço sem segredo. O suporte técnico provisiona a ponte Cloudflare; não altere campanhas anteriores.
+- Para SDRs que trabalham para um gestor, crie uma conexão LH distinta por SDR/campanha, escopo Usuário e selecione o gestor como responsável inicial (não a SDR). Nomeie a conexão com SDR e campanha. Configure o webhook correspondente no LH. O gestor recebe, revisa e usa Distribuir para ele próprio, outro gestor ou vendedor ativo da mesma empresa. A conexão e o payload preservam a origem recebida; a atribuição atual não deve substituir a origem. Campanha corporativa sem gestor específico fica na fila gerencial da empresa. Após importação iniciada, redistribua a oportunidade em Gestão de carteiras, não o recebimento.
+- Pipeline → Recebimentos LH: o destinatário revisa, prioriza e confirma Pipeline/Nutrição. Confira dossiê, histórico, próximo passo e indicadores. Faça uma entrega controlada por conexão antes de escalar.
+Disponibilidade: novos executores e publicação integrada ainda pendentes; não trate configuração ou reserva como homologação. Se uma etapa falhar, preserve dados e acione suporte com versão e erro, sem chaves.
+
+Cadastro completo: identificação, e-mail, telefone, WhatsApp, site, LinkedIn e endereço estruturado (CEP, logradouro, número, complemento, bairro, cidade, UF, país). Finders PF/PJ usam documentos e identificação correspondentes ao tipo; cadastro comercial não concede acesso ao portal. Dados ausentes são opcionais e não devem ser inventados.

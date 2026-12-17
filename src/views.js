@@ -6733,7 +6733,7 @@
         '<td class="tiny muted">' + esc(String(t.id).slice(0, 8)) + '…</td>' +
         '<td class="right" style="white-space:nowrap">' +
         '<button class="btn ghost mini" onclick="App.editarEmpresaNuvem(\'' + t.id + '\')"' +
-        ' data-ajuda="Corrige o nome e o CNPJ desta empresa.">Editar</button> ' +
+        ' data-ajuda="Edita identificação, canais corporativos e endereço desta empresa.">Editar</button> ' +
         /* Cada empresa tem a sua ponte: mesmo worker, endereço próprio. Sem
            isso as duas dividiriam o balde e a primeira a buscar levaria a
            prospecção da outra. */

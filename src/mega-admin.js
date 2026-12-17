@@ -57,7 +57,7 @@
      }else if(tab==='conexoes'){
       const [rows,equipe,finders]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant),todosFinders()]);if(!valid())return;
       out.innerHTML='<p>Cadastro de conexões e credenciais cifradas. A conexão só transporta dados após homologação do executor correspondente.</p><button class="btn alt mini" data-novo>+ Conexão</button>'+tabela(['Nome','Canal','Escopo','Credencial','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(r.canal)+cel(r.escopo)+cel(r.tem_segredo?'Protegida':'Não cadastrada')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
-      const editor=r=>{const owners=[{valor:'empresa:',rotulo:'Empresa — campanhas corporativas'}].concat(equipe.filter(x=>x.ativo).map(x=>({valor:'usuario:'+x.id,rotulo:'Usuário: '+x.nome})),finders.filter(x=>x.ativo).map(x=>({valor:'finder:'+x.id,rotulo:'Finder: '+x.nome})));
+      const editor=r=>{const owners=[{valor:'empresa:',rotulo:'Empresa — campanhas corporativas'}].concat(equipe.filter(x=>x.ativo).map(x=>({valor:'usuario:'+x.id,rotulo:(x.papel==='gestor'?'Gestor: ':'Usuário: ')+x.nome})),finders.filter(x=>x.ativo).map(x=>({valor:'finder:'+x.id,rotulo:'Finder: '+x.nome})));
        const campos=r?[]:[opc('owner','Escopo',owners),opc('canal','Canal',['lh','email','whatsapp'])];
        campos.push(campo('nome','Nome da conexão'),campo('identificador','Identificador externo'),campo('endereco','Endereço sem credencial'),campo('observacao','Observação','textarea'),campo('segredo','Credencial (em branco mantém)','password'),status());
        U.formulario(r?'Editar conexão':'Nova conexão',campos,{...r?.configuracao,nome:r?.nome||'',ativo:String(r?.ativo??true)},d=>{
@@ -67,7 +67,7 @@
      }else if(tab==='lh'){
       const [connections,equipe]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant)]);if(!valid())return;
       const conns=connections.filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);
-      out.innerHTML='<p>Recebimentos persistidos por conexão. Campanhas corporativas chegam primeiro ao gestor. Distribuir não cria oportunidade nem dá baixa na ponte.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Receber da ponte</button><button class="btn mini" type="button" data-fila'+(conns.length?'':' disabled')+'>Consultar fila</button></form><div data-lh></div>';
+      out.innerHTML='<p>Recebimentos persistidos por conexão. Campanhas corporativas chegam à gestão. Para SDR por gestor, use conexão individual cujo responsável seja o gestor. Distribua para si, outro gestor ou vendedor da empresa. Distribuir não cria oportunidade nem dá baixa na ponte.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Receber da ponte</button><button class="btn mini" type="button" data-fila'+(conns.length?'':' disabled')+'>Consultar fila</button></form><div data-lh></div>';
       const form=out.querySelector('form'),dest=out.querySelector('[data-lh]');let consulta=0;
       async function listar(receber,off=0){const id=form.elements.conexao.value,seq=++consulta,ok=()=>valid()&&seq===consulta&&form.elements.conexao.value===id;if(!id)return;dest.textContent='Consultando…';
        try{

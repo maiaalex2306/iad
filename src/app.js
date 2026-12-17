@@ -1597,6 +1597,11 @@
       alvo.querySelectorAll('[data-finder-editar]').forEach(b=>{b.onclick=()=>{if(valido())editarFinder(pagina[Number(b.dataset.finderEditar)]);};});
     }).catch(err=>{if(valido())alvo.textContent='Não foi possível carregar Finders: '+err.message;});
   }
+  function camposEmpresaSistema(){return [{"tipo":"secao","rotulo":"Identificação"},{"id":"nome","rotulo":"Nome fantasia / nome da empresa"},{"id":"razao_social","rotulo":"Razão social","largura":"metade"},{"id":"cnpj","rotulo":"CNPJ","largura":"metade"},{"id":"segmento","rotulo":"Segmento de atuação","largura":"metade"},{"id":"responsavel","rotulo":"Responsável comercial","largura":"metade"},{"tipo":"secao","rotulo":"Contato e presença digital"},{"id":"email","rotulo":"E-mail","tipo":"email","largura":"metade"},{"id":"telefone","rotulo":"Telefone","largura":"metade"},{"id":"whatsapp","rotulo":"WhatsApp","largura":"metade"},{"id":"site","rotulo":"Site","largura":"metade"},{"id":"linkedin","rotulo":"LinkedIn","largura":"metade"},{"tipo":"secao","rotulo":"Endereço"},{"id":"cep","rotulo":"CEP","largura":"metade"},{"id":"logradouro","rotulo":"Rua / Avenida / Logradouro","largura":""},{"id":"numero","rotulo":"Número","largura":"metade"},{"id":"complemento","rotulo":"Complemento","largura":"metade"},{"id":"bairro","rotulo":"Bairro","largura":"metade"},{"id":"cidade","rotulo":"Cidade","largura":"metade"},{"id":"uf","rotulo":"UF","largura":"metade"},{"id":"pais","rotulo":"País","largura":"metade"},{"id":"observacao","rotulo":"Observações","tipo":"textarea","largura":""}];}
+  function ajustarCamposFinder(dlg){
+    const tipo=dlg.querySelector('[name="tipo"]');
+    const ajustar=()=>{const pf=tipo.value==='PF';for(const id of ['cpf','cnpj','nome_fantasia','responsavel']){const el=dlg.querySelector('[name="'+id+'"]');const ocultar=id==='cpf'?!pf:pf;el.closest('label').style.display=ocultar?'none':'';}const nome=dlg.querySelector('[name="nome"]');nome.closest('label').querySelector('span').textContent=pf?'Nome completo':'Razão social';};tipo.addEventListener('change',ajustar);ajustar();
+  }
   function editarFinder(f){
     const ctx=contextoFinder(),N=global.IADNuvem;if(!ctx)return;
     const mostrar=function(empresas,valores){
@@ -1604,14 +1609,13 @@
       if(!f&&!empresas.length){alert('Nenhuma empresa ativa disponível.');return;}
       const campos=f?[]:[{id:'tenant_id',rotulo:'Empresa contratante',tipo:'select',opcoes:empresas.map(t=>({valor:t.id,rotulo:t.nome}))}];
       campos.push({id:'tipo',rotulo:'Tipo',tipo:'select',opcoes:[{valor:'PF',rotulo:'Pessoa física'},{valor:'PJ',rotulo:'Pessoa jurídica'}]},
-        {id:'nome',rotulo:'Nome / razão social'},{id:'email',rotulo:'E-mail',tipo:'email'},{id:'telefone',rotulo:'Telefone / WhatsApp'},
-        {id:'observacao',rotulo:'Observações',tipo:'textarea'},{id:'ativo',rotulo:'Situação do cadastro',tipo:'select',opcoes:[{valor:'true',rotulo:'Ativo'},{valor:'false',rotulo:'Inativo'}]});
+        {id:'nome',rotulo:'Nome / razão social'},...[{"id":"cpf","rotulo":"CPF","largura":"metade"},{"id":"cnpj","rotulo":"CNPJ","largura":"metade"},{"id":"nome_fantasia","rotulo":"Nome fantasia","largura":"metade"},{"id":"responsavel","rotulo":"Responsável comercial","largura":"metade"},{"tipo":"secao","rotulo":"Contato e presença digital"},{"id":"email","rotulo":"E-mail","tipo":"email","largura":"metade"},{"id":"telefone","rotulo":"Telefone","largura":"metade"},{"id":"whatsapp","rotulo":"WhatsApp","largura":"metade"},{"id":"site","rotulo":"Site","largura":"metade"},{"id":"linkedin","rotulo":"LinkedIn","largura":"metade"},{"tipo":"secao","rotulo":"Endereço"},{"id":"cep","rotulo":"CEP","largura":"metade"},{"id":"logradouro","rotulo":"Rua / Avenida / Logradouro","largura":""},{"id":"numero","rotulo":"Número","largura":"metade"},{"id":"complemento","rotulo":"Complemento","largura":"metade"},{"id":"bairro","rotulo":"Bairro","largura":"metade"},{"id":"cidade","rotulo":"Cidade","largura":"metade"},{"id":"uf","rotulo":"UF","largura":"metade"},{"id":"pais","rotulo":"País","largura":"metade"},{"id":"observacao","rotulo":"Observações","tipo":"textarea","largura":""}],{id:'ativo',rotulo:'Situação do cadastro',tipo:'select',opcoes:[{valor:'true',rotulo:'Ativo'},{valor:'false',rotulo:'Inativo'}]});
       U.formulario(f?'Editar Finder':'Novo Finder',campos,valores,function(d){
         if(contextoFinder()!==ctx)return;
         N.salvarFinder(f&&f.id,Object.assign({},d,{ativo:d.ativo==='true'})).then(()=>{if(contextoFinder()===ctx)pintarFinders();}).catch(err=>{
           if(contextoFinder()===ctx){alert('Não foi possível salvar: '+err.message);mostrar(empresas,d);}
         });
-      },dlg=>{dlg.querySelector('[name="nome"]').required=true;dlg.querySelector('[name="nome"]').maxLength=200;});
+      },dlg=>{dlg.querySelector('[name="nome"]').required=true;dlg.querySelector('[name="nome"]').maxLength=200;ajustarCamposFinder(dlg);});
     };
     if(f)mostrar([],Object.assign({},f,{ativo:String(f.ativo)}));
     else N.empresasParaFinders().then(empresas=>mostrar(empresas||[],{tipo:'PF',ativo:'true',tenant_id:empresas?.[0]?.id})).catch(e=>{if(contextoFinder()===ctx)alert(e.message);});
@@ -7954,13 +7958,10 @@
 
     editarEmpresaNuvem: function (id) {
       const t = (empresasNuvem || []).find(function (x) { return x.id === id; }) || {};
-      U.formulario('Editar empresa', [
-        { id: 'nome', rotulo: 'Nome', tipo: 'text', padrao: t.nome || '' },
-        { id: 'cnpj', rotulo: 'CNPJ', tipo: 'text', padrao: t.cnpj || '' }
-      ], {}, function (d) {
+      U.formulario('Editar empresa', camposEmpresaSistema(), t, function (d) {
         const nome = (d.nome || '').trim();
         if (!nome) { alert('A empresa precisa de um nome.'); return; }
-        global.IADNuvem.definirDadosDaEmpresa(id, nome, d.cnpj)
+        global.IADNuvem.definirDadosDaEmpresa(id, nome, d.cnpj, d)
           .then(function () { empresasNuvem = null; perfisNuvem = null; pintarUsuariosNuvem(true); })
           .catch(function (e) { alert('Não foi possível gravar: ' + e.message); });
       });
@@ -7993,12 +7994,9 @@
     recarregarUsuariosNuvem: function () { perfisNuvem = null; pintarUsuariosNuvem(true); },
 
     novaEmpresaNuvem: function () {
-      U.formulario('Nova empresa', [
-        { id: 'nome', rotulo: 'Nome da empresa' },
-        { id: 'cnpj', rotulo: 'CNPJ' }
-      ], {}, function (d) {
+      U.formulario('Nova empresa', camposEmpresaSistema(), {}, function (d) {
         if (!d.nome) return;
-        global.IADNuvem.criarEmpresa(d.nome, d.cnpj)
+        global.IADNuvem.criarEmpresa(d.nome, d.cnpj, d)
           .then(function () { perfisNuvem = null; pintarUsuariosNuvem(true); })
           .catch(function (e) { alert('Não foi possível criar a empresa: ' + e.message); });
       });
@@ -12498,6 +12496,8 @@
       { tipo: 'secao', rotulo: 'Canais corporativos',
         ajuda: 'Telefone da empresa, não o celular pessoal do contato. Consulta CNPJ e CEP disponível nos botões inferiores.' },
       { id: 'telefone', rotulo: 'Telefone corporativo', largura: 'metade' },
+      { id: 'email', rotulo: 'E-mail corporativo', tipo: 'email', largura: 'metade' },
+      { id: 'whatsapp', rotulo: 'WhatsApp corporativo', largura: 'metade' },
       { id: 'site', rotulo: 'Site oficial', largura: 'metade' },
       { id: 'linkedin', rotulo: 'LinkedIn da empresa', largura: 'metade',
         placeholder: 'linkedin.com/company/...' },
