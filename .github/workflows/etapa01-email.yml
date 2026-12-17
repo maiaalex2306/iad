@@ -21,3 +21,5 @@ jobs:
           deno-version: v2.x
       - run: deno check nuvem/funcoes/email/index.ts
       - run: deno test nuvem/funcoes/email/escopo_test.ts
+      - run: deno run --allow-read nuvem/testes/email/mime.test.ts
+      - run: deno run --allow-read nuvem/testes/email/transporte.test.ts
