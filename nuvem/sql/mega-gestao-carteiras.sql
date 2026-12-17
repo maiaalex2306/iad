@@ -49,7 +49,7 @@ create function public.iad_atribuir_finder(p_tenant uuid,p_oportunidade text,p_f
 returns jsonb language plpgsql security definer set search_path='' as $f$
 declare anterior uuid; u uuid:=auth.uid();
 begin
- if u is null or not ((select public.sou_admin()) or ((select public.sou_gestor()) and p_tenant=(select public.meu_tenant()))) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ if u is null or not coalesce((select public.sou_admin()) or ((select public.sou_gestor()) and p_tenant=(select public.meu_tenant())),false) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
  if not exists(select 1 from public.tenants where id=p_tenant and ativo) then raise exception 'Empresa inativa' using errcode='42501';end if;
  perform 1 from public.oportunidades where tenant_id=p_tenant and id=p_oportunidade for update;
  if not found then return jsonb_build_object('estado','inacessivel');end if;
@@ -72,7 +72,7 @@ create function public.iad_distribuir_oportunidade(p_tenant uuid,p_oportunidade 
 returns jsonb language plpgsql security definer set search_path='' as $f$
 declare op public.oportunidades%rowtype; destino public.perfis%rowtype; rev bigint; u uuid:=auth.uid();
 begin
- if u is null or not ((select public.sou_admin()) or ((select public.sou_gestor()) and p_tenant=(select public.meu_tenant()))) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ if u is null or not coalesce((select public.sou_admin()) or ((select public.sou_gestor()) and p_tenant=(select public.meu_tenant())),false) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
  if not exists(select 1 from public.tenants where id=p_tenant and ativo) then raise exception 'Empresa inativa' using errcode='42501';end if;
  select * into destino from public.perfis where id=p_destino and tenant_id=p_tenant and ativo and papel in ('usuario','gestor') for share;
  if not found then raise exception 'Responsável inválido ou inativo' using errcode='42501';end if;
