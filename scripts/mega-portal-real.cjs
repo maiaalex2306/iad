@@ -39,6 +39,14 @@ async function main(){
   browser=await chromium.launch({headless:true});const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/finder.html');
   await page.locator('#acesso [name=email]').fill(ea);await page.locator('#acesso [name=senha]').fill(password);
   const start=Date.now();await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.locator('#painel').waitFor({state:'visible',timeout:15000});const loginMs=Date.now()-start;
+  await page.getByRole('button',{name:'Gerenciar conexões'}).click();await page.locator('#conexoes').waitFor({state:'visible'});
+  await page.locator('#conexao-form [name=nome]').fill('Ponte Finder fixture');await page.locator('#conexao-form [name=segredo]').fill('fixture-read-only');await page.getByRole('button',{name:'Salvar conexão'}).click();
+  await page.locator('#conexoes-status').filter({hasText:'Configuração gravada'}).waitFor();
+  const cn=await rpc('iad_conexoes',ut,{p_tenant:a});assert.equal(cn.length,1);assert.equal(cn[0].responsavel,fa);assert.equal(cn[0].escopo,'finder');assert.equal(cn[0].tem_segredo,true);assert.ok(!JSON.stringify(cn).includes('fixture-read-only'));
+  assert.equal((await rpc('iad_conexoes',xt,{p_tenant:a})).length,0);
+  assert.equal((await rpc('iad_conexoes',v.token,{p_tenant:a})).length,0);
+  assert.equal((await rpc('iad_conexao_salvar',v.token,{p_id:null,p_tenant:a,p_escopo:'usuario',p_responsavel:v.id,p_canal:'lh',p_nome:'Vendedor fixture',p_config:{},p_segredo:'fixture-vendedor',p_ativo:true})).estado,'ok');
+  assert.equal((await rpc('iad_conexoes',v.token,{p_tenant:a})).length,1);assert.equal((await rpc('iad_conexoes',ut,{p_tenant:a})).length,1);
   await page.locator('#entrada [name=titulo]').fill('Negócio real sintético');await page.locator('#entrada [name=empresa]').fill('Conta do vendedor');await page.locator('#entrada [name=notas]').fill('Histórico de teste');await page.getByRole('button',{name:'Enviar ao gestor'}).click();await page.getByRole('cell',{name:'Negócio real sintético'}).waitFor();
   const queue=await rpc('iad_finder_fila',g.token,{p_tenant:a,p_offset:0});assert.equal(queue.length,1);assert.equal(queue[0].finder_id,fa);
   assert.equal((await rpc('iad_finder_fila',h.token,{p_tenant:a,p_offset:0})).length,0);
@@ -49,7 +57,7 @@ async function main(){
   assert.equal((await ok('/rest/v1/oportunidades?select=id&id=eq.'+op.oportunidade_id,'GET',ut)).length,0);
   await page.reload();await page.locator('#acesso [name=email]').fill(ea);await page.locator('#acesso [name=senha]').fill(password);await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.getByRole('cell',{name:'Aceita pelo gestor'}).waitFor();
   await rpc('iad_finder_bloquear',g.token,{p_tenant:a,p_usuario:u.id,p_ativo:false});assert.ok((await call('/rest/v1/rpc/iad_finder_portal','POST',ut,{p_offset:0})).status>=400);
-  assert.deepEqual(errors,[]);console.log('MEGA_PORTAL_REAL_PASS '+JSON.stringify({roles:4,users:6,tenants:2,loginMs,realGoTrue:true,realPostgREST:true,chromium:true,acceptReplay:true,blockedToken:true,production:false}));
+  assert.deepEqual(errors,[]);console.log('MEGA_PORTAL_REAL_PASS '+JSON.stringify({roles:4,users:6,tenants:2,loginMs,realGoTrue:true,realPostgREST:true,chromium:true,acceptReplay:true,blockedToken:true,finderOwnConnection:true,sellerOwnConnection:true,secretNotExposed:true,production:false}));
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1;});
