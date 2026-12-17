@@ -57,7 +57,24 @@ async function main(){
   const ownWallet=await rpc('iad_finder_carteira_lh',ut,{p_etapa:'pipeline',p_offset:0});assert.equal(ownWallet.length,1);assert.equal(ownWallet[0].notas,'Nota de carteira própria');
   assert.equal((await rpc('iad_finder_carteira_lh',xt,{p_etapa:'todas',p_offset:0})).length,0);
   assert.equal((await rpc('iad_finder_fila',g.token,{p_tenant:a,p_offset:0})).length,0);
-  await item.locator('summary').click();page.once('dialog',dlg=>dlg.accept());await item.getByRole('button',{name:'Encaminhar ao gestor'}).click();
+  const mail=(await rpc('iad_finder_email_salvar',ut,{p_endereco:'finder-fixture@example.test',p_nome:'Finder fixture'})).id;
+  await ok('/rest/v1/caixas_email?id=eq.'+mail,'PATCH',service,{senha_em:new Date().toISOString()});
+  await page.getByRole('button',{name:'Consultar caixas',exact:true}).click();await page.getByRole('button',{name:'Habilitar envio',exact:true}).click();
+  await page.getByRole('button',{name:'Desativar envio',exact:true}).waitFor();
+  await page.locator('#mail-compose summary').click();await page.locator('#mail-enviar [name=para]').fill('recipient@example.test');await page.locator('#mail-enviar [name=assunto]').fill('Proposta fixture');await page.locator('#mail-enviar [name=corpo]').fill('Histórico por e-mail fixture');
+  page.once('dialog',dlg=>dlg.accept());await page.getByRole('button',{name:'Confirmar envio',exact:true}).click();
+  const emailItem=page.locator('#mail-lista details').filter({hasText:'Proposta fixture'});await emailItem.waitFor();await emailItem.locator('summary').click();
+  const mailrows=await rpc('iad_finder_emails',ut,{p_offset:0});assert.equal(mailrows.length,1);assert.equal(mailrows[0].estado,'fila');assert.equal((await rpc('iad_finder_emails',xt,{p_offset:0})).length,0);
+  await emailItem.getByRole('button',{name:'Vincular à carteira'}).click();await page.locator('#vinculo-dialog').waitFor({state:'visible'});await page.locator('#vinculo-busca [name=busca]').fill('Contato LH fixture');await page.locator('#vinculo-busca button').click();await page.locator('#vinculo-op option').waitFor();await page.getByRole('button',{name:'Confirmar vínculo'}).click();await page.locator('#vinculo-status').filter({hasText:'Vínculo gravado'}).waitFor();await page.getByRole('button',{name:'Cancelar',exact:true}).click();
+  const wa='fixture-'+crypto.randomUUID();await ok('/rest/v1/whatsapp_numeros','POST',service,{phone_number_id:wa,tenant_id:a,waba_id:'fixture-waba',numero:'5511990000000',ativo:true});
+  assert.equal((await rpc('iad_whatsapp_titular_salvar',g.token,{p_tenant:a,p_numero:wa,p_dono_anterior:null,p_finder_anterior:null,p_dono:null,p_finder:fa})).estado,'ok');
+  const waMsg={id:'wa-'+crypto.randomUUID(),phone_number_id:wa,waba_id:'fixture-waba',telefone:'5511991111111',telefone_curto:'91111111',nome_exibicao:'Contato fixture',direcao:'entrada',origem:'api',tipo:'text',texto:'Histórico WA fixture',midia_id:'',enviada_em:new Date().toISOString(),lida:false};
+  assert.equal((await rpc('iad_whatsapp_receber',service,{p_linhas:[waMsg]})).roteadas,1);
+  await page.getByRole('button',{name:'Consultar mensagens',exact:true}).click();const waItem=page.locator('#wa-lista details').filter({hasText:'5511991111111'});await waItem.waitFor();await waItem.locator('summary').click();await waItem.getByRole('button',{name:'Vincular à carteira'}).click();await page.locator('#vinculo-busca [name=busca]').fill('Contato LH fixture');await page.locator('#vinculo-busca button').click();await page.locator('#vinculo-op option').waitFor();await page.getByRole('button',{name:'Confirmar vínculo'}).click();await page.locator('#vinculo-status').filter({hasText:'Vínculo gravado'}).waitFor();await page.getByRole('button',{name:'Cancelar',exact:true}).click();
+  assert.equal((await rpc('iad_finder_whatsapp',xt,{p_offset:0})).length,0);
+  await item.locator('summary').click();await item.getByRole('button',{name:'Histórico de e-mail e WhatsApp'}).click();await item.locator('summary').filter({hasText:'Proposta fixture'}).waitFor();await item.locator('summary').filter({hasText:'whatsapp'}).waitFor();
+  assert.equal((await rpc('iad_finder_carteira_mensagens',ut,{p_conexao:cn[0].id,p_entrega:fixture.id,p_offset:0})).length,2);
+  page.once('dialog',dlg=>dlg.accept());await item.getByRole('button',{name:'Encaminhar ao gestor'}).click();
   await page.locator('#carteira-lista summary').filter({hasText:'Encaminhada'}).waitFor();
   assert.equal((await rpc('iad_finder_fila',g.token,{p_tenant:a,p_offset:0})).length,1);
   assert.equal((await rpc('iad_finder_carteira_lh',ut,{p_etapa:'pipeline',p_offset:0})).length,1);
@@ -71,7 +88,7 @@ async function main(){
   assert.equal((await ok('/rest/v1/oportunidades?select=id&id=eq.'+op.oportunidade_id,'GET',ut)).length,0);
   await page.reload();await page.locator('#acesso [name=email]').fill(ea);await page.locator('#acesso [name=senha]').fill(password);await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.getByRole('cell',{name:'Aceita pelo gestor'}).waitFor();
   await rpc('iad_finder_bloquear',g.token,{p_tenant:a,p_usuario:u.id,p_ativo:false});assert.ok((await call('/rest/v1/rpc/iad_finder_portal','POST',ut,{p_offset:0})).status>=400);
-  assert.deepEqual(errors,[]);console.log('MEGA_PORTAL_REAL_PASS '+JSON.stringify({roles:4,users:6,tenants:2,loginMs,realGoTrue:true,realPostgREST:true,chromium:true,acceptReplay:true,blockedToken:true,finderOwnConnection:true,sellerOwnConnection:true,secretNotExposed:true,finderDirectWallet:true,voluntaryForward:true,production:false}));
+  assert.deepEqual(errors,[]);console.log('MEGA_PORTAL_REAL_PASS '+JSON.stringify({roles:4,users:6,tenants:2,loginMs,realGoTrue:true,realPostgREST:true,chromium:true,acceptReplay:true,blockedToken:true,finderOwnConnection:true,sellerOwnConnection:true,secretNotExposed:true,finderDirectWallet:true,voluntaryForward:true,finderMailQueue:true,finderMailLink:true,finderWhatsAppLink:true,externalSmtp:false,externalMeta:false,production:false}));
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1;});

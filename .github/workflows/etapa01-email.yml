@@ -1,5 +1,7 @@
 name: Etapa 01 email scope
 on:
+  pull_request:
+    paths: ['nuvem/funcoes/email/**','nuvem/testes/email/**','.github/workflows/etapa01-email.yml']
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
     paths:
