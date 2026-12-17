@@ -26,3 +26,27 @@ jobs:
         with:
           bun-version: '1.3.0'
       - run: bun nuvem/testes/email/transporte.test.ts
+  authenticated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: supabase/setup-cli@v3
+      - name: Start disposable Supabase and install identity schema
+        run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
+          export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-09-bloqueio.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql; do
+            psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Check authenticated profile against real PostgREST
+        run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          export API_URL=http://127.0.0.1:54321
+          deno run --allow-net=127.0.0.1:54321 --allow-env=API_URL,ANON_KEY,SERVICE_ROLE_KEY nuvem/funcoes/email/escopo_local_smoke.ts
