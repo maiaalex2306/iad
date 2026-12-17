@@ -1,0 +1,36 @@
+name: LH real Auth concurrency — isolated
+on:
+  push:
+    branches: ['homolog/lh-concorrencia-real-20261217']
+permissions:
+  contents: read
+jobs:
+  concurrent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+      - name: Start disposable Supabase
+        run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
+      - name: Install base and candidate migrations
+        run: |
+          export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-05-gestor.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/migrations/20261210_lh_importacao_recibos.sql nuvem/migrations/20261210_lh_importacao_recibos_prova_visivel.sql nuvem/migrations/20261210_lh_recibo_prova_especifica_recuperacao.sql nuvem/migrations/20261210_lh_concorrencia_conta_pessoa.sql; do
+            psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f nuvem/testes/lh-importacao-recibos-homolog.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f nuvem/testes/lh-importacao-prova-visivel-homolog.sql
+      - name: Concurrent authenticated HTTP requests
+        run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          export API_URL=http://127.0.0.1:54321
+          export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          node scripts/lh-real-auth-concurrency.cjs
