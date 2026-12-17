@@ -36,7 +36,7 @@
    em vez de tentar, falhar e parecer defeito. */
 
 import { lerMensagem, dataISO } from './mime.ts';
-import { autorizarEmail, filtroCaixas, escopoFila, mensagemDaCaixa, type EscopoEmail } from './escopo.ts';
+import { autorizarEmail, escopoFila, mensagemDaCaixa, type EscopoEmail } from './escopo.ts';
 
 const URL_SUPABASE = Deno.env.get('SUPABASE_URL') || '';
 /* Formatos de chave novo e antigo, na mesma ordem das outras funções: o
@@ -285,7 +285,7 @@ interface Caixa {
   provedor: string; imap_servidor: string; imap_porta: number;
   smtp_servidor: string; smtp_porta: number; ultimo_uid: number; pastas: string;
   marcas: Record<string, { uid: number; validade: number }> | null;
-  ativo: boolean; envia: boolean;
+  ativo: boolean; envia: boolean; finder_id?:string|null;
 }
 
 /* ---------------- banco ---------------- */
@@ -337,6 +337,12 @@ async function gravarEmails(caixaId: string, linhas: Record<string, unknown>[]):
 /* O segredo de uma caixa, de onde estiver. A tabela primeiro: é onde a
    própria pessoa guardou. O mapa do painel depois, para não quebrar quem já
    estava funcionando por ele. */
+async function caixasAtivas(donoId?:string,tenantId?:string,endereco?:string):Promise<Caixa[]>{
+ const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_caixas_ativas',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_dono:donoId||null,p_tenant:tenantId||null,p_endereco:endereco||null}),signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error('Não foi possível confirmar as caixas autorizadas.');
+ const rows=await r.json();if(!Array.isArray(rows))throw Error('Resposta de caixas inválida.');
+ return rows.filter((c:Caixa)=>c.ativo&&(!donoId||c.dono_id===donoId)&&(!tenantId||c.tenant_id===tenantId)&&(!endereco||c.endereco===endereco));
+}
 async function senhaDaCaixa(caixa: Caixa, mapa: Record<string, string>): Promise<string> {
   const linhas = await consultar('segredos_email?select=senha_cifrada&caixa_id=eq.' + caixa.id);
   const guardada = (linhas[0] || {}).senha_cifrada || '';
@@ -350,6 +356,7 @@ async function senhaDaCaixa(caixa: Caixa, mapa: Record<string, string>): Promise
       throw new Error('a senha guardada não pôde ser lida; guarde-a de novo na tela "Minha caixa"');
     }
   }
+  if(caixa.finder_id)return ''; // sem fallback de credencial compartilhada
   return mapa[String(caixa.endereco || '').toLowerCase()] || mapa[caixa.endereco] || '';
 }
 
@@ -816,8 +823,7 @@ function montar(caixa: Caixa, msg: any): string {
 /* ---------------- a rodada ---------------- */
 async function rodar(donoId?: string, tenantId?: string): Promise<Record<string, unknown>> {
   const mapa = senhas();
-  const filtro = filtroCaixas(donoId, tenantId);
-  const caixas = await consultar('caixas_email?select=*&ativo=is.true' + filtro) as Caixa[];
+  const caixas=await caixasAtivas(donoId,tenantId);
 
   const relatorio: Record<string, unknown>[] = [];
 
@@ -890,7 +896,7 @@ async function rodar(donoId?: string, tenantId?: string): Promise<Record<string,
       await alterar('caixas_email?id=eq.' + caixa.id, { estado: 'erro', erro: motivo });
     }
 
-    if (caixa.envia !== false) {
+    if (!caixa.finder_id && caixa.envia !== false) {
       // Fila exige dono/empresa/caixa; mensagens legadas sem dono devem ser conciliadas antes do deploy.
       const fila = await consultar('emails?select=*&estado=eq.fila' +
         escopoFila(caixa) + '&order=enviada_em.asc&limit=20');
@@ -938,8 +944,7 @@ async function guardarSenha(donoId: string, endereco: string, senha: string, ten
   }
   if (!senha) return { erro: 'a senha veio vazia' };
 
-  const caixas = await consultar('caixas_email?select=*' + filtroCaixas(donoId, tenantId) +
-    '&endereco=eq.' + encodeURIComponent(endereco.toLowerCase())) as Caixa[];
+  const caixas=await caixasAtivas(donoId,tenantId,endereco.toLowerCase());
   const caixa = caixas[0];
   /* Só as caixas de quem chamou: o filtro por dono_id é o que impede alguém
      de gravar uma senha na caixa de outra pessoa — ou de descobrir, pela
@@ -954,6 +959,7 @@ async function guardarSenha(donoId: string, endereco: string, senha: string, ten
     return { erro: motivo };
   }
 
+  if(!(await caixasAtivas(donoId,tenantId,endereco.toLowerCase())).some(c=>c.id===caixa.id))return {erro:'Acesso à caixa revogado.'};
   if (!(await gravarSegredo(caixa.id, await cifrar(senha)))) {
     return { erro: 'a senha foi aceita pela caixa, mas não consegui guardá-la' };
   }
@@ -963,8 +969,7 @@ async function guardarSenha(donoId: string, endereco: string, senha: string, ten
 }
 
 async function esquecerSenha(donoId: string, endereco: string, tenantId?: string): Promise<Record<string, unknown>> {
-  const caixas = await consultar('caixas_email?select=id,endereco' + filtroCaixas(donoId, tenantId) +
-    '&endereco=eq.' + encodeURIComponent(endereco.toLowerCase())) as Caixa[];
+  const caixas=await caixasAtivas(donoId,tenantId,endereco.toLowerCase());
   const caixa = caixas[0];
   if (!caixa) return { erro: 'não achei esta caixa entre as suas' };
   await apagarSegredo(caixa.id);

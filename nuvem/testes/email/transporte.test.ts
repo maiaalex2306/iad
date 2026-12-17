@@ -172,6 +172,7 @@ const fetchDeVerdade = globalThis.fetch;
 (globalThis as any).fetch = async (url: string, op: any = {}) => {
   const u = String(url);
   const ok = (dados: any) => new Response(JSON.stringify(dados), { status: 200, headers: { 'content-type': 'application/json' } });
+  if(u.includes('/rest/v1/rpc/iad_email_caixas_ativas')&&op.method==='POST'){const q=JSON.parse(op.body);return ok([CAIXA,CAIXA2].filter(c=>c.ativo&&(!q.p_dono||c.dono_id===q.p_dono)&&(!q.p_tenant||c.tenant_id===q.p_tenant)&&(!q.p_endereco||c.endereco===q.p_endereco)));}
   if (u.includes('/rest/v1/caixas_email') && (!op.method || op.method === 'GET')) {
     /* Os filtros valem de verdade. Um banco de mentira que devolve a mesma
        coisa para qualquer consulta transforma em "ok" justamente os testes

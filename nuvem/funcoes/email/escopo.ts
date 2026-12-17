@@ -15,7 +15,14 @@ export async function autorizarEmail(base:string, chave:string, auth:string, htt
   if(!perfil.ok)return {ok:false,erro:'acesso não autorizado'};
   const rows=await perfil.json();
   const p=Array.isArray(rows)&&rows.length===1?rows[0]:null;
-  if(!p||p.id!==u.id||p.ativo!==true||!['admin','gestor','usuario'].includes(p.papel))return {ok:false,erro:'acesso não autorizado'};
+  if(!p||p.id!==u.id)return {ok:false,erro:'acesso não autorizado'};
+  if(p.papel==='finder'&&p.ativo===false&&p.tenant_id===null){
+   const r=await http(base+'/rest/v1/rpc/iad_finder_email_contexto',{method:'POST',headers:{...headers,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(6500)});
+   if(!r.ok)return {ok:false,erro:'Finder não autorizado'};
+   const f=await r.json();if(f?.usuario_id!==u.id||!uuid(f.tenant_id)||!uuid(f.finder_id))return {ok:false,erro:'Finder não autorizado'};
+   return {ok:true,donoId:u.id,tenantId:f.tenant_id};
+  }
+  if(p.ativo!==true||!['admin','gestor','usuario'].includes(p.papel))return {ok:false,erro:'acesso não autorizado'};
   if(p.papel==='admin')return {ok:true,donoId:u.id};
   if(!uuid(p.tenant_id)||p.tenants?.ativo!==true)return {ok:false,erro:'empresa não autorizada'};
   return {ok:true,donoId:u.id,tenantId:p.tenant_id};

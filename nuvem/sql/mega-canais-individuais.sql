@@ -21,6 +21,62 @@ end $f$;
 revoke all on function public.iad_whatsapp_atribuir_numero(uuid,text,uuid,uuid) from public,anon,authenticated;
 grant execute on function public.iad_whatsapp_atribuir_numero(uuid,text,uuid,uuid) to authenticated;
 
+
+-- Caixa Finder: representante autenticado, recebimento pelo executor existente.
+alter table public.caixas_email add column finder_id uuid;
+alter table public.caixas_email add constraint iad_caixa_finder_tenant foreign key(tenant_id,finder_id) references public.finders(tenant_id,id) on delete restrict;
+alter table public.caixas_email add constraint iad_caixa_finder_recebe check(finder_id is null or (envia is false and provedor='gmail' and imap_servidor='' and smtp_servidor=''));
+create function public.iad_finder_email_contexto()
+returns jsonb language plpgsql stable security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ return jsonb_build_object('usuario_id',m.usuario_id,'tenant_id',m.tenant_id,'finder_id',m.finder_id);
+end $f$;
+create function public.iad_finder_email_salvar(p_endereco text,p_nome text)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;cid uuid;email text:=lower(btrim(coalesce(p_endereco,'')));
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ if length(email)>254 or email!~'^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' or length(coalesce(p_nome,''))>160 then raise exception 'E-mail inválido' using errcode='22023';end if;
+ insert into public.caixas_email(tenant_id,dono_id,finder_id,endereco,nome_exibicao,provedor,imap_servidor,smtp_servidor,imap_porta,smtp_porta,pastas,envia,ativo)
+ values(m.tenant_id,m.usuario_id,m.finder_id,email,coalesce(p_nome,''),'gmail','','',993,465,'INBOX',false,true)
+ on conflict(dono_id,endereco) do update set nome_exibicao=excluded.nome_exibicao,ativo=true where caixas_email.tenant_id=m.tenant_id and caixas_email.finder_id=m.finder_id returning id into cid;
+ if cid is null then raise exception 'Caixa inacessível' using errcode='42501';end if;
+ return jsonb_build_object('estado','ok','id',cid);
+end $f$;
+create function public.iad_finder_email_caixas()
+returns table(id uuid,endereco text,nome_exibicao text,estado text,erro text,ultima_leitura timestamptz,ativo boolean,tem_senha boolean)
+language plpgsql stable security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ return query select c.id,c.endereco,c.nome_exibicao,c.estado,c.erro,c.ultima_leitura,c.ativo,c.senha_em is not null
+ from public.caixas_email c where c.tenant_id=m.tenant_id and c.dono_id=m.usuario_id and c.finder_id=m.finder_id order by c.endereco,c.id;
+end $f$;
+create function public.iad_finder_emails(p_offset int default 0)
+returns table(id text,caixa text,direcao text,de text,para text,assunto text,corpo text,enviada_em timestamptz)
+language plpgsql stable security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ return query select e.id,e.caixa,e.direcao,e.de,e.para,e.assunto,e.corpo,e.enviada_em
+ from public.emails e join public.caixas_email c on c.tenant_id=e.tenant_id and c.dono_id=e.dono_id and c.endereco=e.caixa
+ where e.tenant_id=m.tenant_id and e.dono_id=m.usuario_id and c.finder_id=m.finder_id order by e.enviada_em desc,e.id limit 101 offset greatest(coalesce(p_offset,0),0);
+end $f$;
+-- Apenas executor de serviço; cron também respeita revogação.
+create function public.iad_email_caixas_ativas(p_dono uuid default null,p_tenant uuid default null,p_endereco text default null)
+returns setof public.caixas_email language sql stable security definer set search_path='' as $f$
+ select c.* from public.caixas_email c join public.tenants t on t.id=c.tenant_id and t.ativo join public.perfis p on p.id=c.dono_id
+ where c.ativo and (p_dono is null or c.dono_id=p_dono) and (p_tenant is null or c.tenant_id=p_tenant) and (p_endereco is null or c.endereco=p_endereco)
+ and ((c.finder_id is null and p.ativo and (p.papel='admin' or (p.papel in ('usuario','gestor') and p.tenant_id=c.tenant_id))) or
+ (c.finder_id is not null and p.papel='finder' and not p.ativo and p.tenant_id is null and exists(select 1 from iad_gestao_interno.finder_membros m join public.finders f on f.id=m.finder_id and f.tenant_id=m.tenant_id and f.ativo join auth.users u on u.id=m.usuario_id and u.email_confirmed_at is not null and lower(u.email)=m.email where m.usuario_id=c.dono_id and m.tenant_id=c.tenant_id and m.finder_id=c.finder_id and m.ativo)))
+ order by c.id
+$f$;
+revoke all on function public.iad_finder_email_contexto(),public.iad_finder_email_salvar(text,text),public.iad_finder_email_caixas(),public.iad_finder_emails(int),public.iad_email_caixas_ativas(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.iad_finder_email_contexto(),public.iad_finder_email_salvar(text,text),public.iad_finder_email_caixas(),public.iad_finder_emails(int) to authenticated;
+grant execute on function public.iad_email_caixas_ativas(uuid,uuid,text) to service_role;
+
 -- Message-ID de transporte não é chave global de uma caixa.
 -- IDs antigos permanecem; uma segunda caixa recebe cópia própria.
 alter table public.emails add column message_id text;
@@ -31,7 +87,7 @@ declare c public.caixas_email;n int;
 begin
  if jsonb_typeof(p_linhas) is distinct from 'array' or jsonb_array_length(p_linhas)>100 or octet_length(p_linhas::text)>8388608 then raise exception 'Lote inválido' using errcode='22023';end if;
  select * into c from public.caixas_email where id=p_caixa and ativo for share;
- if not found or not exists(select 1 from public.tenants where id=c.tenant_id and ativo) then raise exception 'Caixa inativa' using errcode='42501';end if;
+ if not found or not exists(select 1 from public.iad_email_caixas_ativas(c.dono_id,c.tenant_id,c.endereco) x where x.id=c.id) then raise exception 'Caixa inativa' using errcode='42501';end if;
  if exists(select 1 from jsonb_array_elements(p_linhas) j where jsonb_typeof(j) is distinct from 'object' or coalesce(j->>'id','')='' or length(j->>'id')>1000 or (j->>'tenant_id') is distinct from c.tenant_id::text or (j->>'dono_id') is distinct from c.dono_id::text or (j->>'caixa') is distinct from c.endereco or coalesce(j->>'direcao','') not in ('entrada','saida') or (j->>'estado') is distinct from 'recebida') then raise exception 'Mensagem ou caixa inválida' using errcode='22023';end if;
  -- Uma trava por caixa protege repetição concorrente. Chave física derivada
  -- do tenant, dono, endereço e ID de transporte; não muda o ID no cabeçalho.

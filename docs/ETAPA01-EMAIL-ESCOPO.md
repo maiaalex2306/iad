@@ -11,3 +11,7 @@ Workflow 50074738075: dois jobs concluídos com sucesso, incluindo GoTrue/PostgR
 
 ## Recebimento individual por caixa — candidata
 A RPC iad_email_receber confirma cada mensagem pelo tenant, dono, endereço e Message-ID. IDs legados são preservados; uma mensagem recebida em duas caixas gera duas cópias independentes. A marca IMAP só avança após prova de persistência. O cabeçalho In-Reply-To usa o Message-ID original. Requer instalação coordenada do SQL mega-canais-individuais e da função; não publicar isoladamente. O teste de transporte inclui falha de gravação sem avanço das marcas.
+
+
+## Recebimento Finder — candidata
+O portal oferece Minha caixa (Gmail/Google Workspace com senha de aplicativo) usando o mesmo executor IMAP e cofre de senhas. Caixa vinculada ao representante autenticado; cron e recebimento verificam vínculo ativo e tenant. Sem fallback de senha de outra caixa. Somente recebimento; envio, provedores adicionais e teste real ainda não homologados. Não aplicar SQL ou Edge Function isoladamente.

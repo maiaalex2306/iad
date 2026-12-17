@@ -44,3 +44,16 @@ Deno.test('same address, different owner or company cannot be dispatched',()=>{
  const q=new URLSearchParams(escopoFila(box).slice(1));assert.equal(q.get('tenant_id'),'eq.'+a);assert.equal(q.get('dono_id'),'eq.'+u);assert.equal(q.get('caixa'),'eq.'+box.endereco);
  assert.equal(filtroCaixas(u,a),'&dono_id=eq.'+u+'&tenant_id=eq.'+a);assert.equal(filtroCaixas(),'');
 });
+
+Deno.test('Finder autenticado requer vínculo confirmado; não usa tenant fornecido pelo cliente',async()=>{
+ for(const allowed of [true,false]){
+ const http=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+  assert.equal(new Headers(init?.headers).get('authorization'),token);
+  const path=String(input);if(path.endsWith('/auth/v1/user'))return Response.json({id:u});
+  if(path.includes('/perfis?'))return Response.json([{id:u,papel:'finder',ativo:false,tenant_id:null}]);
+  assert.ok(path.endsWith('/rpc/iad_finder_email_contexto'));assert.equal(init?.method,'POST');
+  return allowed?Response.json({usuario_id:u,tenant_id:a,finder_id:v}):Response.json({message:'denied'},{status:403});
+ }) as typeof fetch;
+ assert.equal((await autorizarEmail(base,chave,token,http)).ok,allowed);
+ }
+});
