@@ -22,4 +22,7 @@ jobs:
       - run: deno check nuvem/funcoes/email/index.ts
       - run: deno test nuvem/funcoes/email/escopo_test.ts
       - run: deno run --allow-read nuvem/testes/email/mime.test.ts
-      - run: deno run --allow-read nuvem/testes/email/transporte.test.ts
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.0'
+      - run: bun nuvem/testes/email/transporte.test.ts
