@@ -726,10 +726,10 @@ Deno.serve(async req=>{
   const identity=await fetch(url+'/auth/v1/user',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
   if(!identity.ok)return output({error:'AUTH_REQUIRED'},401,origin);
   const user=await identity.json();if(!/^[0-9a-f-]{36}$/i.test(String(user?.id||'')))return output({error:'AUTH_REQUIRED'},401,origin);
-  const profileRes=await fetch(url+'/rest/v1/perfis?select=tenant_id,papel,ativo&id=eq.'+encodeURIComponent(user.id)+'&limit=1',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
+  const profileRes=await fetch(url+'/rest/v1/perfis?select=id,tenant_id,papel,ativo,tenants!perfis_tenant_id_fkey(ativo)&id=eq.'+encodeURIComponent(user.id)+'&limit=1',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
   if(!profileRes.ok)return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
   const profile=(await profileRes.json())?.[0];
-  if(!profile||profile.ativo===false||!['usuario','gestor','admin'].includes(profile.papel)||(!profile.tenant_id&&profile.papel!=='admin'))
+  if(!profile||profile.id!==user.id||profile.ativo!==true||!['usuario','gestor','admin'].includes(profile.papel)||(!profile.tenant_id&&profile.papel!=='admin')||(profile.tenant_id&&profile.tenants?.ativo!==true))
    return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
   // Release pilot: only an authenticated tenant admin may spend provider credits
   // in the production project. Homologation remains available to normal users.

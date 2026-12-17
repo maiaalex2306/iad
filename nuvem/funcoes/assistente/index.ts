@@ -2918,7 +2918,7 @@ async function conferirChamador(req: Request): Promise<Chamador> {
   let r: Response;
   try {
     r = await fetch(URL_SUPABASE + '/auth/v1/user', {
-      headers: { apikey: ANON, authorization: auth }
+      headers: { apikey: ANON, authorization: auth }, signal: AbortSignal.timeout(6500)
     });
   } catch {
     return { ok: false, erro: 'A função não conseguiu falar com o serviço de login do próprio projeto.' };
@@ -2926,7 +2926,22 @@ async function conferirChamador(req: Request): Promise<Chamador> {
 
   if (r.ok) {
     const u = await r.json().catch(() => null);
-    if (u && u.id) return { ok: true };
+    if (u && typeof u.id === 'string' && /^[0-9a-f-]{36}$/i.test(u.id)) {
+      try {
+        const perfilRes = await fetch(URL_SUPABASE + '/rest/v1/perfis?id=eq.' + encodeURIComponent(u.id) +
+          '&select=id,papel,ativo,tenant_id,tenants!perfis_tenant_id_fkey(ativo)&limit=1', {
+          headers: { apikey: ANON, authorization: auth }, signal: AbortSignal.timeout(6500)
+        });
+        const perfis = perfilRes.ok ? await perfilRes.json() : [];
+        const perfil = Array.isArray(perfis) && perfis.length === 1 ? perfis[0] : null;
+        if (perfil && perfil.id === u.id && perfil.ativo === true &&
+          ['admin', 'gestor', 'usuario'].includes(perfil.papel) &&
+          (perfil.papel === 'admin' || (perfil.tenant_id && perfil.tenants?.ativo === true))) {
+          return { ok: true };
+        }
+      } catch { /* falha fechada: nunca consumir IA sem confirmar autorização */ }
+      return { ok: false, erro: 'Seu perfil ou empresa não está autorizado a utilizar a IA.' };
+    }
     return { ok: false, erro: 'O serviço de login respondeu sem identificar a pessoa.' };
   }
 
