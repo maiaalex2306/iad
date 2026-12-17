@@ -25,8 +25,8 @@ begin
  -- Uma conexão serializa suas gravações, não outras empresas/conexões.
  perform pg_advisory_xact_lock(hashtextextended(p_conexao::text,7612));
  if exists(select 1 from jsonb_array_elements(p_itens) x join iad_gestao_interno.lh_entradas e on e.conexao_id=p_conexao and e.entrega_id=x->>'id' where e.dados is distinct from x) then raise exception 'Entrega conflitante' using errcode='23505';end if;
- insert into iad_gestao_interno.lh_entradas(conexao_id,entrega_id,tenant_id,dados)
- select distinct p_conexao,x->>'id',c.tenant_id,x from jsonb_array_elements(p_itens) x on conflict(conexao_id,entrega_id) do nothing;
+ insert into iad_gestao_interno.lh_entradas(conexao_id,entrega_id,tenant_id,dados,destino)
+ select distinct p_conexao,x->>'id',c.tenant_id,x,case when c.escopo='usuario' then c.responsavel else null end from jsonb_array_elements(p_itens) x on conflict(conexao_id,entrega_id) do nothing;
  get diagnostics novos=row_count;
  select count(distinct x->>'id') into total from jsonb_array_elements(p_itens) x;
  return jsonb_build_object('estado','ok','novos',novos,'confirmados',total);
@@ -42,7 +42,7 @@ language sql stable security definer set search_path='' as $f$
  where e.tenant_id=p_tenant and e.conexao_id=p_conexao and auth.uid() is not null
  and (iad_gestao_interno.gestor_tenant(p_tenant) or
   (c.ativo and c.escopo<>'empresa' and iad_gestao_interno.pode_conexao(c.tenant_id,c.escopo,c.responsavel)) or
-  (e.destino=auth.uid() and p_tenant=public.meu_tenant()))
+  (c.ativo and e.destino=auth.uid() and p_tenant=public.meu_tenant()))
  order by e.recebido_em desc,e.entrega_id limit 101 offset greatest(coalesce(p_offset,0),0)
 $f$;
 revoke all on function public.iad_lh_fila(uuid,uuid,int) from public,anon,authenticated;
