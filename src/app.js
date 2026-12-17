@@ -565,7 +565,7 @@
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
       else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
-      else { pintarUsuariosNuvem(); pintarFinders(); }
+      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
          página nenhuma tinha esse gancho — sem esta linha o microfone é um
@@ -1603,6 +1603,56 @@
     };
     if(f)mostrar([],Object.assign({},f,{ativo:String(f.ativo)}));
     else N.empresasParaFinders().then(empresas=>mostrar(empresas||[],{tipo:'PF',ativo:'true',tenant_id:empresas?.[0]?.id})).catch(e=>{if(contextoFinder()===ctx)alert(e.message);});
+  }
+
+  function pintarGestaoCarteiras(){
+    const el=document.getElementById('gestao-carteiras'),ctx=contextoFinder(),N=global.IADNuvem;
+    if(!el||!ctx)return;
+    const e=U.esc,token={};el.__gestao=token;
+    const valido=()=>document.getElementById('gestao-carteiras')===el&&el.__gestao===token&&contextoFinder()===ctx;
+    const falha=err=>{if(valido())el.textContent='Não foi possível carregar gestão: '+err.message;};
+    N.empresasParaFinders().then(empresas=>{
+      if(!valido())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
+      el.innerHTML='<p>Origem do negócio e responsável comercial são informações independentes.</p><div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('')+'</select></label></div><div data-gestao-corpo></div>';
+      const emp=el.querySelector('[data-empresa]'),corpo=el.querySelector('[data-gestao-corpo]');
+      const local=A.atual();if(local&&empresas.some(t=>t.id===local.tenantId))emp.value=local.tenantId;
+      let seq=0;
+      async function abrir(){
+        const tenant=emp.value,versao=++seq,atual=()=>valido()&&seq===versao&&emp.value===tenant;
+        corpo.textContent='Carregando…';
+        try{
+          const [equipe,primeiros]=await Promise.all([N.equipeComercial(tenant),N.findersParaGestao(tenant,0)]);
+          let finders=primeiros;for(let off=500;finders.length===off;off+=500){if(!atual())return;const lote=await N.findersParaGestao(tenant,off);finders=finders.concat(lote);if(lote.length<500)break;}
+          if(!atual())return;
+          const nomes=(arr)=>arr.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('');
+          corpo.innerHTML='<form class="row" data-filtro><label>Carteira <select name="filtro"><option value="todos">Todas</option><option value="finders">Todos os Finders (origem)</option><option value="sem_finder">Sem origem Finder</option><option value="finder">Um Finder</option><option value="responsavel">Um responsável</option></select></label><label>Finder <select name="finder"><option value="">Selecione</option>'+nomes(finders)+'</select></label><label>Responsável <select name="dono"><option value="">Selecione</option>'+nomes(equipe)+'</select></label><input name="busca" placeholder="Buscar oportunidade"><button class="btn mini" type="submit">Filtrar</button></form><div data-resultado></div>';
+          const form=corpo.querySelector('form'),out=corpo.querySelector('[data-resultado]');let consulta=0;
+          async function listar(off=0){
+            const v=++consulta,ok=()=>atual()&&v===consulta;out.textContent='Carregando carteira…';
+            try{
+              const rows=await N.carteiraGestao(tenant,form.elements.filtro.value,form.elements.finder.value,form.elements.dono.value,off,form.elements.busca.value);
+              if(!ok())return;if(!Array.isArray(rows))throw Error('Resposta inválida');
+              const page=rows.slice(0,100);
+              out.innerHTML='<div class="card" style="padding:0"><div class="tabela-rolagem"><table><thead><tr><th>Oportunidade</th><th>Etapa</th><th>Valor</th><th>Responsável</th><th>Finder de origem</th><th>Ações</th></tr></thead><tbody>'+page.map((o,i)=>'<tr><td>'+e(o.titulo)+'</td><td>'+e(o.nutricao?'Nutrição':o.etapa||'')+'</td><td>'+e(Number(o.valor||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}))+'</td><td>'+e(o.dono||equipe.find(p=>p.id===o.dono_id)?.nome||'Sem responsável')+'</td><td>'+e(o.finder_nome||'—')+'</td><td><button class="btn ghost mini" data-origem="'+i+'">Origem</button> <button class="btn ghost mini" data-distribuir="'+i+'">Distribuir</button></td></tr>').join('')+'</tbody></table></div></div>'+(page.length?'':'<p>Nenhuma oportunidade encontrada.</p>')+'<div class="row"><button class="btn ghost mini" data-prev'+(off===0?' disabled':'')+'>Anterior</button><span>Página '+(Math.floor(off/100)+1)+'</span><button class="btn ghost mini" data-next'+(rows.length<=100?' disabled':'')+'>Próxima</button></div>';
+              out.querySelector('[data-prev]').onclick=()=>listar(Math.max(0,off-100));out.querySelector('[data-next]').onclick=()=>listar(off+100);
+              function editar(o,origem){
+                if(!ok())return;const opcoes=(origem?finders.filter(f=>f.ativo):equipe.filter(p=>p.ativo&&['usuario','gestor'].includes(p.papel)));
+                if(!opcoes.length){alert(origem?'Cadastre um Finder ativo primeiro.':'Nenhum responsável ativo.');return;}
+                U.formulario(origem?'Atribuir origem Finder':'Distribuir oportunidade',[{tipo:'aviso',rotulo:o.titulo+(origem?' — o responsável não será alterado.':' — somente o responsável desta oportunidade será alterado. A conta deve estar acessível ao destino.')},{id:'destino',rotulo:origem?'Finder':'Responsável',tipo:'select',opcoes:opcoes.map(p=>({valor:p.id,rotulo:p.nome}))}],{destino:origem?o.finder_id:o.dono_id},d=>{
+                  if(!ok())return;
+                  const prom=origem?N.atribuirFinder(tenant,o.id,d.destino,o.finder_id):N.distribuirOportunidade(tenant,o.id,o.revisao,d.destino);
+                  prom.then(r=>{if(!ok())return;if(r?.estado!=='ok')alert(r?.estado==='conta_sem_acesso'?'O destino ainda não possui acesso à conta. Nenhuma transferência foi realizada.':'Registro alterado por outra operação. Atualize e tente novamente.');listar(off);}).catch(err=>{if(ok())alert(err.message);});
+                });
+              }
+              out.querySelectorAll('[data-origem]').forEach(b=>b.onclick=()=>editar(page[Number(b.dataset.origem)],true));
+              out.querySelectorAll('[data-distribuir]').forEach(b=>b.onclick=()=>editar(page[Number(b.dataset.distribuir)],false));
+            }catch(err){if(ok())out.textContent=err.message;}
+          }
+          form.onsubmit=ev=>{ev.preventDefault();listar();};listar();
+        }catch(err){if(atual())corpo.textContent=err.message;}
+      }
+      emp.onchange=abrir;abrir();
+    }).catch(falha);
   }
 
   function pintarUsuariosNuvem(recarregar) {
