@@ -2285,7 +2285,7 @@
     if (descartados.length) {
       const lh=descartados.filter(function(l){return l.origem!=='linkleads';});const ll=descartados.filter(function(l){return l.origem==='linkleads';});
       if(ll.length)darBaixa(idsDosLeads(ll),ll);
-      if(lh.length)processarLoteLH(lh.map(function(l){return {lead:l,destino:'excluido',motivo:'Descarte anterior'};}),{tenant:escopoImportacao,usuario:usuarioImportacao,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem}).catch(function(e){console.warn('Descarte LH preservado:',e.message);});
+      if(lh.length)processarLoteLH(lh.map(function(l){return {lead:l,destino:'excluido',motivo:'Descarte anterior'};}),{tenant:escopoImportacao,usuario:usuarioImportacao,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,conexao:lh[0]._conexaoLH||null}).catch(function(e){console.warn('Descarte LH preservado:',e.message);});
     }
 
     if (!lista.length) {
@@ -7391,6 +7391,22 @@
        muda só de quem são as respostas que entram. */
     abrirLinkLeads: function () { abrirAppLinkLeads(true); },
 
+    importarFilaLH: function(){
+      const N=global.IADNuvem,I=global.IADIntegracoes,tenant=I.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
+      const atual=()=>I.empresaAtual()===tenant&&(Store.contexto().usuario||{}).id===usuario;
+      if(!tenant||!usuario||!N.conectado())return alert('Sessão e empresa ativas necessárias.');
+      N.gestaoRPC('iad_lh_conexoes_importaveis',{p_tenant:tenant}).then(conns=>{
+       if(!atual())return;if(!conns.length)return alert('Nenhuma entrega LH atribuída à sua carteira.');
+       U.formulario('Recebimentos LH da carteira',[{id:'conexao',rotulo:'Conexão',tipo:'select',opcoes:conns.map(c=>({valor:c.id,rotulo:c.nome+' ('+c.pendentes+')'}))}],{conexao:conns[0].id},d=>{
+        if(!atual())return;const espera=janelaDeEspera();
+        Promise.all([N.gestaoRPC('iad_lh_importaveis',{p_tenant:tenant,p_conexao:d.conexao}),carregarOpcional('IADLHBriefing','lh-briefing.js')]).then(([rows])=>{
+         if(!atual())throw Error('Sessão ou empresa mudou.');
+         const lista=rows.map(r=>{const l=I.normalizar(r.dados);if(l.origem==='linkleads'||l.id!==r.entrega_id)throw Error('Entrega incompatível; preservada na fila.');l._tenantLH=tenant;l._conexaoLH=d.conexao;return l;});
+         vindosDoBaldeAntigo=false;baldeDeOrigem='';leads=lista;classificarEEntregar(lista,espera);
+        }).catch(e=>{espera.close();espera.remove();alert(e.message);});
+       });
+      }).catch(e=>alert(e.message));
+    },
     importarLeads: function (origem) {
       const doLinkLeads = origem === 'linkleads';
       vindosDoBaldeAntigo=false;baldeDeOrigem='';
@@ -7459,7 +7475,9 @@
       lista.forEach(marcarNegociacaoParalela);
 
       const empresaRevisao=global.IADIntegracoes.empresaAtual(),usuarioRevisao=(Store.contexto().usuario||{}).id;
-      const origemRevisao={antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,tenant:empresaRevisao,usuario:usuarioRevisao};
+      const conexoes=new Set(lista.map(l=>l._conexaoLH||null));
+      if(conexoes.size>1){alert('Selecione uma conexão por importação.');return;}
+      const origemRevisao={antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,tenant:empresaRevisao,usuario:usuarioRevisao,conexao:conexoes.values().next().value||null};
       if(lista.some(function(l){return l._tenantLH&&l._tenantLH!==empresaRevisao;})){alert('Empresa alterada durante a análise. Busque novamente.');return;}
       const dlg = document.createElement('dialog');
       dlg.className = 'revisao-ia';
@@ -7557,6 +7575,7 @@
     },
 
     descartarLead: function (id) {
+      const lead=(leads||[]).find(l=>l.id===id);if(lead&&lead._conexaoLH){App.revisarImportacao([lead],'Use a exclusão confirmada da conexão.');return;}
       leads = (leads || []).filter(function (l) { return l.id !== id; });
       global.IADIntegracoes.marcarProcessados([id]);
       pintarLeads();
@@ -8289,6 +8308,7 @@
   async function processarLoteLH(escolhas,origem){
     const N=global.IADNuvem,I=global.IADIntegracoes;
     const escopo=function(){return I.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;};
+    if(escolhas.some(x=>(x.lead._conexaoLH||null)!==(origem.conexao||null)))throw Error('Conexão LH divergente; nenhuma baixa executada.');
     if(!escopo()||!N||!N.reservarImportacaoLH||!N.concluirImportacaoLH||!global.crypto||!global.crypto.subtle||!global.localStorage||!global.navigator||!global.navigator.locks)throw Error('Importação segura requer sessão ativa e navegador com Web Locks.');
     return global.navigator.locks.request('iad-lh:'+origem.tenant,async function(){
       if(!escopo())throw Error('Sessão ou empresa mudou.');
@@ -8341,7 +8361,7 @@
         const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
         for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
       }
-      const ids=Array.from(new Set(ja));if(ids.length){if(!escopo())throw Error('Sessão ou empresa mudou.');await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));r.ids=ids;leads=(leads||[]).filter(function(l){return !ids.includes(l.id);});}
+      const ids=Array.from(new Set(ja));if(ids.length){if(!escopo())throw Error('Sessão ou empresa mudou.');if(origem.conexao){const baixa=await N.chamarFuncao('lh-conexao',{conexao:origem.conexao,acao:'baixar',ids});if(baixa?.estado!=='ok'||baixa.confirmados!==ids.length)throw Error('Baixa da conexão não confirmada; recibos preservados.');}else await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));r.ids=ids;leads=(leads||[]).filter(function(l){return !ids.includes(l.id);});}
       return r;
     });
   }

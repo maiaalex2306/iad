@@ -16,4 +16,4 @@ jobs:
       - uses: denoland/setup-deno@v2
         with: {deno-version: 'v2.x'}
       - run: node --check src/mega-admin.js && deno check nuvem/funcoes/lh-conexao/index.ts
-      - run: node --test tests/mega-lh-conexao.test.mjs tests/etapa01-ponte.test.mjs
+      - run: node --test tests/mega-lh-conexao.test.mjs tests/mega-lh-importacao.test.cjs tests/etapa01-ponte.test.mjs

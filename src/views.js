@@ -2655,7 +2655,7 @@
       : '<button class="btn ghost mini" onclick="App.porQueSemPonteLH()"' +
         ' data-ajuda-titulo="Importar do LinkLeads" data-ajuda="A ponte não está disponível agora. Clique para saber por quê.">LinkLeads</button>';
 
-    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar + importar + linkleads +
+    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar + importar + linkleads + (global.IADNuvem?.conectado()?'<button class="btn mini" onclick="App.importarFilaLH()">Recebimentos LH</button>':'') +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
