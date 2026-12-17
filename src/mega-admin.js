@@ -65,14 +65,24 @@
        });
       };novo(()=>editor(null));acao(i=>editor(rows[i]));
      }else if(tab==='lh'){
-      const conns=(await call('iad_conexoes')).filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);if(!valid())return;
-      out.innerHTML='<p>Consulta segura de entregas por conexão. Nenhuma baixa ou importação é executada nesta consulta.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Consultar</button></form><div data-lh></div>';
+      const [connections,equipe]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant)]);if(!valid())return;
+      const conns=connections.filter(x=>x.canal==='lh'&&x.ativo&&x.tem_segredo);
+      out.innerHTML='<p>Recebimentos persistidos por conexão. Campanhas corporativas chegam primeiro ao gestor. Distribuir não cria oportunidade nem dá baixa na ponte.</p><form class="row"><select name="conexao">'+conns.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+' — '+esc(x.escopo)+'</option>').join('')+'</select><button class="btn mini" type="submit"'+(conns.length?'':' disabled')+'>Receber da ponte</button><button class="btn mini" type="button" data-fila'+(conns.length?'':' disabled')+'>Consultar fila</button></form><div data-lh></div>';
       const form=out.querySelector('form'),dest=out.querySelector('[data-lh]');let consulta=0;
-      form.onsubmit=async ev=>{ev.preventDefault();const id=form.elements.conexao.value,seq=++consulta,ok=()=>valid()&&seq===consulta&&form.elements.conexao.value===id;dest.textContent='Consultando…';
-       try{const [r]=await Promise.all([N.chamarFuncao('lh-conexao',{conexao:id}),g.IADCarregarOpcional('IADLHBriefing','lh-briefing.js')]);if(!ok())return;
-        const rows=r.itens.map(x=>g.IADIntegracoes.normalizar(x));dest.innerHTML='<p>'+rows.length+' entrega(s) consultada(s). Nenhuma baixa efetuada.</p>'+tabela(['Contato','Empresa','Campanha','Resposta','Prioridade'],rows.map(l=>'<tr>'+cel(l.nome)+cel(l.empresa)+cel(l.campanha)+cel(l.resposta)+cel(g.IADLHBriefing.classify(l,true).priority)+'</tr>'));
+      async function listar(receber,off=0){const id=form.elements.conexao.value,seq=++consulta,ok=()=>valid()&&seq===consulta&&form.elements.conexao.value===id;if(!id)return;dest.textContent='Consultando…';
+       try{
+        await g.IADCarregarOpcional('IADLHBriefing','lh-briefing.js');if(!ok())return;
+        if(receber)await N.chamarFuncao('lh-conexao',{conexao:id});if(!ok())return;
+        const result=await call('iad_lh_fila',{p_conexao:id,p_offset:off});if(!ok())return;
+        const rows=result.slice(0,100).map(r=>({r,l:g.IADIntegracoes.normalizar(r.dados)}));
+        dest.innerHTML='<p>'+rows.length+' entrega(s) nesta página. Nenhuma baixa efetuada.</p>'+tabela(['Contato','Empresa','Campanha','Resposta','Prioridade','Responsável',''],rows.map(({r,l},i)=>'<tr>'+cel(l.nome)+cel(l.empresa)+cel(l.campanha)+cel(l.resposta)+cel(g.IADLHBriefing.classify(l,true).priority)+cel(equipe.find(p=>p.id===r.destino)?.nome||'Não distribuída')+btn(i,'Distribuir')+'</tr>'))+'<div class="row"><button class="btn mini" data-prev'+(off===0?' disabled':'')+'>Anterior</button><button class="btn mini" data-next'+(result.length<=100?' disabled':'')+'>Próxima</button></div>';
+        dest.querySelector('[data-prev]').onclick=()=>listar(false,Math.max(0,off-100));dest.querySelector('[data-next]').onclick=()=>listar(false,off+100);
+        dest.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{if(!ok())return;const {r,l}=rows[Number(b.dataset.item)],ativos=equipe.filter(p=>p.ativo&&['gestor','usuario'].includes(p.papel));if(!ativos.length)return alert('Nenhum responsável ativo.');
+          U.formulario('Distribuir recebimento LH',[{tipo:'aviso',rotulo:l.nome+' — '+l.empresa},opc('destino','Responsável',list(ativos))],{destino:r.destino},d=>{if(ok())call('iad_lh_distribuir',{p_conexao:id,p_entrega:r.entrega_id,p_anterior:r.destino,p_destino:d.destino}).then(mensagem).then(()=>{if(ok())listar(false,off);}).catch(e=>{if(ok())alert(e.message);});});
+        });
        }catch(e){if(ok())dest.textContent=e.message;}
-      };
+      }
+      form.onsubmit=ev=>{ev.preventDefault();listar(true);};form.querySelector('[data-fila]').onclick=()=>listar(false);form.elements.conexao.onchange=()=>listar(false);
      }else if(tab==='campanhas'){
       const [rows,conns]=await Promise.all([call('iad_campanhas'),call('iad_conexoes')]);if(!valid())return;const lh=conns.filter(x=>x.canal==='lh'&&x.ativo);
       out.innerHTML='<p>Planejamento de ICP, pesquisa e cadência. Configure a campanha no Linked Helper após validar a conexão; este cadastro não executa automação externa.</p><button class="btn alt mini" data-novo>+ Campanha</button>'+tabela(['Campanha','Conexão','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(conns.find(c=>c.id===r.conexao_id)?.nome||'')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));

@@ -31,7 +31,11 @@ export function createHandler({base,pub,service,origin,request=fetch}){
    if(!r.ok)return out({erro:'Ponte recusou a leitura. Confira as credenciais e a publicação do Worker.'},502);
    const data=await limitedJson(r,8*1024*1024);
    if(!Array.isArray(data?.itens)||data.itens.length>500)return out({erro:'Resposta inválida da ponte.'},502);
-   return out({itens:data.itens,escopo:scope.escopo,conexao:scope.conexao});
+   const saved=await request(base+'/rest/v1/rpc/iad_lh_registrar_entradas',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:user.id,p_conexao:scope.conexao,p_itens:data.itens}),redirect:'error',signal:AbortSignal.timeout(12000)});
+   if(!saved.ok)return out({erro:'Recebimento não confirmado; entregas preservadas na ponte.'},503);
+   const receipt=await saved.json();
+   if(receipt?.estado!=='ok'||receipt.confirmados!==new Set(data.itens.map(x=>x.id)).size)return out({erro:'Recebimento não confirmado; entregas preservadas na ponte.'},503);
+   return out({itens:data.itens,escopo:scope.escopo,conexao:scope.conexao,recebimento:receipt});
   }catch{return out({erro:'Não foi possível consultar a ponte LH.'},502);}
  };
 }
