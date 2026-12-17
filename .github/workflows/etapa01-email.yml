@@ -40,7 +40,7 @@ jobs:
           supabase init --force
           supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
           export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-09-bloqueio.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql; do
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-07-convite-gestor.sql nuvem/correcao-09-bloqueio.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql; do
             psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
           done
       - name: Check authenticated profile against real PostgREST
