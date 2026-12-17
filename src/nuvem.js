@@ -1085,6 +1085,7 @@
   function carteiraGestao(tenant,filtro,finder,dono,offset,busca){return gestaoRPC('iad_carteira_gestao',{p_tenant:tenant,p_filtro:filtro||'todos',p_finder:finder||null,p_dono:dono||null,p_offset:offset||0,p_busca:busca||''});}
   function atribuirFinder(tenant,op,finder,anterior){return gestaoRPC('iad_atribuir_finder',{p_tenant:tenant,p_oportunidade:op,p_finder:finder,p_anterior:anterior||null});}
   function distribuirOportunidade(tenant,op,revisao,destino){return gestaoRPC('iad_distribuir_oportunidade',{p_tenant:tenant,p_oportunidade:op,p_revisao:revisao,p_destino:destino});}
+  function distribuirComTarefas(tenant,op,revisao,destino,mover){return gestaoRPC('iad_distribuir_oportunidade_com_tarefas',{p_tenant:tenant,p_oportunidade:op,p_revisao:revisao,p_destino:destino,p_mover_tarefas:mover===true});}
   function findersParaGestao(tenant,offset){
     const p=new URLSearchParams({select:'id,nome,tipo,ativo',tenant_id:'eq.'+tenant,order:'nome.asc,id.asc',limit:'500',offset:String(offset||0)});
     return chamar('/rest/v1/finders?'+p.toString());
@@ -2872,7 +2873,7 @@
     __trocarChamar: function (fn) { substitutoDeTeste = fn || null; },
     perfisDaNuvem, empresasDaNuvem, souAdminNaNuvem, existeEmpresa,
     listarFinders, empresasParaFinders, salvarFinder,
-    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, findersParaGestao, gestaoRPC, contasParaGestao,
+    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, distribuirComTarefas, findersParaGestao, gestaoRPC, contasParaGestao,
     definirEmpresaDoPerfil, definirPapelDoPerfil, salvarMeuNome,
     definirBloqueioDoPerfil, definirBloqueioDaEmpresa, definirPonteDaEmpresa,
     sincronizarNaEntrada, definirDadosDaEmpresa, definirDadosDoPerfil, minhaSituacao, comoOServidorMeVe, primeirasLinhas, ondeEstaoOsRegistros,

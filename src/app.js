@@ -1650,10 +1650,10 @@
               function editar(o,origem){
                 if(!ok())return;const opcoes=(origem?finders.filter(f=>f.ativo):equipe.filter(p=>p.ativo&&['usuario','gestor'].includes(p.papel)));
                 if(!opcoes.length){alert(origem?'Cadastre um Finder ativo primeiro.':'Nenhum responsável ativo.');return;}
-                U.formulario(origem?'Atribuir origem Finder':'Distribuir oportunidade',[{tipo:'aviso',rotulo:o.titulo+(origem?' — o responsável não será alterado.':' — somente o responsável desta oportunidade será alterado. A conta deve estar acessível ao destino.')},{id:'destino',rotulo:origem?'Finder':'Responsável',tipo:'select',opcoes:opcoes.map(p=>({valor:p.id,rotulo:p.nome}))}],{destino:origem?o.finder_id:o.dono_id},d=>{
+                U.formulario(origem?'Atribuir origem Finder':'Distribuir oportunidade',[{tipo:'aviso',rotulo:o.titulo+(origem?' — o responsável não será alterado.':' — a conta e os contatos precisam estar acessíveis ao destino. Tarefas concluídas e de outros responsáveis serão preservadas.')},{id:'destino',rotulo:origem?'Finder':'Responsável',tipo:'select',opcoes:opcoes.map(p=>({valor:p.id,rotulo:p.nome}))}].concat(origem?[]:[{id:'mover',rotulo:'Tarefas abertas do responsável anterior',tipo:'select',opcoes:[{valor:'nao',rotulo:'Manter responsáveis atuais'},{valor:'sim',rotulo:'Transferir junto com a oportunidade'}]}]),{destino:origem?o.finder_id:o.dono_id,mover:'nao'},d=>{
                   if(!ok())return;
-                  const prom=origem?N.atribuirFinder(tenant,o.id,d.destino,o.finder_id):N.distribuirOportunidade(tenant,o.id,o.revisao,d.destino);
-                  prom.then(r=>{if(!ok())return;if(r?.estado!=='ok')alert(r?.estado==='conta_sem_acesso'?'O destino ainda não possui acesso à conta. Nenhuma transferência foi realizada.':'Registro alterado por outra operação. Atualize e tente novamente.');listar(off);}).catch(err=>{if(ok())alert(err.message);});
+                  const prom=origem?N.atribuirFinder(tenant,o.id,d.destino,o.finder_id):N.distribuirComTarefas(tenant,o.id,o.revisao,d.destino,d.mover==='sim');
+                  prom.then(r=>{if(!ok())return;if(r?.estado!=='ok')alert(r?.estado==='conta_sem_acesso'?'O destino ainda não possui acesso à conta. Nenhuma transferência foi realizada.':['contato_sem_acesso','tarefa_contato_sem_acesso'].includes(r?.estado)?'Há contatos privados ou inacessíveis vinculados ao negócio ou às tarefas selecionadas. Nenhuma transferência foi realizada.':'Registro alterado por outra operação. Atualize e tente novamente.');listar(off);}).catch(err=>{if(ok())alert(err.message);});
                 });
               }
               out.querySelectorAll('[data-origem]').forEach(b=>b.onclick=()=>editar(page[Number(b.dataset.origem)],true));
