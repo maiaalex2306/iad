@@ -19,7 +19,7 @@ const responseClaude=(search=true,cited=true)=>({
  {type:'text',text:marketJSON,citations:cited?[{type:'webpage_citation',url:URL_COMPANY,title:'Registro verificado'}]:[]}],
  usage:{input_tokens:100,output_tokens:150,server_tool_use:{web_search_requests:1}}
 });
-function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',openai=false,claude=false,role='usuario',quotaAllowed=true,quotaUnavailable=false,openaiStatus=200,claudeStatus=200,openaiModelStatus=200,claudeModelStatus=200,claudeWebSearchSupported=true,catalogNames=['Química e Petroquímica'],catalogStatus=200,openaiResponse=responseOpenAI(),claudeResponse=responseClaude(),auditAvailable=true,auditFinishAvailable=true,serviceKey=true}={}){
+function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',openai=false,claude=false,role='usuario',profileActive=true,tenantActive=true,quotaAllowed=true,quotaUnavailable=false,openaiStatus=200,claudeStatus=200,openaiModelStatus=200,claudeModelStatus=200,claudeWebSearchSupported=true,catalogNames=['Química e Petroquímica'],catalogStatus=200,openaiResponse=responseOpenAI(),claudeResponse=responseClaude(),auditAvailable=true,auditFinishAvailable=true,serviceKey=true}={}){
  const calls=[];let handler=null;
  const sandbox={Request,Response,AbortSignal,URL,TextDecoder,console,Deno:{env:{get(k){
   if(k==='SUPABASE_URL')return supabaseUrl;
@@ -34,7 +34,7 @@ function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',opena
  }},serve(fn){handler=fn}},fetch:async(url,opt={})=>{
   calls.push({url:String(url),method:opt.method||'GET',headers:opt.headers,body:opt.body?JSON.parse(opt.body):null});
   if(String(url).includes('/auth/v1/user'))return new Response(JSON.stringify({id:'11111111-1111-1111-1111-111111111111'}),{status:200});
-  if(String(url).includes('/rest/v1/perfis'))return new Response(JSON.stringify([{tenant_id:'tenant-a',papel:role,ativo:true}]),{status:200});
+  if(String(url).includes('/rest/v1/perfis'))return new Response(JSON.stringify([{id:'11111111-1111-1111-1111-111111111111',tenant_id:'tenant-a',papel:role,ativo:profileActive,tenants:{ativo:tenantActive}}]),{status:200});
   if(String(url).includes('/rest/v1/segmentos'))return new Response(JSON.stringify(catalogNames.map(nome=>({nome,ativo:true}))),{status:catalogStatus});
   if(String(url).includes('/rest/v1/iad_market_research_runs?select=')){
    return new Response(JSON.stringify([{action:'signals',status:'completed',
@@ -1382,4 +1382,12 @@ test('RI-M23: páginas web consultadas pela OpenAI são capturadas mas não prom
  const calls=aiCalls(h);
  assert.deepEqual(Array.from(calls[0].body.include),['web_search_call.action.sources']);
  assert.equal(calls[0].body.store,false);
+});
+
+test('perfil ou empresa inativos não chegam a provedor nem reserva de crédito',async()=>{
+ for(const opt of [{profileActive:false},{tenantActive:false},{role:'finder'}]){
+  const h=harness({...opt,openai:true,claude:true});
+  const res=await h.handle(request(query));assert.equal(res.status,403);
+  assert.equal(h.calls.length,2);assert.ok(h.calls.every(c=>c.url.includes('/auth/v1/user')||c.url.includes('/rest/v1/perfis')));
+ }
 });

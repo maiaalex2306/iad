@@ -1,0 +1,35 @@
+name: Etapa 01 IA scope
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['nuvem/funcoes/assistente/index.ts','nuvem/funcoes/market-search/index.ts','tests/market-edge.test.mjs','scripts/etapa01-ia-auth.mjs','.github/workflows/etapa01-ia.yml']
+permissions:
+  contents: read
+concurrency:
+  group: etapa01-ia-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.0'
+      - run: deno check nuvem/funcoes/assistente/index.ts
+      - run: bun scripts/etapa01-ia-auth.mjs
+      - name: Test exact production-only hotfix without candidate LH changes
+        run: |
+          git fetch --depth=1 origin 2b73fe1d60a8bca00eba4bf5f68f2347543d78cd
+          git show 2b73fe1d60a8bca00eba4bf5f68f2347543d78cd:nuvem/funcoes/assistente/index.ts > /tmp/iad-assistente-hotfix.ts
+          deno check /tmp/iad-assistente-hotfix.ts
+          bun scripts/etapa01-ia-auth.mjs /tmp/iad-assistente-hotfix.ts
+          cmp <(git show 2b73fe1d60a8bca00eba4bf5f68f2347543d78cd:nuvem/funcoes/market-search/index.ts) nuvem/funcoes/market-search/index.ts
+      - run: node --test tests/market-edge.test.mjs scripts/claude-routing.test.cjs scripts/claude-escalation.test.cjs
