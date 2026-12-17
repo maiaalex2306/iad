@@ -80,12 +80,41 @@ const server=http.createServer((req,res)=>{
   const ack=await page.evaluate(()=>window.__ack[0]);
   assert.equal(ack.strict,true);
   assert.deepEqual(ack.ids.sort(),['lh-frio','lh-quente','lh-recusa'].sort());
+  // A nova fila usa o importador de verdade, mas RPCs e gateway são fixtures.
+  await page.evaluate(()=>{
+   const N=window.IADNuvem,U=window.IADUI,IA=window.IADIA;
+   const conn='fixture-conexao-A';
+   N.gestaoRPC=async(name,p)=>{
+    if(p.p_tenant!=='tenant-a')throw Error('tenant incorreto');
+    if(name==='iad_lh_conexoes_importaveis')return [{id:conn,nome:'Minha conexão',pendentes:1}];
+    if(name==='iad_lh_importaveis'&&p.p_conexao===conn)return [{entrega_id:'lh-fila',dados:{id:'lh-fila',dados:{full_name:'Cliente Fila',organization_1:'Indústria Fila',profile_url:'https://linkedin.com/in/lh-fila',email:'fila@example.test',campaign:'Fila SDR',my_full_name:'Rosa SDR',last_received_message_text:'Podemos conversar?',last_received_message_send_at_iso:'2026-12-08T10:00:00Z',last_sent_message_text:'Obrigado pelo contato',last_sent_message_send_at_iso:'2026-12-09T10:00:00Z'}}}];
+    throw Error('RPC inesperada '+name);
+   };
+   const form=U.formulario;
+   U.formulario=(title,fields,initial,cb)=>title==='Recebimentos LH da carteira'?cb({conexao:conn}):form(title,fields,initial,cb);
+   IA.classificarSegmentos=async()=>({mapa:{0:{resposta:'neutra'}},motivo:'Fixture sem IA paga'});
+   N.chamarFuncao=async(name,body)=>{
+    if(name!=='lh-conexao'||body.conexao!==conn||body.acao!=='baixar'||!window.__commitOK||!body.ids.every(id=>window.__receipts.includes(id)))throw Error('baixa da fila sem prova');
+    window.__ack.push({ids:body.ids,conexao:body.conexao});return {estado:'ok',confirmados:body.ids.length};
+   };
+   window.App.importarFilaLH();
+  });
+  await modal.waitFor({timeout:15000});
+  assert.equal(await modal.locator('[data-lead="0"]').isChecked(),false);
+  await modal.getByRole('button',{name:'Confirmar importação'}).click();
+  await page.waitForFunction(()=>window.IADStore.obter().oportunidades.length===4,null,{timeout:15000});
+  assert.equal(await page.evaluate(()=>window.__ack.length),1);
+  assert.ok(await page.evaluate(()=>window.IADStore.obter().oportunidades.some(o=>o.nutricao&&o.notas.includes('Cliente Fila'))));
+  await page.evaluate(()=>{window.__commitOK=true;});
+  await page.waitForFunction(()=>window.__ack.length===2,null,{timeout:10000});
+  assert.deepEqual(await page.evaluate(()=>window.__ack[1]),{ids:['lh-fila'],conexao:'fixture-conexao-A'});
+  console.log('LH_QUEUE_BROWSER_PASS '+JSON.stringify({pipelineAndNutritionReused:true,queueAckOnlyAfterProof:true,originalConnection:true,productionData:false}));
   // Outro lote com falha de sincronização: não deve receber baixa.
   await page.evaluate(()=>{window.__commitOK=true;window.__reserved=false;window.__fail=true;const l={...window.__leads[0],id:'lh-falha',nome:'Outra Pessoa',empresa:'Indústria Delta',linkedin:'https://linkedin.com/in/lh-falha'};window.App.revisarImportacao([l],'');});
   const second=page.locator('dialog.revisao-ia[open]');
   await second.getByRole('button',{name:'Confirmar importação'}).click();
-  await page.waitForFunction(()=>window.IADStore.obter().oportunidades.length===4,null,{timeout:10000});
-  assert.equal(await page.evaluate(()=>window.__ack.length),1);
+  await page.waitForFunction(()=>window.IADStore.obter().oportunidades.length===5,null,{timeout:10000});
+  assert.equal(await page.evaluate(()=>window.__ack.length),2);
   assert.deepEqual(errors,[],'Erros JS inesperados: '+errors.join(' | '));
   console.log('LH_V286120_BROWSER_PASS '+JSON.stringify({pipeline:1,nutricao:2,semBaixaAntes:true,baixaConfirmada:true,erroPreservado:true,productionData:false}));
   await page.close();

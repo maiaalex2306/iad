@@ -6186,7 +6186,13 @@
   /* Um negócio passa pelo filtro? A mesma regra vale para as duas listas: o
      que a pessoa digitou vale nos dois lados, senão ela filtraria a carteira,
      olharia a nutrição e veria outra coisa. */
-  function passaNoFiltroDaNutricao(op, atrasadasIndex, obterPotencial) {
+  // Nutrição exibe somente IAD, idade e faixa; nenhuma decisão/alerta/gate
+  // do resumo completo é consumido nesta tela. Mesmas funções do motor.
+  function indicadoresDaNutricao(op) {
+    const idade=E.evidenceAge(op);
+    return {iad:E.iad(op),evidenceAge:idade,faixa:E.faixaEvidencia(idade)};
+  }
+  function passaNoFiltroDaNutricao(op, obterPotencial, obterIndicadores) {
     const conta = Store.conta(op.contaId);
     const texto = (nutri.busca || '').trim().toLowerCase();
     if (texto) {
@@ -6203,7 +6209,7 @@
     }
 
     if (nutri.saude !== 'todas') {
-      const r = E.resumo(op, atrasadasIndex);
+      const r = obterIndicadores ? obterIndicadores(op) : indicadoresDaNutricao(op);
       if (nutri.saude === 'zerado' && r.iad !== 0) return false;
       if (nutri.saude === 'ate4' && !(r.iad >= 1 && r.iad <= 4)) return false;
       if (nutri.saude === 'parado30' && !(r.evidenceAge >= 30)) return false;
@@ -6227,16 +6233,6 @@
     const posicaoDaFaixa = function (pot) {
       return pot ? P.FAIXAS_POTENCIAL.indexOf(pot.faixa) : 99;
     };
-    /* PERF-04 P0-01 — antes cada E.resumo(op) varria Store.dados().tarefas.
-       Indexar somente tarefas visíveis nesta sessão e nesta data evita O(ops*tarefas),
-       sem mudar o cálculo do Decision Engine, os filtros ou o isolamento RLS. */
-    const atrasadasIndex = Object.create(null);
-    const hoje = Store.hoje();
-    (est.tarefas || []).forEach(function (t) {
-      if (t.oportunidadeId == null || t.status !== 'aberta' ||
-          !t.vencimento || !(t.vencimento < hoje)) return;
-      atrasadasIndex[t.oportunidadeId] = (atrasadasIndex[t.oportunidadeId] || 0) + 1;
-    });
     /* PERF-14: calcular potencial uma vez por oportunidade, não a cada
        comparação do sort (O(n log n)); preservar desempate pelo IAD. */
     /* PERF-15: no mesmo render, a revisão/sessão não muda. Evitar
@@ -6252,15 +6248,20 @@
       potenciais.set(op, pot);
       return pot;
     }
+    const indicadores = new Map();
+    function obterIndicadores(op) {
+      if (!indicadores.has(op)) indicadores.set(op, indicadoresDaNutricao(op));
+      return indicadores.get(op);
+    }
     const filtradas = lista.filter(function(op) {
-      return passaNoFiltroDaNutricao(op, atrasadasIndex, obterPotencial);
+      return passaNoFiltroDaNutricao(op, obterPotencial, obterIndicadores);
     });
     filtradas.forEach(obterPotencial);
     filtradas.sort(function (a, b) {
       const pa = potenciais.get(a), pb = potenciais.get(b);
       return (posicaoDaFaixa(pa) - posicaoDaFaixa(pb)) ||
         ((pb ? pb.pontos : -1) - (pa ? pa.pontos : -1)) ||
-        (E.iad(b) - E.iad(a));
+        (obterIndicadores(b).iad - obterIndicadores(a).iad);
     });
     const quantosMarcados = filtradas.filter(function (op) { return marcados[op.id]; }).length;
 
@@ -6314,7 +6315,7 @@
     });
     const linhas = filtradas.map(function (op) {
       const conta = Store.conta(op.contaId);
-      const r = E.resumo(op, atrasadasIndex);
+      const r = obterIndicadores(op);
       const dono = donosPorId.get(op.dono);
       return '<tr' + (marcados[op.id] ? ' class="marcada"' : '') + '>' +
         '<td><input type="checkbox" id="n-' + lado + '-' + esc(op.id) + '"' +
