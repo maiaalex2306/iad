@@ -1089,6 +1089,11 @@
     const p=new URLSearchParams({select:'id,nome,tipo,ativo',tenant_id:'eq.'+tenant,order:'nome.asc,id.asc',limit:'500',offset:String(offset||0)});
     return chamar('/rest/v1/finders?'+p.toString());
   }
+  function contasParaGestao(tenant,busca,offset){
+    const p=new URLSearchParams({select:'id,nome,dono_id',tenant_id:'eq.'+tenant,order:'nome.asc,id.asc',limit:'101',offset:String(offset||0)});
+    if(busca)p.set('nome','ilike.*'+String(busca).trim().slice(0,200)+'*');
+    return chamar('/rest/v1/contas?'+p.toString());
+  }
   function empresasDaNuvem() {
     return chamar('/rest/v1/tenants?select=*&order=nome.asc');
   }
@@ -2867,7 +2872,7 @@
     __trocarChamar: function (fn) { substitutoDeTeste = fn || null; },
     perfisDaNuvem, empresasDaNuvem, souAdminNaNuvem, existeEmpresa,
     listarFinders, empresasParaFinders, salvarFinder,
-    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, findersParaGestao,
+    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, findersParaGestao, gestaoRPC, contasParaGestao,
     definirEmpresaDoPerfil, definirPapelDoPerfil, salvarMeuNome,
     definirBloqueioDoPerfil, definirBloqueioDaEmpresa, definirPonteDaEmpresa,
     sincronizarNaEntrada, definirDadosDaEmpresa, definirDadosDoPerfil, minhaSituacao, comoOServidorMeVe, primeirasLinhas, ondeEstaoOsRegistros,

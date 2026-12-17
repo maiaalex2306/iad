@@ -14,8 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --check src/app.js && node --check src/views.js && node --check src/nuvem.js
-      - run: node --test tests/finder-cadastro.test.cjs tests/mega-carteiras.test.cjs tests/lh-briefing-import.test.cjs tests/lh-receipt-flow.test.cjs scripts/nutricao-sync-null-guard.test.cjs scripts/nutrition-history-sync.test.cjs
+      - run: node --check src/app.js && node --check src/views.js && node --check src/nuvem.js && node --check src/mega-admin.js && node --check src/finder-portal.js
+      - run: node --test tests/finder-cadastro.test.cjs tests/mega-carteiras.test.cjs tests/mega-portal-admin.test.cjs tests/lh-briefing-import.test.cjs tests/lh-receipt-flow.test.cjs scripts/nutricao-sync-null-guard.test.cjs scripts/nutrition-history-sync.test.cjs
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 8

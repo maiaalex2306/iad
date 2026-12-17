@@ -5973,7 +5973,7 @@
   const ABAS_CADASTRO = [
     ['empresas', 'Contas'], ['contatos', 'Contatos'], ['oportunidades', 'Oportunidades'],
     ['segmentos', 'Segmentos'], ['tiposTarefa', 'Tipos de tarefa'], ['produtos', 'Produtos'],
-    ['fontes', 'Fontes'], ['usuarios', 'Usuários'], ['finders', 'Finders'], ['gestaoCarteiras', 'Gestão de carteiras']
+    ['fontes', 'Fontes'], ['usuarios', 'Usuários'], ['finders', 'Finders'], ['gestaoCarteiras', 'Gestão de carteiras'], ['gestaoConexoes','Acessos e conexões']
   ];
   let abaCadastro = 'empresas';
   let buscaCadastro = '';
@@ -6020,8 +6020,8 @@
   function cadastros() {
     const est = Store.dados();
     const podeFinder=global.IADAuth.ehGestor()&&global.IADNuvem.conectado();
-    if(['finders','gestaoCarteiras'].includes(abaCadastro)&&!podeFinder)abaCadastro='empresas';
-    const abas=ABAS_CADASTRO.filter(a=>!['finders','gestaoCarteiras'].includes(a[0])||podeFinder).map(function (a) {
+    if(['finders','gestaoCarteiras','gestaoConexoes'].includes(abaCadastro)&&!podeFinder)abaCadastro='empresas';
+    const abas=ABAS_CADASTRO.filter(a=>!['finders','gestaoCarteiras','gestaoConexoes'].includes(a[0])||podeFinder).map(function (a) {
       return '<button class="pill' + (abaCadastro === a[0] ? ' orange' : '') + '" onclick="App.abaCadastro(\'' + a[0] + '\')" data-ajuda="' + esc(AJUDA_CADASTRO[a[0]] || '') + '">' + esc(a[1]) + '</button>';
     }).join(' ');
 
@@ -6038,7 +6038,8 @@
       tiposTarefa: function (e) { return listaCatalogo(e, 'tiposTarefa'); },
       produtos: listaProdutos, fontes: listaFontes, usuarios: listaUsuarios,
       finders: function(){return '<div id="finders-nuvem"><p class="tiny muted">Carregando parceiros…</p></div>';},
-      gestaoCarteiras:function(){return '<div id="gestao-carteiras"><p class="tiny muted">Carregando gestão comercial…</p></div>';}
+      gestaoCarteiras:function(){return '<div id="gestao-carteiras"><p class="tiny muted">Carregando gestão comercial…</p></div>';},
+      gestaoConexoes:function(){return '<div id="mega-admin"><p class="tiny muted">Carregando administração…</p></div>';}
     }[abaCadastro](est);
 
     /* Duas portas diferentes. Pessoa é do administrador. Produto é do gestor:
@@ -6046,7 +6047,7 @@
        o item — não é trabalho do dia, é decisão comercial. Conta, contato e
        oportunidade continuam de todos, porque são o trabalho. */
     const podeCriar =
-      abaCadastro === 'gestaoCarteiras' ? false :
+      ['gestaoCarteiras','gestaoConexoes'].includes(abaCadastro) ? false :
       abaCadastro === 'finders' ? podeFinder :
       abaCadastro === 'usuarios' ? global.IADAuth.ehAdmin() :
       abaCadastro === 'produtos' ? global.IADAuth.ehGestor() : true;
@@ -6056,7 +6057,7 @@
         ? '<button class="btn alt mini" onclick="' + criar + '" data-ajuda="' + esc(AJUDA_NOVO[abaCadastro] || 'Cria um item nesta aba.') + '">+ Novo</button>'
         : '') + '</div>' +
       '<div class="row" style="margin:8px 0 10px">' + abas + '</div>' +
-      (['finders','gestaoCarteiras'].includes(abaCadastro)?'':('<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
+      (['finders','gestaoCarteiras','gestaoConexoes'].includes(abaCadastro)?'':('<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
       '" oninput="App.buscarCadastro(this.value)">')) +
       corpo;
   }

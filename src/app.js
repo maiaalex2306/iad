@@ -565,7 +565,7 @@
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
       else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
-      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); }
+      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); if(global.IADMegaAdmin)global.IADMegaAdmin.pintar(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
          página nenhuma tinha esse gancho — sem esta linha o microfone é um

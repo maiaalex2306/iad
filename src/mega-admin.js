@@ -1,0 +1,74 @@
+/* Gestão integrada sob demanda: nenhum segredo devolvido ao navegador. */
+(function(g){'use strict';
+ const N=g.IADNuvem,A=g.IADAuth,U=g.IADUI;
+ const rpc=(n,p)=>N.gestaoRPC(n,p);
+ function contexto(){const s=N.sessao(),u=A.atual();return s?.user?.id&&u&&A.ehGestor()?s.user.id+'|'+(u.tenantId||'')+'|'+u.papel:'';}
+ const campo=(id,rotulo,tipo='text')=>({id,rotulo,tipo});
+ const opc=(id,rotulo,arr)=>({id,rotulo,tipo:'select',opcoes:arr.map(x=>typeof x==='string'?{valor:x,rotulo:x}:x)});
+ const list=(arr)=>arr.map(x=>({valor:x.id,rotulo:x.nome}));
+ const status=()=>opc('ativo','Situação',['true','false']);
+ const mensagem=r=>{if(r?.estado!=='ok')throw Error(r?.estado==='conta_sem_acesso'?'O responsável não tem acesso a esta conta.':r?.estado==='email_em_uso'?'E-mail já vinculado a outro acesso.':'Operação não confirmada: '+(r?.estado||'erro'));return r;};
+ function pintar(){
+  const el=document.getElementById('mega-admin'),ctx=contexto();if(!el||!ctx)return;
+  const token={};el.__mega=token;const ok=()=>el===document.getElementById('mega-admin')&&el.__mega===token&&contexto()===ctx;
+  const esc=U.esc;el.textContent='Carregando…';
+  N.empresasParaFinders().then(empresas=>{
+   if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
+   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option></select></label></div><div data-painel></div>';
+   const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
+   let seq=0;
+   async function abrir(offset=0){
+    const tenant=emp.value,tab=area.value,versao=++seq;const valid=()=>ok()&&seq===versao&&emp.value===tenant&&area.value===tab;
+    const falha=e=>{if(valid())alert(e.message);};
+    const gravar=(prom)=>Promise.resolve(prom).then(mensagem).then(()=>{if(valid())abrir(offset);}).catch(falha);
+    const call=(name,p={})=>rpc(name,Object.assign({p_tenant:tenant},p));
+    const tabela=(heads,rows)=>'<div class="card" style="padding:0"><div class="tabela-rolagem"><table><thead><tr>'+heads.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></div>';
+    const cel=(x)=>'<td>'+esc(x??'')+'</td>';
+    const btn=(i,rot)=>'<td><button class="btn ghost mini" data-item="'+i+'">'+esc(rot)+'</button></td>';
+    const acao=(f)=>out.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>{if(valid())f(Number(b.dataset.item));});
+    const novo=(f)=>{const b=out.querySelector('[data-novo]');if(b)b.onclick=()=>{if(valid())f();};};
+    async function todosFinders(){let all=[];for(let off=0;;off+=500){const p=await N.findersParaGestao(tenant,off);all=all.concat(p);if(p.length<500)return all;}}
+    out.textContent='Carregando…';
+    try{
+     if(tab==='acessos'){
+      const [finders,membros]=await Promise.all([todosFinders(),call('iad_finder_membros')]);if(!valid())return;
+      out.innerHTML='<p>Reserve um e-mail para o parceiro criar a própria conta no Portal Finder. A reserva expira em 7 dias. Nenhum e-mail é enviado automaticamente.</p><p><a href="finder.html" target="_blank" rel="noopener">Abrir Portal Finder</a></p><button class="btn alt mini" data-novo>+ Reservar acesso</button>'+tabela(['Representante','Finder','E-mail','Acesso',''],membros.map((m,i)=>'<tr>'+cel(m.nome)+cel(finders.find(f=>f.id===m.finder_id)?.nome||'')+cel(m.email)+cel(m.ativo?'Ativo':'Bloqueado')+btn(i,m.ativo?'Bloquear':'Reativar')+'</tr>'));
+      novo(()=>{const ativos=finders.filter(f=>f.ativo);if(!ativos.length)return alert('Cadastre um Finder ativo.');U.formulario('Reservar acesso Finder',[opc('finder','Finder',list(ativos)),campo('nome','Nome do representante'),campo('email','E-mail','email')],{},d=>{if(valid())call('iad_reservar_finder',{p_finder:d.finder,p_email:d.email,p_nome:d.nome}).then(mensagem).then(()=>{if(valid()){alert('Acesso reservado. Envie ao parceiro o endereço '+new URL('finder.html',location.href).href+' e oriente-o a criar a conta com este e-mail.');abrir();}}).catch(falha);});});
+      acao(i=>{const m=membros[i];if(confirm((m.ativo?'Bloquear':'Reativar')+' o acesso de '+m.nome+'?'))gravar(call('iad_finder_bloquear',{p_usuario:m.usuario_id,p_ativo:!m.ativo}));});
+     }else if(tab==='fila'){
+      const [rows,equipe]=await Promise.all([call('iad_finder_fila',{p_offset:offset}),N.equipeComercial(tenant)]);if(!valid())return;const page=rows.slice(0,100);
+      out.innerHTML=tabela(['Finder','Negócio','Empresa','Contato','Situação',''],page.map((r,i)=>'<tr>'+cel(r.finder_nome)+cel(r.titulo)+cel(r.empresa)+cel(r.contato)+cel(r.estado)+btn(i,r.estado==='aceita'?'Detalhes':'Analisar / aceitar')+'</tr>'))+'<div class="row"><button class="btn mini" data-prev'+(offset===0?' disabled':'')+'>Anterior</button><button class="btn mini" data-next'+(rows.length<=100?' disabled':'')+'>Próxima</button></div>';
+      out.querySelector('[data-prev]').onclick=()=>abrir(Math.max(0,offset-100));out.querySelector('[data-next]').onclick=()=>abrir(offset+100);
+      acao(i=>{const r=page[i],info=[r.titulo,r.empresa,r.contato,r.email,r.telefone,r.notas].filter(Boolean).join(' — ');if(r.estado==='aceita')return alert(info+' | Oportunidade: '+r.oportunidade_id);
+       U.formulario('Vincular conta existente',[{tipo:'aviso',rotulo:info},campo('busca','Nome da conta (busca)')],{busca:r.empresa},d=>{
+        if(!valid())return;N.contasParaGestao(tenant,d.busca,0).then(contas=>{if(!valid())return;if(!contas.length)return alert('Cadastre ou localize a conta em Cadastros → Contas antes de aceitar.');const dest=equipe.filter(x=>x.ativo&&['usuario','gestor'].includes(x.papel));if(!dest.length)return alert('Nenhum responsável ativo.');U.formulario('Aceitar oportunidade',[opc('conta','Conta',list(contas.slice(0,100))),opc('dono','Responsável',list(dest))],{},x=>{if(valid())gravar(call('iad_finder_aceitar',{p_id:r.id,p_conta:x.conta,p_dono:x.dono}));});}).catch(falha);
+       });
+      });
+     }else if(tab==='conexoes'){
+      const [rows,equipe,finders]=await Promise.all([call('iad_conexoes'),N.equipeComercial(tenant),todosFinders()]);if(!valid())return;
+      out.innerHTML='<p>Cadastro de conexões e credenciais cifradas. A conexão só transporta dados após homologação do executor correspondente.</p><button class="btn alt mini" data-novo>+ Conexão</button>'+tabela(['Nome','Canal','Escopo','Credencial','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(r.canal)+cel(r.escopo)+cel(r.tem_segredo?'Protegida':'Não cadastrada')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
+      const editor=r=>{const owners=[{valor:'empresa:',rotulo:'Empresa — campanhas corporativas'}].concat(equipe.filter(x=>x.ativo).map(x=>({valor:'usuario:'+x.id,rotulo:'Usuário: '+x.nome})),finders.filter(x=>x.ativo).map(x=>({valor:'finder:'+x.id,rotulo:'Finder: '+x.nome})));
+       const campos=r?[]:[opc('owner','Escopo',owners),opc('canal','Canal',['lh','email','whatsapp'])];
+       campos.push(campo('nome','Nome da conexão'),campo('identificador','Identificador externo'),campo('endereco','Endereço sem credencial'),campo('observacao','Observação','textarea'),campo('segredo','Credencial (em branco mantém)','password'),status());
+       U.formulario(r?'Editar conexão':'Nova conexão',campos,{...r?.configuracao,nome:r?.nome||'',ativo:String(r?.ativo??true)},d=>{
+        if(!valid())return;const [scope,owner]=r?[r.escopo,r.responsavel]:(d.owner||'empresa:').split(':');gravar(call('iad_conexao_salvar',{p_id:r?.id||null,p_escopo:scope,p_responsavel:owner||null,p_canal:r?.canal||d.canal,p_nome:d.nome,p_config:{identificador:d.identificador,endereco:d.endereco,observacao:d.observacao},p_segredo:d.segredo||null,p_ativo:d.ativo==='true'}));
+       });
+      };novo(()=>editor(null));acao(i=>editor(rows[i]));
+     }else if(tab==='campanhas'){
+      const [rows,conns]=await Promise.all([call('iad_campanhas'),call('iad_conexoes')]);if(!valid())return;const lh=conns.filter(x=>x.canal==='lh'&&x.ativo);
+      out.innerHTML='<p>Planejamento de ICP, pesquisa e cadência. Configure a campanha no Linked Helper após validar a conexão; este cadastro não executa automação externa.</p><button class="btn alt mini" data-novo>+ Campanha</button>'+tabela(['Campanha','Conexão','Situação',''],rows.map((r,i)=>'<tr>'+cel(r.nome)+cel(conns.find(c=>c.id===r.conexao_id)?.nome||'')+cel(r.ativo?'Ativa':'Inativa')+btn(i,'Editar')+'</tr>'));
+      const editor=r=>{if(!r&&!lh.length)return alert('Cadastre uma conexão LH ativa.');const keys=[['regiao','Região'],['segmento','Segmento'],['icp','ICP'],['personas','Personas'],['palavras','Palavras-chave'],['mensagens','Mensagens'],['cadencia','Cadência'],['destino','Destino desejado'],['criterios','Critérios de qualificação']];
+       U.formulario(r?'Editar campanha':'Nova campanha',(r?[]:[opc('conexao','Conexão LH',list(lh))]).concat([campo('nome','Campanha')],keys.map(k=>campo(k[0],k[1],'textarea')),[status()]),{...r?.planejamento,nome:r?.nome||'',ativo:String(r?.ativo??true)},d=>{if(valid())gravar(call('iad_campanha_salvar',{p_id:r?.id||null,p_conexao:r?.conexao_id||d.conexao,p_nome:d.nome,p_planejamento:Object.fromEntries(keys.map(k=>[k[0],d[k[0]]||''])),p_ativo:d.ativo==='true'}));});
+      };novo(()=>editor(null));acao(i=>editor(rows[i]));
+     }else{
+      const c=await call('iad_ia_config');if(!valid())return;
+      out.innerHTML='<p>Configuração da IA desta empresa. Modo BYOK usa somente a chave própria; desativado impede chamadas. A chave nunca é exibida.</p>'+tabela(['Modo','Provedor','Modelo','Chave'],['<tr>'+cel(c.modo)+cel(c.provedor)+cel(c.modelo)+cel(c.tem_segredo?'Protegida':'Não cadastrada')+'</tr>'])+'<button class="btn alt mini" data-novo>Configurar IA</button>';
+      novo(()=>U.formulario('IA por empresa',[opc('modo','Modo',['legado','byok','desativado']),opc('provedor','Provedor',['anthropic','openai','groq']),campo('modelo','Modelo principal'),campo('modelo_rapido','Modelo rápido'),campo('chave','Chave de API (em branco mantém)','password')],c,d=>{if(valid())call('iad_ia_config_salvar',{p_modo:d.modo,p_provedor:d.provedor,p_modelo:d.modelo,p_modelo_rapido:d.modelo_rapido,p_chave:d.chave||null}).then(()=>{if(valid())abrir();}).catch(falha);}));
+     }
+    }catch(e){if(valid())out.textContent='Não foi possível carregar: '+e.message;}
+   }
+   emp.onchange=()=>abrir();area.onchange=()=>abrir();abrir();
+  }).catch(e=>{if(ok())el.textContent=e.message;});
+ }
+ g.IADMegaAdmin={pintar};
+})(window);
