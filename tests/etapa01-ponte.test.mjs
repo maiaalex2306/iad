@@ -51,3 +51,11 @@ test('500 items in five bulk reads, one list, no deletes; both routes preserve o
  }
  assert.equal(e.LEADS.map.size,1020);
 });
+
+test('webhook preserves non-array envelopes and scalar payloads without false zero receipt',async()=>{
+ const e=env();const cases=[{data:{name:'one'}},{items:'raw'},null,42,{data:[{name:'two'}]},{items:[{name:'three'}]},[{name:'four'}],{name:'five'}];
+ for(const body of cases){const r=await req(e,'/?e=a&k=a-write','POST',body);assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,recebidos:1});}
+ const items=(await read(e,'/?e=a&token=a-read')).map(x=>JSON.stringify(x.dados)).sort();
+ assert.deepEqual(items,[{data:{name:'one'}},{items:'raw'},{conteudo_bruto:'null'},{conteudo_bruto:'42'},{name:'two'},{name:'three'},{name:'four'},{name:'five'}].map(x=>JSON.stringify(x)).sort());
+ const empty=await req(e,'/?e=a&k=a-write','POST',{data:[]});assert.deepEqual(await empty.json(),{ok:true,recebidos:0});assert.equal(e.LEADS.writes,8);
+});

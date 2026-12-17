@@ -294,7 +294,10 @@ export default {
       try { corpo = JSON.parse(texto); } catch (e) { corpo = { conteudo_bruto: texto }; }
 
       /* O Linked Helper manda ora um objeto, ora um array, conforme a ação. */
-      const lista = Array.isArray(corpo) ? corpo : (corpo.data || corpo.items || [corpo]);
+      const lista = Array.isArray(corpo) ? corpo
+        : Array.isArray(corpo?.data) ? corpo.data
+        : Array.isArray(corpo?.items) ? corpo.items
+        : [corpo !== null && typeof corpo === 'object' ? corpo : { conteudo_bruto: texto }];
       if (!lista.length) return json({ ok: true, recebidos: 0 });
 
       await Promise.all(lista.map((item) => {
