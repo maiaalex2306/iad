@@ -17,6 +17,11 @@ function carregar(itens){
   };
   vm.createContext(ctx);
   for(const f of ['src/playbook.js','src/integracoes.js'])vm.runInContext(readFileSync(f,'utf8'),ctx,{filename:f});
+  let loading;
+  ctx.IADCarregarOpcional=(nome,arquivo)=>{
+    assert.equal(nome,'IADLHBriefing');assert.equal(arquivo,'lh-briefing.js');
+    return loading||(loading=Promise.resolve().then(()=>{vm.runInContext(readFileSync('src/'+arquivo,'utf8'),ctx,{filename:arquivo});return ctx[nome];}));
+  };
   return {I:ctx.IADIntegracoes,pedidos};
 }
 

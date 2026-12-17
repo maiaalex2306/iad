@@ -1,0 +1,33 @@
+name: Mega portal Finder real
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['scripts/mega-portal-real.cjs','.github/workflows/mega-portal-real.yml','nuvem/sql/mega-portal-finder.sql','src/finder-portal.js','finder.html']
+permissions:
+  contents: read
+jobs:
+  portal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: supabase/setup-cli@v3
+      - run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
+          export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-06-origem.sql nuvem/correcao-07-convite-gestor.sql nuvem/correcao-08-nome-do-convite.sql nuvem/correcao-09-bloqueio.sql nuvem/correcao-28-cadastro-administrativo.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/perf-03b-journal.sql nuvem/perf-03c-journal-privado.sql nuvem/perf-03d-cas.sql nuvem/sql/etapa02-cadastro-finders.sql nuvem/sql/mega-gestao-carteiras.sql nuvem/sql/mega-portal-finder.sql; do
+            psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+      - run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          export API_URL=http://127.0.0.1:54321
+          node scripts/mega-portal-real.cjs
