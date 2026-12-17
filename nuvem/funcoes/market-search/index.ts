@@ -774,6 +774,7 @@ Deno.serve(async req=>{
   }catch{return output({error:'INVALID_JSON'},400,origin)}
   const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
   let config;
+  if(!service)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
   if(body?.action!=='metrics'){
    try{config=await resolverIAEmpresa(url,user.id,service);}catch{return output({error:'IA_SCOPE_UNAVAILABLE'},503,origin);}
    if(config.modo==='desativado')return output({error:'IA_DISABLED_FOR_TENANT'},403,origin);
