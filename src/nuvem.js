@@ -1064,6 +1064,22 @@
     return chamar('/rest/v1/perfis?select=*&order=criado_em.asc');
   }
 
+  function listarFinders(offset, busca) {
+    const p=new URLSearchParams({select:'id,tenant_id,tipo,nome,email,telefone,observacao,ativo,tenants!finders_tenant_id_fkey(nome)',order:'nome.asc,id.asc',limit:'101',offset:String(Math.max(0,Math.trunc(Number(offset)||0)))});
+    if(busca)p.set('nome','ilike.*'+String(busca).trim().slice(0,200)+'*');
+    return chamar('/rest/v1/finders?'+p.toString());
+  }
+  function empresasParaFinders(){return chamar('/rest/v1/tenants?select=id,nome&ativo=is.true&order=nome.asc');}
+  function salvarFinder(id,dados){
+    const corpo={tipo:dados.tipo,nome:String(dados.nome||'').trim(),email:String(dados.email||'').trim(),telefone:String(dados.telefone||'').trim(),observacao:String(dados.observacao||'').trim(),ativo:dados.ativo===true};
+    if(!['PF','PJ'].includes(corpo.tipo)||!corpo.nome||corpo.nome.length>200)return Promise.reject(new Error('Informe tipo e nome válidos.'));
+    if(!id)corpo.tenant_id=dados.tenant_id;
+    return chamar('/rest/v1/finders'+(id?'?id=eq.'+encodeURIComponent(id):''),{metodo:id?'PATCH':'POST',corpo,cabecalhos:{Prefer:'return=representation'}}).then(function(rows){
+      if(!Array.isArray(rows)||rows.length!==1)throw Error('Cadastro não confirmado pelo servidor.');
+      return rows[0];
+    });
+  }
+
   function empresasDaNuvem() {
     return chamar('/rest/v1/tenants?select=*&order=nome.asc');
   }
@@ -2841,6 +2857,7 @@
     esquecerMarcas, haMudancas, jaSincronizou,
     __trocarChamar: function (fn) { substitutoDeTeste = fn || null; },
     perfisDaNuvem, empresasDaNuvem, souAdminNaNuvem, existeEmpresa,
+    listarFinders, empresasParaFinders, salvarFinder,
     definirEmpresaDoPerfil, definirPapelDoPerfil, salvarMeuNome,
     definirBloqueioDoPerfil, definirBloqueioDaEmpresa, definirPonteDaEmpresa,
     sincronizarNaEntrada, definirDadosDaEmpresa, definirDadosDoPerfil, minhaSituacao, comoOServidorMeVe, primeirasLinhas, ondeEstaoOsRegistros,

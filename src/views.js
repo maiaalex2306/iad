@@ -5973,7 +5973,7 @@
   const ABAS_CADASTRO = [
     ['empresas', 'Contas'], ['contatos', 'Contatos'], ['oportunidades', 'Oportunidades'],
     ['segmentos', 'Segmentos'], ['tiposTarefa', 'Tipos de tarefa'], ['produtos', 'Produtos'],
-    ['fontes', 'Fontes'], ['usuarios', 'Usuários']
+    ['fontes', 'Fontes'], ['usuarios', 'Usuários'], ['finders', 'Finders']
   ];
   let abaCadastro = 'empresas';
   let buscaCadastro = '';
@@ -6019,7 +6019,9 @@
 
   function cadastros() {
     const est = Store.dados();
-    const abas = ABAS_CADASTRO.map(function (a) {
+    const podeFinder=global.IADAuth.ehGestor()&&global.IADNuvem.conectado();
+    if(abaCadastro==='finders'&&!podeFinder)abaCadastro='empresas';
+    const abas=ABAS_CADASTRO.filter(a=>a[0]!=='finders'||podeFinder).map(function (a) {
       return '<button class="pill' + (abaCadastro === a[0] ? ' orange' : '') + '" onclick="App.abaCadastro(\'' + a[0] + '\')" data-ajuda="' + esc(AJUDA_CADASTRO[a[0]] || '') + '">' + esc(a[1]) + '</button>';
     }).join(' ');
 
@@ -6027,14 +6029,15 @@
       empresas: 'App.novaConta()', contatos: 'App.novoContato()', oportunidades: 'App.novaOportunidade()',
       segmentos: "App.novoItemCatalogo('segmentos')", tiposTarefa: "App.novoItemCatalogo('tiposTarefa')",
       produtos: 'App.novoProduto()', fontes: "App.novoItemCatalogo('fontes')",
-      usuarios: 'App.novoUsuario()'
+      usuarios: 'App.novoUsuario()', finders: 'App.novoFinder()'
     }[abaCadastro];
 
     const corpo = {
       empresas: listaEmpresas, contatos: listaContatos, oportunidades: listaOportunidades,
       segmentos: function (e) { return listaCatalogo(e, 'segmentos'); },
       tiposTarefa: function (e) { return listaCatalogo(e, 'tiposTarefa'); },
-      produtos: listaProdutos, fontes: listaFontes, usuarios: listaUsuarios
+      produtos: listaProdutos, fontes: listaFontes, usuarios: listaUsuarios,
+      finders: function(){return '<div id="finders-nuvem"><p class="tiny muted">Carregando parceiros…</p></div>';}
     }[abaCadastro](est);
 
     /* Duas portas diferentes. Pessoa é do administrador. Produto é do gestor:
@@ -6042,6 +6045,7 @@
        o item — não é trabalho do dia, é decisão comercial. Conta, contato e
        oportunidade continuam de todos, porque são o trabalho. */
     const podeCriar =
+      abaCadastro === 'finders' ? podeFinder :
       abaCadastro === 'usuarios' ? global.IADAuth.ehAdmin() :
       abaCadastro === 'produtos' ? global.IADAuth.ehGestor() : true;
 
@@ -6050,8 +6054,8 @@
         ? '<button class="btn alt mini" onclick="' + criar + '" data-ajuda="' + esc(AJUDA_NOVO[abaCadastro] || 'Cria um item nesta aba.') + '">+ Novo</button>'
         : '') + '</div>' +
       '<div class="row" style="margin:8px 0 10px">' + abas + '</div>' +
-      '<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
-      '" oninput="App.buscarCadastro(this.value)">' +
+      (abaCadastro==='finders'?'':('<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
+      '" oninput="App.buscarCadastro(this.value)">')) +
       corpo;
   }
 

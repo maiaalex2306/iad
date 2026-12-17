@@ -565,7 +565,7 @@
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
       else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
-      else pintarUsuariosNuvem();
+      else { pintarUsuariosNuvem(); pintarFinders(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
          página nenhuma tinha esse gancho — sem esta linha o microfone é um
@@ -1557,6 +1557,53 @@
      se completa depois. Guardamos o resultado para não repetir a consulta a
      cada redesenho — que aqui acontece a cada clique. */
   let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null;
+
+  function contextoFinder(){
+    const N=global.IADNuvem,s=N.sessao(),u=A.atual();
+    return s&&s.user&&u&&A.ehGestor()?s.user.id+'|'+(u.tenantId||'')+'|'+u.papel:'';
+  }
+  function pintarFinders(offset,busca){
+    const alvo=document.getElementById('finders-nuvem'),ctx=contextoFinder(),N=global.IADNuvem;
+    if(!alvo||!ctx)return;
+    const pedido={};alvo.__pedidoFinder=pedido;
+    offset=offset||0;busca=busca||'';
+    const valido=()=>document.getElementById('finders-nuvem')===alvo&&alvo.__pedidoFinder===pedido&&contextoFinder()===ctx;
+    alvo.innerHTML='<p class="tiny muted">Carregando parceiros…</p>';
+    N.listarFinders(offset,busca).then(function(rows){
+      if(!valido())return;
+      if(!Array.isArray(rows))throw Error('Resposta inválida do cadastro.');
+      const e=U.esc,pagina=rows.slice(0,100);
+      alvo.innerHTML='<p class="tiny muted">Parceiros externos PF/PJ. Cadastro não concede acesso ao IaD.</p>'+
+        '<form data-busca-finder class="row"><input type="search" name="busca" placeholder="Buscar nome" value="'+e(busca)+'"><button class="btn mini" type="submit">Buscar</button></form>'+
+        '<div class="card" style="padding:0"><div class="tabela-rolagem"><table><thead><tr><th>Finder</th><th>Empresa</th><th>Tipo</th><th>E-mail</th><th>Telefone</th><th>Situação</th><th></th></tr></thead><tbody>'+
+        pagina.map((f,i)=>'<tr><td>'+e(f.nome)+'</td><td>'+e(f.tenants?.nome||'')+'</td><td>'+e(f.tipo)+'</td><td>'+e(f.email||'')+'</td><td>'+e(f.telefone||'')+'</td><td>'+(f.ativo?'Ativo':'Inativo')+'</td><td><button class="btn ghost mini" data-finder-editar="'+i+'">Editar</button></td></tr>').join('')+
+        '</tbody></table></div></div>'+(pagina.length?'':'<p>Nenhum Finder encontrado.</p>')+
+        '<div class="row"><button class="btn ghost mini" data-finder-prev'+(offset===0?' disabled':'')+'>Anterior</button><span class="tiny muted">Página '+(Math.floor(offset/100)+1)+'</span><button class="btn ghost mini" data-finder-next'+(rows.length<=100?' disabled':'')+'>Próxima</button></div>';
+      alvo.querySelector('[data-busca-finder]').onsubmit=function(ev){ev.preventDefault();pintarFinders(0,this.elements.busca.value.trim());};
+      alvo.querySelector('[data-finder-prev]').onclick=()=>pintarFinders(Math.max(0,offset-100),busca);
+      alvo.querySelector('[data-finder-next]').onclick=()=>pintarFinders(offset+100,busca);
+      alvo.querySelectorAll('[data-finder-editar]').forEach(b=>{b.onclick=()=>{if(valido())editarFinder(pagina[Number(b.dataset.finderEditar)]);};});
+    }).catch(err=>{if(valido())alvo.textContent='Não foi possível carregar Finders: '+err.message;});
+  }
+  function editarFinder(f){
+    const ctx=contextoFinder(),N=global.IADNuvem;if(!ctx)return;
+    const mostrar=function(empresas,valores){
+      if(contextoFinder()!==ctx)return;
+      if(!f&&!empresas.length){alert('Nenhuma empresa ativa disponível.');return;}
+      const campos=f?[]:[{id:'tenant_id',rotulo:'Empresa contratante',tipo:'select',opcoes:empresas.map(t=>({valor:t.id,rotulo:t.nome}))}];
+      campos.push({id:'tipo',rotulo:'Tipo',tipo:'select',opcoes:[{valor:'PF',rotulo:'Pessoa física'},{valor:'PJ',rotulo:'Pessoa jurídica'}]},
+        {id:'nome',rotulo:'Nome / razão social'},{id:'email',rotulo:'E-mail',tipo:'email'},{id:'telefone',rotulo:'Telefone / WhatsApp'},
+        {id:'observacao',rotulo:'Observações',tipo:'textarea'},{id:'ativo',rotulo:'Situação do cadastro',tipo:'select',opcoes:[{valor:'true',rotulo:'Ativo'},{valor:'false',rotulo:'Inativo'}]});
+      U.formulario(f?'Editar Finder':'Novo Finder',campos,valores,function(d){
+        if(contextoFinder()!==ctx)return;
+        N.salvarFinder(f&&f.id,Object.assign({},d,{ativo:d.ativo==='true'})).then(()=>{if(contextoFinder()===ctx)pintarFinders();}).catch(err=>{
+          if(contextoFinder()===ctx){alert('Não foi possível salvar: '+err.message);mostrar(empresas,d);}
+        });
+      },dlg=>{dlg.querySelector('[name="nome"]').required=true;dlg.querySelector('[name="nome"]').maxLength=200;});
+    };
+    if(f)mostrar([],Object.assign({},f,{ativo:String(f.ativo)}));
+    else N.empresasParaFinders().then(empresas=>mostrar(empresas||[],{tipo:'PF',ativo:'true',tenant_id:empresas?.[0]?.id})).catch(e=>{if(contextoFinder()===ctx)alert(e.message);});
+  }
 
   function pintarUsuariosNuvem(recarregar) {
     const alvo = document.getElementById('usuarios-nuvem');
@@ -2632,6 +2679,7 @@
     pipelineMaisKanban: function (etapa) { V.maisKanban(etapa); render(); },
     revisaoMais: function () { V.maisRevisao(); render(); },
     abaCadastro: function (aba) { V.definirAbaCadastro(aba); render(); window.scrollTo(0, 0); },
+    novoFinder: function(){editarFinder(null);},
     /* Trocar de aba é trocar de lista: aí sim começa do topo. */
     abaNutricao: function (aba) { V.definirAbaNutricao(aba); render(); window.scrollTo(0, 0); },
     abaConfig: function (aba) { V.definirAbaConfig(aba); render(); window.scrollTo(0, 0); },
