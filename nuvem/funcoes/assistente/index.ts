@@ -3005,6 +3005,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const tipo = String(pedido.tipo || '');
+  if(tipo==='teste_empresa'){
+    const {testarEmpresa}=await import('./empresa-probe.ts');
+    const service=segredo('IAD_CHAVE_SECRETA')||segredo('SUPABASE_SECRET_KEY')||segredo('SUPABASE_SERVICE_ROLE_KEY');
+    const r=await testarEmpresa({base:URL_SUPABASE,service,actor:quem.usuarioId||'',tenant:String(pedido.tenant_id||''),rapido:pedido.rapido===true,permitirOpus:segredo('IA_PERMITIR_OPUS')==='true',modeloSemOpus:CATALOGO.anthropic.modelo});
+    return responder(r.body,r.status);
+  }
   let filaEmpresa: Provedor[];
   try{
     const c=await resolverIAEmpresa(URL_SUPABASE,quem.usuarioId||'');

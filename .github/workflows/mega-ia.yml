@@ -1,8 +1,10 @@
 name: Mega IA por empresa
 on:
+  pull_request:
+    paths: ['nuvem/funcoes/assistente/**','nuvem/funcoes/market-search/**','nuvem/sql/mega-conexoes-ia.sql','tests/mega-ia-scope.test.mjs','.github/workflows/mega-ia.yml']
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
-    paths: ['nuvem/funcoes/assistente/index.ts','nuvem/funcoes/market-search/index.ts','tests/mega-ia-scope.test.mjs','.github/workflows/mega-ia.yml']
+    paths: ['nuvem/funcoes/assistente/**','nuvem/funcoes/market-search/index.ts','tests/mega-ia-scope.test.mjs','.github/workflows/mega-ia.yml']
 permissions:
   contents: read
 jobs:
@@ -16,4 +18,5 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - run: deno check nuvem/funcoes/assistente/index.ts
+      - run: deno test nuvem/funcoes/assistente/empresa-probe_test.ts
       - run: node --test tests/mega-ia-scope.test.mjs tests/market-edge.test.mjs

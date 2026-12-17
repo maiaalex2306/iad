@@ -137,3 +137,53 @@ do $g$ declare fn text;begin
  execute 'grant execute on function public.'||fn||' to authenticated';end loop;end $g$;
 revoke all on function public.iad_ia_resolver(uuid) from public,anon,authenticated;
 grant execute on function public.iad_ia_resolver(uuid) to service_role;
+
+-- Teste BYOK explícito, com consumo reportado pelo provedor e sem dados de clientes.
+create table iad_gestao_interno.ia_testes(
+ id uuid primary key default gen_random_uuid(),tenant_id uuid not null references public.tenants(id),
+ usuario_id uuid not null references auth.users(id),provedor text not null,modelo text not null,rapido boolean not null,
+ configurado_em timestamptz not null,iniciado_em timestamptz not null default now(),finalizado_em timestamptz,
+ estado text not null default 'iniciado' check(estado in ('iniciado','ok','recusada','sem_medicao','falha')),
+ input_tokens bigint,output_tokens bigint,http_status int,
+ check(input_tokens is null or input_tokens between 0 and 1000000),check(output_tokens is null or output_tokens between 0 and 1000000)
+);
+create index iad_ia_testes_empresa on iad_gestao_interno.ia_testes(tenant_id,iniciado_em desc);
+alter table iad_gestao_interno.ia_testes enable row level security;
+revoke all on iad_gestao_interno.ia_testes from public,anon,authenticated;
+create function public.iad_ia_teste_iniciar(p_usuario uuid,p_tenant uuid,p_rapido boolean)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare p public.perfis;c iad_gestao_interno.ia_config;keyval text;i uuid;modelo text;
+begin
+ select * into p from public.perfis where id=p_usuario and ativo and papel in ('admin','gestor');
+ if not found or (p.papel<>'admin' and p.tenant_id is distinct from p_tenant) or not exists(select 1 from public.tenants where id=p_tenant and ativo) then return jsonb_build_object('estado','inacessivel');end if;
+ if p_rapido is null then return jsonb_build_object('estado','invalido');end if;
+ perform pg_advisory_xact_lock(hashtextextended(p_tenant::text,7286));
+ select * into c from iad_gestao_interno.ia_config where tenant_id=p_tenant;
+ if not found or c.modo<>'byok' or c.segredo_id is null then return jsonb_build_object('estado','sem_byok');end if;
+ if exists(select 1 from iad_gestao_interno.ia_testes x where x.tenant_id=p_tenant and x.iniciado_em>now()-interval '30 seconds') then return jsonb_build_object('estado','aguarde');end if;
+ select decrypted_secret into keyval from vault.decrypted_secrets where id=c.segredo_id;
+ if coalesce(keyval,'')='' then return jsonb_build_object('estado','sem_byok');end if;
+ modelo:=case when p_rapido then c.modelo_rapido else c.modelo end;
+ insert into iad_gestao_interno.ia_testes(tenant_id,usuario_id,provedor,modelo,rapido,configurado_em) values(p_tenant,p_usuario,c.provedor,modelo,p_rapido,c.atualizado_em) returning id into i;
+ return jsonb_build_object('estado','ok','id',i,'provedor',c.provedor,'modelo',modelo,'chave',keyval);
+end $f$;
+create function public.iad_ia_teste_finalizar(p_id uuid,p_usuario uuid,p_estado text,p_input bigint,p_output bigint,p_http int,p_modelo text)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare n int;
+begin
+ if p_estado not in ('ok','recusada','sem_medicao','falha') or p_estado is null or (p_estado='ok' and (p_input is null or p_output is null)) or (p_http is not null and p_http not between 100 and 599) or (p_input is not null and p_input not between 0 and 1000000) or (p_output is not null and p_output not between 0 and 1000000) or coalesce(p_modelo,'')!~'^[A-Za-z0-9._:/-]{1,160}$' then raise exception 'Resultado inválido' using errcode='22023';end if;
+ update iad_gestao_interno.ia_testes set estado=p_estado,input_tokens=p_input,output_tokens=p_output,http_status=p_http,modelo=p_modelo,finalizado_em=now() where id=p_id and usuario_id=p_usuario and estado='iniciado';
+ get diagnostics n=row_count;return jsonb_build_object('estado',case when n=1 then 'ok' else 'nao_confirmado' end);
+end $f$;
+create function public.iad_ia_teste_status(p_tenant uuid)
+returns table(rapido boolean,provedor text,modelo text,estado text,input_tokens bigint,output_tokens bigint,http_status int,iniciado_em timestamptz,finalizado_em timestamptz)
+language plpgsql stable security definer set search_path='' as $f$
+begin
+ if not iad_gestao_interno.gestor_tenant(p_tenant) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ return query select distinct on (t.rapido) t.rapido,t.provedor,t.modelo,t.estado,t.input_tokens,t.output_tokens,t.http_status,t.iniciado_em,t.finalizado_em
+ from iad_gestao_interno.ia_testes t join iad_gestao_interno.ia_config c on c.tenant_id=t.tenant_id and c.atualizado_em=t.configurado_em
+ where t.tenant_id=p_tenant and c.modo='byok' order by t.rapido,t.iniciado_em desc,t.id desc;
+end $f$;
+revoke all on function public.iad_ia_teste_iniciar(uuid,uuid,boolean),public.iad_ia_teste_finalizar(uuid,uuid,text,bigint,bigint,int,text),public.iad_ia_teste_status(uuid) from public,anon,authenticated;
+grant execute on function public.iad_ia_teste_iniciar(uuid,uuid,boolean),public.iad_ia_teste_finalizar(uuid,uuid,text,bigint,bigint,int,text) to service_role;
+grant execute on function public.iad_ia_teste_status(uuid) to authenticated;
