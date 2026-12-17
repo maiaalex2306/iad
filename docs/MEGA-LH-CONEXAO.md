@@ -6,4 +6,4 @@ Consulta autorizada vazia evita o RPC de gravação, mantendo o contrato de rece
 
 
 ## Configuração pelo titular
-Vendedores: Configuração → Acessos e conexões; cadastram e editam conexões próprias e recebem LH explicitamente. Após recebimento, Pipeline → Recebimentos LH. Finder: Portal → Gerenciar conexões; somente o parceiro autenticado acessa a configuração de seu vínculo. Receber LH persiste entregas para o gestor; conversão em indicação e baixa automática ainda pendentes. E-mail e WhatsApp são cadastros, não executores homologados. Sem chamadas adicionais no login do portal.
+Vendedores: Configuração → Acessos e conexões; cadastram e editam conexões próprias e recebem LH explicitamente. Após recebimento, Pipeline → Recebimentos LH. Finder: Portal → Gerenciar conexões; somente o parceiro autenticado acessa a configuração de seu vínculo. Receber LH persiste entregas na carteira própria; revisão e baixa explícita, encaminhamento voluntário ao gestor sem retirar a entrega. E-mail e WhatsApp são cadastros, não executores homologados. Sem chamadas adicionais no login do portal.

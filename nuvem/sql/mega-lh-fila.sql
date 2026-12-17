@@ -42,7 +42,7 @@ language sql stable security definer set search_path='' as $f$
  where e.tenant_id=p_tenant and e.conexao_id=p_conexao and auth.uid() is not null
  and (iad_gestao_interno.gestor_tenant(p_tenant) or
   (c.ativo and c.escopo<>'empresa' and iad_gestao_interno.pode_conexao(c.tenant_id,c.escopo,c.responsavel)) or
-  (c.ativo and e.destino=auth.uid() and p_tenant=public.meu_tenant()))
+  (c.ativo and c.escopo<>'finder' and e.destino=auth.uid() and p_tenant=public.meu_tenant()))
  order by e.recebido_em desc,e.entrega_id limit 101 offset greatest(coalesce(p_offset,0),0)
 $f$;
 revoke all on function public.iad_lh_fila(uuid,uuid,int) from public,anon,authenticated;
@@ -53,6 +53,7 @@ returns jsonb language plpgsql security definer set search_path='' as $f$
 declare e iad_gestao_interno.lh_entradas;
 begin
  if not coalesce(iad_gestao_interno.gestor_tenant(p_tenant),false) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ if exists(select 1 from iad_gestao_interno.conexoes c where c.id=p_conexao and c.tenant_id=p_tenant and c.escopo='finder') then return jsonb_build_object('estado','carteira_finder');end if;
  if not exists(select 1 from public.perfis where id=p_destino and tenant_id=p_tenant and ativo and papel in ('gestor','usuario')) then raise exception 'Destino inválido' using errcode='42501';end if;
  select * into e from iad_gestao_interno.lh_entradas where tenant_id=p_tenant and conexao_id=p_conexao and entrega_id=p_entrega for update;
  if not found or e.destino is distinct from p_anterior then return jsonb_build_object('estado','conflito_ou_inacessivel');end if;
