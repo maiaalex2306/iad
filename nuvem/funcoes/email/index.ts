@@ -300,17 +300,18 @@ async function consultar(caminho: string): Promise<any[]> {
   return await r.json().catch(() => []);
 }
 
-async function alterar(caminho: string, corpo: unknown): Promise<boolean> {
+async function alterar(caminho: string, corpo: unknown, confirmar=false): Promise<boolean> {
   const r = await fetch(URL_SUPABASE + '/rest/v1/' + caminho, {
     method: 'PATCH',
     headers: {
       apikey: SERVICE, authorization: 'Bearer ' + SERVICE,
-      'content-type': 'application/json', prefer: 'return=minimal'
+      'content-type': 'application/json', prefer: confirmar?'return=representation':'return=minimal'
     },
     body: JSON.stringify(corpo)
   });
-  if (!r.ok) console.error('patch falhou', caminho, r.status, await r.text().catch(() => ''));
-  return r.ok;
+  if (!r.ok) {console.error('patch falhou', caminho, r.status);return false;}
+  if(confirmar){const rows=await r.json().catch(()=>null);return Array.isArray(rows)&&rows.length===1;}
+  return true;
 }
 
 /* resolution=ignore-duplicates porque o Message-ID é a chave primária: a mesma
@@ -775,7 +776,8 @@ async function mandar(caixa: Caixa, senha: string, msg: any): Promise<void> {
     await fala('DATA', '354');
     await c.escrever(montar(caixa, msg) + '\r\n.\r\n');
     await fala(null, '250');
-    await c.escrever('QUIT\r\n');
+    // Após 250 o provedor aceitou DATA; falha no QUIT não invalida a entrega.
+    try{await c.escrever('QUIT\r\n');}catch{/* conexão já fechada pelo servidor */}
   } finally {
     c.fechar();
   }
@@ -903,20 +905,18 @@ async function rodar(donoId?: string, tenantId?: string): Promise<Record<string,
       for (const msg of fila) {
         if (!mensagemDaCaixa(msg, caixa)) continue;
         if(caixa.finder_id){
-          try{const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_finder_claim',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_caixa:caixa.id,p_id:msg.id}),signal:AbortSignal.timeout(10000)});if(!r.ok||await r.json()!==true)continue;}catch{linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}
+          try{const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_finder_claim',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_caixa:caixa.id,p_id:msg.id}),signal:AbortSignal.timeout(10000)});if(!r.ok){linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}if(await r.json()!==true)continue;}catch{linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}
         }
-        try {
-          await mandar(caixa, senha, msg);
-          const confirmado=await alterar('emails?id=eq.' + encodeURIComponent(msg.id) + escopoFila(caixa) + '&estado=eq.fila',
-            { estado: 'enviada', erro: '', enviada_em: new Date().toISOString() });
-          if(confirmado)linha.enviados = (linha.enviados as number) + 1;else linha.erroAoEnviar='SMTP aceitou; registro não confirmado. Não reenviar sem conciliar.';
-        } catch (e) {
-          /* Marcada com o motivo, nunca sumindo: mensagem que o vendedor
-             escreveu e desapareceu sem explicação é a pior falha possível
-             aqui. Ela fica na tela, em vermelho, com o que o servidor disse. */
-          await alterar('emails?id=eq.' + encodeURIComponent(msg.id) + escopoFila(caixa) + '&estado=eq.fila',
-            { estado: 'erro', erro: String((e as Error).message || 'falhou').slice(0, 300) });
-        }
+        let erroEnvio='';
+        try{await mandar(caixa,senha,msg);}catch(e){erroEnvio=String((e as Error).message||'falhou').slice(0,300);}
+        // Não confundir falha de confirmação no banco com recusa de SMTP.
+        try{
+          const confirmado=await alterar('emails?id=eq.'+encodeURIComponent(msg.id)+escopoFila(caixa)+'&estado=eq.fila',
+            erroEnvio?{estado:'erro',erro:erroEnvio}:{estado:'enviada',erro:'',enviada_em:new Date().toISOString()},!!caixa.finder_id);
+          if(!confirmado)linha.erroAoEnviar='Resultado de envio não confirmado no banco. Não reenviar sem conciliar.';
+          else if(erroEnvio)linha.erroAoEnviar=erroEnvio;
+          else linha.enviados=(linha.enviados as number)+1;
+        }catch{linha.erroAoEnviar='Resultado de envio não confirmado no banco. Não reenviar sem conciliar.';}
       }
     }
 

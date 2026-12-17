@@ -17,6 +17,7 @@ const segredos: Record<string, string> = {};
 let filaDeEnvio: any[] = [];
 let gravados: any[] = [];
 let falharGravacao=false;
+const claims=new Set<string>();let semReciboSMTP=false,disparosSMTP=0;
 
 function corpoDeUmEmail(id: string, de: string, assunto: string, texto: string) {
   const linhas = [
@@ -164,7 +165,7 @@ let manipulador: any = null;
   serve: (h: any) => { manipulador = h; },
   connectTls: async (o: any) => {
     if (o.port === 993) { ultimoImap = servidorImap(); return conexaoFalsa(ultimoImap); }
-    return conexaoFalsa(servidorSmtp());
+    disparosSMTP++;return conexaoFalsa(servidorSmtp());
   }
 };
 
@@ -211,8 +212,9 @@ const fetchDeVerdade = globalThis.fetch;
     if(falharGravacao)return new Response('fixture failure',{status:503});
     const lote=JSON.parse(op.body);if(!lote.p_caixa)throw Error('caixa ausente');gravados=gravados.concat(lote.p_linhas);return ok({estado:'ok',confirmados:lote.p_linhas.length,novos:lote.p_linhas.length});
   }
+  if(u.includes('/rest/v1/rpc/iad_email_finder_claim')&&op.method==='POST'){const q=JSON.parse(op.body);if(claims.has(q.p_id))return ok(false);claims.add(q.p_id);return ok(true);}
   if (u.includes('/rest/v1/emails') && op.method === 'PATCH') {
-    patches.push({ url: u, corpo: JSON.parse(op.body) }); return new Response(null, { status: 204 });
+    patches.push({ url: u, corpo: JSON.parse(op.body) });if(new Headers(op.headers).get('prefer')==='return=representation')return ok(semReciboSMTP?[]:[{id:'fixture'}]);return new Response(null, { status: 204 });
   }
   if (u.includes('/rest/v1/emails')) return ok(filaDeEnvio);
   if (u.includes('/auth/v1/user')) return ok({ id: USUARIO_FIXTURE });
@@ -430,6 +432,19 @@ patches.length=0;falharGravacao=true;filaDeEnvio=[];
 r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
 conferir('a gravação recusada mantém UID/marcas',!patches.some(p=>p.corpo.marcas||p.corpo.ultimo_uid!==undefined));
 conferir('erro de recebimento explícito',corpo.caixas.some((c:any)=>c.erroAoReceber));falharGravacao=false;
+console.log('\n13b. Finder usa o mesmo SMTP com claim exclusivo');
+(CAIXA2 as any).finder_id='33333333-3333-4333-8333-333333333333';CAIXA2.envia=true;
+filaDeEnvio=[{id:'<finder-synthetic@example.test>',tenant_id:CAIXA2.tenant_id,dono_id:CAIXA2.dono_id,caixa:CAIXA2.endereco,estado:'fila',para:'recipient@example.test',assunto:'Fixture Finder',corpo:'Teste sintético'}];let antesSMTP=disparosSMTP;
+r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
+conferir('Finder enviou pelo SMTP existente',disparosSMTP===antesSMTP+1&&corpo.caixas.some((c:any)=>c.enviados===1));
+r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
+conferir('claim repetido não dispara novamente',disparosSMTP===antesSMTP+1);
+filaDeEnvio[0].id='<finder-uncertain@example.test>';semReciboSMTP=true;antesSMTP=disparosSMTP;
+r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
+conferir('SMTP aceito sem confirmação não conta como enviado',disparosSMTP===antesSMTP+1&&corpo.caixas.some((c:any)=>c.erroAoEnviar&&c.enviados===0));
+r=await manipulador(new Request('https://x/',{method:'POST',headers:{'x-cron':'cron-de-teste'}}));corpo=await r.json();
+conferir('envio incerto não é repetido',disparosSMTP===antesSMTP+1);
+semReciboSMTP=false;filaDeEnvio=[];CAIXA2.envia=false;delete (CAIXA2 as any).finder_id;
 console.log('\n13. A senha continua sem aparecer');
 const tudo2 = JSON.stringify({ patches, gravados, segredos });
 conferir('nem a do Alexandre', !tudo2.includes('aaaabbbbccccdddd'));

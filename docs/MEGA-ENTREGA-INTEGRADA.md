@@ -25,3 +25,7 @@ SQL no Supabase de homologação, rollback integral, arquivos do GitHub: mega-ge
 
 ## Complemento — envio Finder e vínculo de mensagens
 `mega-canais-individuais.sql` depende de `mega-portal-finder.sql` e da proteção `etapa01-fila-email.sql` já instalada. `mega-finder-mensagens.sql` deve ser instalado depois de `mega-lh-importacao.sql` e `mega-canais-individuais.sql`. Finder usa Gmail/Workspace e senha de aplicativo; habilita envio explicitamente, registra e sincroniza a fila. O claim impede dois disparos Finder concorrentes, e resultados incertos não são reenviados automaticamente. Vínculo manual e histórico consultável por carteira, sem duplicar conteúdo. Os testes SQL foram aprovados com rollback; a homologação externa de SMTP, Meta, BYOK e LH real permanece obrigatória. O workflow Cadastro Finders agora testa o menu Configuração e Gestão Comercial atuais e também é executado no PR. Não confundir sucesso de CI do PR com workflows de push.
+
+
+## Teste de IA BYOK
+A configuração candidata inclui Testar modelo rápido/principal. O servidor valida gestor/admin e empresa ativa, resolve exclusivamente a chave no Vault, executa uma geração curta e registra tokens efetivamente reportados, sem dados de cliente nem exposição da chave. Teste limitado a uma solicitação por 30 segundos por empresa; não é orçamento global de uso. Os cinco critérios SQL passaram com rollback. A homologação externa exige chave real autorizada e recibo do provedor.

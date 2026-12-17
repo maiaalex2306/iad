@@ -420,9 +420,9 @@ E-mail por dono; WhatsApp por número registrado e atribuído. Gestores/admin co
 
 ### IA por empresa: modelos e consumo
 
-Configuração e roteamento candidatos; consumo real, auditoria e limites ainda exigem homologação.
+Configuração e roteamento candidatos; teste de modelo com recibo de tokens implementado. Consumo externo, limites globais e publicação ainda exigem homologação.
 
-Gestor/admin: Configuração → IA por empresa → Configurar IA. Modos legado (servidor), byok (chave própria), desativado (sem chamadas). BYOK: Anthropic, OpenAI ou Groq conforme suporte do fluxo, modelo principal, rápido e chave protegida (vazio mantém). Não use chave de outra empresa. BYOK não faz fallback global.
+Gestor/admin: Configuração → IA por empresa → Configurar IA. Modos legado (servidor), byok (chave própria), desativado (sem chamadas). BYOK: Anthropic, OpenAI ou Groq conforme suporte do fluxo, modelo principal, rápido e chave protegida (vazio mantém). Não use chave de outra empresa. BYOK não faz fallback global. Use Testar modelo rápido e Testar modelo principal; cada teste faz uma geração curta com a chave própria, pode consumir créditos e registra tokens efetivamente informados. Recusa, ausência de medição ou confirmação pendente não são sucesso.
 
 Valide modelo, ferramenta, resposta autenticada, consumo e limite antes de escalar. Não há comprovação de painel completo de orçamento nesta entrega. Use modelo rápido em tarefas simples e principal quando necessário; evite chamadas pagas repetidas. Inteligência Comercial é interna; Inteligência de Mercado pesquisa externamente. IA sugere, vendedor valida, motor calcula; só evidência do comprador move o IAD.
 
@@ -455,3 +455,7 @@ Cadastros contém apenas registros comerciais. Configuração concentra Empresas
 
 ### Navegação e usabilidade
 Configuração abre em Primeiros passos. A navegação agrupa administração, integrações e sistema. Gestão comercial abre somente a área selecionada (Carteiras, Recebimentos LH, Indicações Finder ou Indicadores), evitando consultas das demais áreas. WhatsApp individual possui orientação explícita enquanto o executor não for homologado. A configuração de credenciais não equivale a teste real.
+
+
+### Portal Finder — e-mail e histórico de mensagens
+Em Meu e-mail, Consulte caixas, cadastre Gmail/Workspace e senha de aplicativo, teste, habilite envio, escreva, confirme e sincronize. A caixa é do representante autenticado. O envio incerto não é repetido automaticamente. Em Meu WhatsApp, consulte mensagens dos números Meta atribuídos; em cada mensagem, escolha Vincular à carteira, busque a oportunidade correta e confirme. Na carteira, abra Histórico de e-mail e WhatsApp. Não compartilhe segredos nem envie campanhas antes da homologação externa.
