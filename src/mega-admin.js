@@ -14,7 +14,7 @@
   const esc=U.esc;el.textContent='Carregando…';
   N.empresasParaFinders().then(empresas=>{
    if(!ok())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
-   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
+   el.innerHTML='<div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.nome)+'</option>').join('')+'</select></label><label>Área <select data-area><option value="equipe">Equipe interna</option><option value="acessos">Acessos Finder</option><option value="fila">Entradas dos Finders</option><option value="conexoes">Conexões</option><option value="campanhas">Pesquisas e campanhas LH</option><option value="ia">IA por empresa</option><option value="indicadores">Indicadores comerciais</option></select></label></div><div data-painel></div>';
    const emp=el.querySelector('[data-empresa]'),area=el.querySelector('[data-area]'),out=el.querySelector('[data-painel]');if(empresas.some(t=>t.id===A.atual()?.tenantId))emp.value=A.atual().tenantId;
    let seq=0;
    async function abrir(offset=0){
@@ -30,7 +30,12 @@
     async function todosFinders(){let all=[];for(let off=0;;off+=500){const p=await N.findersParaGestao(tenant,off);all=all.concat(p);if(p.length<500)return all;}}
     out.textContent='Carregando…';
     try{
-     if(tab==='acessos'){
+     if(tab==='equipe'){
+      const [equipe,convites]=await Promise.all([N.equipeComercial(tenant),call('iad_gestor_convites_vendedores')]);if(!valid())return;
+      out.innerHTML='<p>Gestores reservam acessos de vendedores da própria empresa. A administração de gestores e administradores continua restrita ao administrador geral.</p><button class="btn alt mini" data-novo>+ Reservar vendedor</button>'+tabela(['Nome','Papel','Situação',''],equipe.map((m,i)=>'<tr>'+cel(m.nome)+cel(m.papel)+cel(m.ativo?'Ativo':'Bloqueado')+(m.papel==='usuario'?btn(i,m.ativo?'Bloquear':'Reativar'):'<td></td>')+'</tr>'))+'<h3>Convites pendentes</h3>'+tabela(['Nome','E-mail'],convites.map(m=>'<tr>'+cel(m.nome)+cel(m.email)+'</tr>'));
+      novo(()=>U.formulario('Reservar vendedor',[campo('nome','Nome'),campo('email','E-mail','email'),campo('whatsapp','WhatsApp')],{},d=>{if(valid())call('iad_gestor_reservar_vendedor',{p_email:d.email,p_nome:d.nome,p_whatsapp:d.whatsapp||''}).then(mensagem).then(()=>{if(valid()){alert('Acesso reservado. Oriente o vendedor a criar a conta com o e-mail cadastrado no IaD CRM.');abrir();}}).catch(falha);}));
+      acao(i=>{const m=equipe[i];if(m.papel==='usuario'&&confirm((m.ativo?'Bloquear':'Reativar')+' '+m.nome+'?'))gravar(call('iad_gestor_bloquear_vendedor',{p_usuario:m.id,p_ativo:!m.ativo}));});
+     }else if(tab==='acessos'){
       const [finders,membros]=await Promise.all([todosFinders(),call('iad_finder_membros')]);if(!valid())return;
       out.innerHTML='<p>Reserve um e-mail para o parceiro criar a própria conta no Portal Finder. A reserva expira em 7 dias. Nenhum e-mail é enviado automaticamente.</p><p><a href="finder.html" target="_blank" rel="noopener">Abrir Portal Finder</a></p><button class="btn alt mini" data-novo>+ Reservar acesso</button>'+tabela(['Representante','Finder','E-mail','Acesso',''],membros.map((m,i)=>'<tr>'+cel(m.nome)+cel(finders.find(f=>f.id===m.finder_id)?.nome||'')+cel(m.email)+cel(m.ativo?'Ativo':'Bloqueado')+btn(i,m.ativo?'Bloquear':'Reativar')+'</tr>'));
       novo(()=>{const ativos=finders.filter(f=>f.ativo);if(!ativos.length)return alert('Cadastre um Finder ativo.');U.formulario('Reservar acesso Finder',[opc('finder','Finder',list(ativos)),campo('nome','Nome do representante'),campo('email','E-mail','email')],{},d=>{if(valid())call('iad_reservar_finder',{p_finder:d.finder,p_email:d.email,p_nome:d.nome}).then(mensagem).then(()=>{if(valid()){alert('Acesso reservado. Envie ao parceiro o endereço '+new URL('finder.html',location.href).href+' e oriente-o a criar a conta com este e-mail.');abrir();}}).catch(falha);});});
