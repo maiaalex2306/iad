@@ -1,6 +1,9 @@
 -- Leitura individual; mensagens históricas sem dono ficam com a gestão.
 alter policy emails_tudo on public.emails using ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or dono_id=(select auth.uid())))) with check ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or dono_id=(select auth.uid()))));
 alter table public.whatsapp_numeros add column dono_id uuid references public.perfis(id) on delete restrict;
+alter table public.whatsapp_numeros add column finder_id uuid;
+alter table public.whatsapp_numeros add constraint iad_wa_finder_tenant foreign key(tenant_id,finder_id) references public.finders(tenant_id,id) on delete restrict;
+alter table public.whatsapp_numeros add constraint iad_wa_titular_unico check(dono_id is null or finder_id is null);
 create index iad_wa_numeros_dono on public.whatsapp_numeros(tenant_id,dono_id,phone_number_id);
 alter policy whatsapp_numeros_tudo on public.whatsapp_numeros using ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or dono_id=(select auth.uid())))) with check ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or dono_id=(select auth.uid()))));
 alter policy mensagens_whatsapp_tudo on public.mensagens_whatsapp using ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or exists(select 1 from public.whatsapp_numeros n where n.tenant_id=mensagens_whatsapp.tenant_id and n.phone_number_id=mensagens_whatsapp.phone_number_id and n.dono_id=(select auth.uid()) and n.ativo)))) with check ((select public.sou_admin()) or (tenant_id=(select public.meu_tenant()) and ((select public.sou_gestor()) or exists(select 1 from public.whatsapp_numeros n where n.tenant_id=mensagens_whatsapp.tenant_id and n.phone_number_id=mensagens_whatsapp.phone_number_id and n.dono_id=(select auth.uid()) and n.ativo))));
@@ -11,7 +14,7 @@ begin
  if auth.uid() is null or not coalesce(public.sou_admin() or (public.sou_gestor() and p_tenant=public.meu_tenant()),false) or not exists(select 1 from public.tenants where id=p_tenant and ativo) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
  if p_destino is not null and not exists(select 1 from public.perfis where id=p_destino and tenant_id=p_tenant and ativo and papel in ('usuario','gestor')) then raise exception 'Responsável inválido' using errcode='42501';end if;
  select * into n from public.whatsapp_numeros where tenant_id=p_tenant and phone_number_id=p_numero for update;
- if not found or n.dono_id is distinct from p_anterior then return jsonb_build_object('estado','conflito_ou_inacessivel');end if;
+ if not found or n.finder_id is not null or n.dono_id is distinct from p_anterior then return jsonb_build_object('estado','conflito_ou_inacessivel');end if;
  update public.whatsapp_numeros set dono_id=p_destino where tenant_id=p_tenant and phone_number_id=p_numero;
  return jsonb_build_object('estado','ok');
 end $f$;
@@ -42,3 +45,38 @@ begin
 end $f$;
 revoke all on function public.iad_email_receber(uuid,jsonb) from public,anon,authenticated;
 grant execute on function public.iad_email_receber(uuid,jsonb) to service_role;
+
+-- Número já registrado pelo administrador com WABA comprovado; não cria
+-- registro Meta por declaração do usuário. A posse e a ativação são externas.
+create function public.iad_whatsapp_titulares(p_tenant uuid)
+returns table(phone_number_id text,numero text,nome text,ativo boolean,dono_id uuid,finder_id uuid)
+language plpgsql stable security definer set search_path='' as $f$
+begin
+ if auth.uid() is null or not coalesce(public.sou_admin() or (public.sou_gestor() and p_tenant=public.meu_tenant()),false) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ return query select n.phone_number_id,n.numero,n.nome,n.ativo,n.dono_id,n.finder_id from public.whatsapp_numeros n where n.tenant_id=p_tenant and coalesce(n.waba_id,'')<>'' order by n.numero,n.phone_number_id;
+end $f$;
+create function public.iad_whatsapp_titular_salvar(p_tenant uuid,p_numero text,p_dono_anterior uuid,p_finder_anterior uuid,p_dono uuid,p_finder uuid)
+returns jsonb language plpgsql security definer set search_path='' as $f$
+declare n public.whatsapp_numeros;
+begin
+ if auth.uid() is null or not coalesce(public.sou_admin() or (public.sou_gestor() and p_tenant=public.meu_tenant()),false) or not exists(select 1 from public.tenants where id=p_tenant and ativo) then raise exception 'Acesso não autorizado' using errcode='42501';end if;
+ if p_dono is not null and p_finder is not null then raise exception 'Titular ambíguo' using errcode='22023';end if;
+ if p_dono is not null and not exists(select 1 from public.perfis where id=p_dono and tenant_id=p_tenant and ativo and papel in ('usuario','gestor')) then raise exception 'Responsável inválido' using errcode='42501';end if;
+ if p_finder is not null and not exists(select 1 from public.finders where id=p_finder and tenant_id=p_tenant and ativo) then raise exception 'Finder inválido' using errcode='42501';end if;
+ select * into n from public.whatsapp_numeros where tenant_id=p_tenant and phone_number_id=p_numero and ativo and coalesce(waba_id,'')<>'' for update;
+ if not found or n.dono_id is distinct from p_dono_anterior or n.finder_id is distinct from p_finder_anterior then return jsonb_build_object('estado','conflito_ou_inacessivel');end if;
+ update public.whatsapp_numeros set dono_id=p_dono,finder_id=p_finder where tenant_id=p_tenant and phone_number_id=p_numero;
+ return jsonb_build_object('estado','ok');
+end $f$;
+create function public.iad_finder_whatsapp(p_offset int default 0)
+returns table(id text,phone_number_id text,numero text,telefone text,direcao text,tipo text,texto text,enviada_em timestamptz,origem text)
+language plpgsql stable security definer set search_path='' as $f$
+declare m iad_gestao_interno.finder_membros;
+begin
+ m:=iad_gestao_interno.finder_identidade();if m.usuario_id is null then raise exception 'Finder não autorizado' using errcode='42501';end if;
+ return query select w.id,w.phone_number_id,n.numero,w.telefone,w.direcao,w.tipo,w.texto,w.enviada_em,w.origem
+ from public.mensagens_whatsapp w join public.whatsapp_numeros n on n.tenant_id=w.tenant_id and n.phone_number_id=w.phone_number_id
+ where w.tenant_id=m.tenant_id and n.finder_id=m.finder_id and n.ativo and coalesce(n.waba_id,'')<>'' order by w.enviada_em desc,w.id limit 101 offset greatest(coalesce(p_offset,0),0);
+end $f$;
+revoke all on function public.iad_whatsapp_titulares(uuid),public.iad_whatsapp_titular_salvar(uuid,text,uuid,uuid,uuid,uuid),public.iad_finder_whatsapp(int) from public,anon,authenticated;
+grant execute on function public.iad_whatsapp_titulares(uuid),public.iad_whatsapp_titular_salvar(uuid,text,uuid,uuid,uuid,uuid),public.iad_finder_whatsapp(int) to authenticated;
