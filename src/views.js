@@ -6019,46 +6019,37 @@
 
   function cadastros() {
     const est = Store.dados();
-    const podeFinder=global.IADAuth.ehGestor()&&global.IADNuvem.conectado();
     if(!ABAS_CADASTRO.some(a=>a[0]===abaCadastro))abaCadastro='empresas';
-    const abas=ABAS_CADASTRO.filter(a=>!['finders','gestaoCarteiras','gestaoConexoes'].includes(a[0])||podeFinder).map(function (a) {
+    const abas=ABAS_CADASTRO.map(function (a) {
       return '<button class="pill' + (abaCadastro === a[0] ? ' orange' : '') + '" onclick="App.abaCadastro(\'' + a[0] + '\')" data-ajuda="' + esc(AJUDA_CADASTRO[a[0]] || '') + '">' + esc(a[1]) + '</button>';
     }).join(' ');
 
     const criar = {
       empresas: 'App.novaConta()', contatos: 'App.novoContato()', oportunidades: 'App.novaOportunidade()',
       segmentos: "App.novoItemCatalogo('segmentos')", tiposTarefa: "App.novoItemCatalogo('tiposTarefa')",
-      produtos: 'App.novoProduto()', fontes: "App.novoItemCatalogo('fontes')",
-      usuarios: 'App.novoUsuario()', finders: 'App.novoFinder()'
+      produtos: 'App.novoProduto()', fontes: "App.novoItemCatalogo('fontes')"
     }[abaCadastro];
 
     const corpo = {
       empresas: listaEmpresas, contatos: listaContatos, oportunidades: listaOportunidades,
       segmentos: function (e) { return listaCatalogo(e, 'segmentos'); },
       tiposTarefa: function (e) { return listaCatalogo(e, 'tiposTarefa'); },
-      produtos: listaProdutos, fontes: listaFontes, usuarios: listaUsuarios,
-      finders: function(){return '<div id="finders-nuvem"><p class="tiny muted">Carregando parceiros…</p></div>';},
-      gestaoCarteiras:function(){return '<div id="gestao-carteiras"><p class="tiny muted">Carregando gestão comercial…</p></div>';},
-      gestaoConexoes:function(){return '<div id="mega-admin"><p class="tiny muted">Carregando administração…</p></div>';}
+      produtos: listaProdutos, fontes: listaFontes
     }[abaCadastro](est);
 
     /* Duas portas diferentes. Pessoa é do administrador. Produto é do gestor:
        mexer no preço de referência muda o valor de toda oportunidade que usar
        o item — não é trabalho do dia, é decisão comercial. Conta, contato e
        oportunidade continuam de todos, porque são o trabalho. */
-    const podeCriar =
-      ['gestaoCarteiras','gestaoConexoes'].includes(abaCadastro) ? false :
-      abaCadastro === 'finders' ? podeFinder :
-      abaCadastro === 'usuarios' ? global.IADAuth.ehAdmin() :
-      abaCadastro === 'produtos' ? global.IADAuth.ehGestor() : true;
+    const podeCriar = abaCadastro !== 'produtos' || global.IADAuth.ehGestor();
 
     return '<div class="row"><h1>Cadastros</h1><span class="espaco"></span>' +
       (podeCriar
         ? '<button class="btn alt mini" onclick="' + criar + '" data-ajuda="' + esc(AJUDA_NOVO[abaCadastro] || 'Cria um item nesta aba.') + '">+ Novo</button>'
         : '') + '</div>' +
       '<div class="row" style="margin:8px 0 10px">' + abas + '</div>' +
-      (['finders','gestaoCarteiras','gestaoConexoes'].includes(abaCadastro)?'':('<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
-      '" oninput="App.buscarCadastro(this.value)">')) +
+      '<input id="busca-cadastro" class="busca" type="search" placeholder="Buscar…" value="' + esc(buscaCadastro) +
+      '" oninput="App.buscarCadastro(this.value)">' +
       corpo;
   }
 
