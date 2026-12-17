@@ -2,7 +2,7 @@ name: Cadastro Finders
 on:
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
-    paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','scripts/finder-browser.cjs','.github/workflows/cadastro-finders.yml']
+    paths: ['src/app.js','src/views.js','src/nuvem.js','tests/finder-cadastro.test.cjs','scripts/finder-browser.cjs','src/mega-admin.js','src/finder-portal.js','finder.html','tests/mega-lazy.test.cjs','.github/workflows/cadastro-finders.yml']
 permissions:
   contents: read
 jobs:
