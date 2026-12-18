@@ -392,7 +392,7 @@
   function manualDasTarefas() {
     return '<div class="card" id="m-tarefas"><h2>A tela de Tarefas</h2>' +
       '<p class="small">Toda tarefa está presa a uma <strong>empresa</strong> e a uma <strong>negociação</strong> — ' +
-      'uma empresa tem várias negociações, e "as tarefas da Marilan" e "as tarefas da proposta de reúso da Marilan" ' +
+      'uma empresa tem várias negociações, e "as tarefas da empresa cliente" e "as tarefas da proposta em negociação" ' +
       'são perguntas diferentes.</p>' +
       '<div class="tabela-rolagem"><table class="tabela-manual"><tbody>' +
       '<tr><td class="rotulo-manual"><strong>Status: A fazer</strong></td><td>Como a tela abre: atrasado e por vencer juntos, ' +
@@ -420,7 +420,7 @@
 
       '<h3>O e-mail e o celular presos na conversa</h3>' +
       '<p class="small">A mensagem que vem do Linked Helper costuma trazer o contato no meio do texto: ' +
-      '<em>“Ana Bom dia Sim helcio.moraes@peri.com.br Abraço”</em>. Era dado que chegava e morria ali — a ficha do ' +
+      '<em>“Bom dia. Sim, meu e-mail é contato@example.com. Abraço”</em>. Era dado que chegava e morria ali — a ficha do ' +
       'contato seguia vazia e alguém copiava à mão, quando lembrava de abrir a tarefa.</p>' +
       '<p class="small">Na edição da tarefa, o botão <strong>✨ Varrer contatos do texto</strong> lê o que está escrito e ' +
       'o que foi anexado, e propõe:</p>' +
@@ -431,13 +431,13 @@
       'descrição para sempre. Data, CNPJ e DDD que não existe são recusados: telefone inventado na ficha é pior que campo ' +
       'vazio, porque ninguém desconfia de campo preenchido.</span></td></tr>' +
       '<tr><td class="rotulo-manual"><strong>Nome de gente</strong></td><td>' +
-      '<strong>Aí sim é o assistente</strong><span class="tiny muted">Reconhecer que “Helcio Moraes” é uma pessoa e ' +
+      '<strong>Aí sim é o assistente</strong><span class="tiny muted">Reconhecer que “Nome do contato” identifica uma pessoa e ' +
       '“Managing Director” é o cargo dele é o que só a IA faz. Se ela falhar, a varredura por regra vale do mesmo jeito.' +
       '</span></td></tr>' +
       '<tr><td class="rotulo-manual"><strong>De quem é</strong></td><td>' +
-      '<strong>O endereço costuma dizer</strong><span class="tiny muted">“helcio.moraes@” é o Helcio Moraes que já está ' +
-      'cadastrado. Quando não dá para saber — “ana@” com duas Anas na empresa, ou “contato@” — o dado fica <em>sem dono</em> ' +
-      'e você escolhe na hora. Colar o e-mail na Ana errada é um erro que ninguém descobre depois.</span></td></tr>' +
+      '<strong>O endereço costuma dizer</strong><span class="tiny muted">“nome.sobrenome@” pode corresponder ao contato que já está ' +
+      'cadastrado. Quando não dá para saber — “comercial@” com mais de um contato na empresa, ou “contato@” — o dado fica <em>sem dono</em> ' +
+      'e você escolhe na hora. Colar o e-mail no contato errado é um erro que ninguém descobre depois.</span></td></tr>' +
       '<tr><td class="rotulo-manual"><strong>Onde entra</strong></td><td>' +
       '<strong>Só em campo vazio</strong><span class="tiny muted">A ficha tem <strong>dois e-mails</strong> (profissional e ' +
       'pessoal) e <strong>dois telefones</strong> (WhatsApp e comercial). O primeiro vazio recebe; se os dois estiverem ' +
@@ -987,8 +987,7 @@
   /* ---------- o Potencial, no manual ----------
      A seção é longa porque a conta é pública de propósito. Qualificação
      fechada é qualificação que ninguém contesta, e qualificação que ninguém
-     contesta nunca melhora — foi o que matou o campo do RD Station para o
-     Alexandre. Quem lê aqui consegue dizer “este peso está errado”, e isso é
+     contesta nunca melhora — isso torna a classificação comercial menos confiável. Quem lê aqui consegue dizer “este peso está errado”, e isso é
      a funcionalidade. */
   function manualDoPotencial() {
     const faixa = function (f) {
@@ -1237,7 +1236,7 @@
     return '<div class="card" id="m-notas"><h2>Notas rápidas: o caderninho</h2>' +
 
       '<p class="small">Você desliga o telefone com uma frase na cabeça: <em>“ligar para o ' +
-      'Carlos da Heineken”</em>. Ela não é uma tarefa ainda — não tem prazo, não tem canal e ' +
+      'contato da empresa cliente”</em>. Ela não é uma tarefa ainda — não tem prazo, não tem canal e ' +
       'talvez nem seja daquele negócio. Se o único lugar para guardá-la fosse um formulário com ' +
       'empresa, negociação, canal, decisão alvo e vencimento, ela acabaria num papel. E papel é ' +
       'onde as coisas somem.</p>' +
@@ -1259,11 +1258,11 @@
       'método e sai da lista. O que ela leva junto sai do próprio texto:</p>' +
       '<div class="tabela-rolagem"><table class="tabela-manual"><tbody>' +
       '<tr><td class="rotulo-manual"><strong>A empresa</strong></td><td><strong>Nome que bate com ' +
-      'uma conta do cadastro</strong><span class="tiny muted">“Heineken” acha a conta. Palavras ' +
+      'uma conta do cadastro</strong><span class="tiny muted">O nome cadastrado da empresa permite localizar a conta. Palavras ' +
       'que aparecem em metade das razões sociais — indústria, comércio, Ltda, Brasil — não ' +
       'valem como pista.</span></td></tr>' +
       '<tr><td class="rotulo-manual"><strong>A pessoa</strong></td><td><strong>Nome que bate com um ' +
-      'contato</strong><span class="tiny muted">“Carlos” acha o contato, e o contato manda mais do ' +
+      'contato</strong><span class="tiny muted">O nome cadastrado da pessoa permite localizar o contato, e o contato manda mais do ' +
       'que a empresa: quem escreve o nome da pessoa quer falar com ela.</span></td></tr>' +
       '<tr><td class="rotulo-manual"><strong>O canal</strong></td><td><strong>O verbo</strong>' +
       '<span class="tiny muted">“ligar” vira Telefonema, “mandar e-mail” vira E-mail, “visitar” ' +
@@ -1362,7 +1361,7 @@
 
       bloco('ao lembrar de algo', 'Anote antes de esquecer — escrito ou ditado',
         '<p class="small" style="margin:4px 0 0">Você desliga o telefone com uma frase na cabeça: ' +
-        '<em>“ligar para o Carlos da Heineken”</em>. Não é tarefa ainda, e exigir empresa, canal e ' +
+        '<em>“ligar para o contato da empresa cliente”</em>. Não é tarefa ainda, e exigir empresa, canal e ' +
         'vencimento para guardar uma frase é o que faz a frase acabar no papel. Uma caixa, ' +
         '<strong>Enter</strong>, e pronto. Quando virar compromisso, <strong>Virar tarefa</strong> a ' +
         'atravessa para o método já com o negócio e a pessoa que o texto citava. Só você lê.</p>' +
@@ -1655,7 +1654,7 @@
       '<div class="passos-manual">' +
       passo(1, 'Descubra quem hospeda o seu e-mail',
         'Quase sempre é Google (Gmail/Workspace) ou Microsoft (Outlook/365) — mesmo que o ' +
-        'endereço seja da empresa, como <em>@acp.tec.br</em> ou <em>@biosolvit.com</em>. Se você ' +
+        'endereço seja da empresa, como <em>@example.com</em> ou <em>@example.org</em>. Se você ' +
         'entra no seu e-mail por <em>mail.google.com</em>, é Google. Por ' +
         '<em>outlook.office.com</em>, é Microsoft. Se for outro, peça ao TI da sua empresa ' +
         '"o servidor de IMAP e o de SMTP" — são dois nomes, e é tudo o que ele precisa dizer.') +
@@ -1687,27 +1686,20 @@
         'Configurar é uma vez; <strong>trabalhar é no negócio</strong>. Na aba <strong>E-mail</strong> ' +
         'de cada oportunidade há três botões: <strong>Buscar e-mails</strong> traz o que chegou e ' +
         'mostra o que é desta empresa; <strong>Analisar com a IA</strong> lê o que o cliente escreveu, ' +
-        'registra a evidência e abre a tarefa (<em>"Enviar a apresentação para Ana da Suzano"</em>, com ' +
+        'registra a evidência e abre a tarefa (<em>"Enviar a apresentação ao contato responsável"</em>, com ' +
         'data); <strong>Escrever</strong> responde do seu endereço. Se a aba estiver vazia, ela diz ' +
         '<em>por quê</em> — quase sempre é contato sem e-mail cadastrado, e não defeito.') +
       '</div>' +
 
-      '<h3>Dois exemplos de verdade</h3>' +
+      '<h3>Dois exemplos ilustrativos</h3>' +
       '<div class="tabela-rolagem"><table><tbody>' +
-      '<tr><td style="vertical-align:top"><strong>Alexandre</strong><br>' +
-      '<span class="small muted">Bio Water Care</span></td>' +
-      '<td class="small">Recebe cliente em <strong>@biosolvit.com</strong> e em ' +
-      '<strong>@biopartners.com.br</strong>. Ele liga <strong>as duas</strong> caixas — uma senha ' +
-      'de aplicativo para cada, gerada em cada conta — e marca <em>Envia: Sim</em> nas duas. Quem ' +
-      'escreveu para o biosolvit recebe a resposta <strong>do biosolvit</strong>, e quem escreveu ' +
-      'para o biopartners, do biopartners: o IAD responde pela caixa que recebeu, sem ele ter de ' +
-      'lembrar.</td></tr>' +
-      '<tr><td style="vertical-align:top"><strong>Rosa</strong><br>' +
-      '<span class="small muted">AcP</span></td>' +
-      '<td class="small">Recebe tudo em <strong>rosa.oliveira@acp.tec.br</strong>. Ela liga ' +
-      '<strong>uma</strong> caixa, com uma senha de aplicativo gerada na conta dela, e pronto — ' +
-      'essa mesma envia. Ela não precisa falar com ninguém nem esperar ninguém: quem digita a ' +
-      'senha dela é ela, na tela dela.</td></tr>' +
+      '<tr><td style="vertical-align:top"><strong>Titular com duas caixas</strong></td>' +
+      '<td class="small">Recebe clientes em <strong>vendas@example.com</strong> e <strong>contato@example.org</strong>. ' +
+      'Liga as duas caixas, cada uma com sua própria credencial, e habilita envio nas duas. ' +
+      'O IAD responde pela caixa que recebeu a mensagem, preservando a conversa.</td></tr>' +
+      '<tr><td style="vertical-align:top"><strong>Titular com uma caixa</strong></td>' +
+      '<td class="small">Recebe tudo em <strong>comercial@example.com</strong>. Liga uma caixa com sua própria ' +
+      'credencial, habilita envio e confirma recebimento e resposta. O titular insere a credencial diretamente na tela.</td></tr>' +
       '</tbody></table></div>' +
 
       '<h3>As duas pastas: a entrada <em>e</em> os enviados</h3>' +
@@ -2332,9 +2324,10 @@
       'ao negócio. Os botões ao lado da pergunta são as perguntas que ela sabe responder; o texto livre é ' +
       'só um atalho para eles. Para chamá-la de volta depois de fechada, o rosto no alto da tela.</p>' +
 
-      '<p class="small">A pergunta também pode ter <strong>nome próprio</strong>: <em>como está a Pif ' +
-      'Paf</em>, <em>o que falta na Marilan</em>, <em>tarefas da Bio Water</em>, <em>quem eu conheço na ' +
-      'Hortência</em>. Quem resolve o nome é o aplicativo, contra as empresas que existem na sua carteira. ' +
+      '<p class="small">A pergunta também pode mencionar <strong>o nome de uma conta cadastrada</strong>: ' +
+      '<em>como está a empresa cliente</em>, <em>o que falta nessa negociação</em>, <em>quais são as tarefas dessa conta</em>, ' +
+      '<em>quem são os contatos cadastrados</em>. Substitua a referência genérica pelo nome da conta que você quer consultar. ' +
+      'Quem resolve o nome é o aplicativo, contra as empresas que existem na sua carteira. ' +
       'Se a empresa tiver duas negociações abertas, ela pergunta qual — chutar aqui seria responder sobre ' +
       'o negócio errado. E se o nome não estiver na carteira, ela diz isso, em vez de escolher alguém.</p>' +
 
@@ -2576,7 +2569,7 @@
     const empresas=c?(A.tenants()||[]).filter(t=>t.ativo!==false&&(c.admin||t.id===c.tenant)):[];
     const preferida=c&&(c.admin?A.filtros()?.tenant:c.tenant);
     const opts='<option value="">Selecione a empresa</option>'+empresas.map(t=>'<option value="'+esc(t.id)+'"'+(t.id===preferida?' selected':'')+'>'+esc(t.nome)+'</option>').join('');
-    return '<section class="card" id="m-implantacao"><h1>Capítulo 01 — Implantação e configuração operacional</h1><p>Da criação da empresa ao aceite real: 18 etapas para qualquer organização. Leia por perfil; SDR é uma função comercial, não um papel adicional do sistema. O conteúdo não altera sua carteira nem inicia integrações.</p>'+
+    return '<section class="card" id="m-implantacao"><h1>Capítulo 01 — Implantação e configuração operacional</h1><p>Da criação da empresa ao aceite real: 18 etapas para qualquer organização, de qualquer segmento ou porte. O conteúdo é universal e os exemplos são ilustrativos, sem nomes de clientes ou empresas usuárias. Leia por perfil; SDR é uma função comercial, não um papel adicional do sistema. O conteúdo não altera sua carteira nem inicia integrações.</p>'+
       '<p class="small muted">Cadastro, convite ou credencial não comprovam funcionamento. Preserve campanhas legadas. Use apenas dados e canais autorizados; não registre senhas, tokens, URLs com chaves ou dados pessoais nas evidências.</p>'+
       '<div class="row"><label>Roteiro por perfil <select id="iad-implantacao-perfil" onchange="IADViewsManual.filtrarImplantacao(this.value)"><option value="">Todos</option>'+IMPLANTACAO_PAPEIS.map(p=>'<option>'+esc(p)+'</option>').join('')+'</select></label></div>'+
       '<div id="iad-implantacao-roteiro">'+IMPLANTACAO.map((m,i)=>'<details id="m-implantacao-'+(i+1)+'" data-perfis="'+esc(m[2])+'"><summary><strong>'+String(i+1).padStart(2,'0')+' — '+esc(m[1])+'</strong> <span class="tiny muted">'+esc(m[2])+'</span></summary><p class="small"><strong>Caminho:</strong> '+esc(m[3])+'</p><p class="small"><strong>Passo a passo:</strong> '+esc(m[4])+'</p><p class="small"><strong>Exemplo, cuidados e solução:</strong> '+esc(m[5])+'</p><p class="small"><strong>Critério de aceite:</strong> '+esc(m[6])+'</p><p><a href="#/playbook" onclick="App.irNoManual(\''+m[7]+'\');return false;">Consultar instruções complementares</a></p></details>').join('')+'</div>'+
