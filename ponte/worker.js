@@ -236,7 +236,7 @@ async function escopoAutomatico(url,req,env){
  const endpoint=env.IAD_LH_AUTH_URL;
  if(!endpoint||!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/lh-auth$/.test(endpoint))return null;
  try{
-  const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tenant:e,conexao:c,tipo:escrita?'escrita':'leitura',chave:token}),redirect:'error',signal:AbortSignal.timeout(8000)});
+  const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tenant:e,conexao:c,tipo:escrita?'escrita':'leitura',chave:token}),redirect:'manual',signal:AbortSignal.timeout(8000)});
   if(r.status!==200||(await r.json())?.ok!==true)return null;
   return {bucket:e+':conn:'+c,escrita:escrita?token:null,leitura:escrita?null:token};
  }catch{return null;}

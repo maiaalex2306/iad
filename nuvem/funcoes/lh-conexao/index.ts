@@ -1,2 +1,4 @@
-import {createHandler} from './core.mjs';
-Deno.serve(createHandler({base:Deno.env.get('SUPABASE_URL')||'',pub:Deno.env.get('IAD_CHAVE_PUBLICA')||Deno.env.get('SUPABASE_ANON_KEY')||'',service:Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'',origin:Deno.env.get('IAD_LH_BRIDGE_ORIGIN')||''}));
+import {createHandler,resolverConfigLH} from './core.mjs';
+const config=resolverConfigLH((name:string)=>Deno.env.get(name));
+console.info('IAD_LH_CONFIG_STATUS',JSON.stringify({base:!!config.base,publica:!!config.pub,servico:!!config.service,origem:!!config.origin,origemExplicita:!!Deno.env.get('IAD_LH_BRIDGE_ORIGIN')}));
+Deno.serve(createHandler(config));

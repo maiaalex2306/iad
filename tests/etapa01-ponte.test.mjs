@@ -71,3 +71,10 @@ test('generated keys authorize dynamically and never fall back on denial',async(
  globalThis.fetch=async(u,o)=>{calls++;const b=JSON.parse(o.body);return Response.json({ok:b.tenant===a&&b.conexao===c&&(b.tipo==='escrita'?b.chave===w:b.chave===r)},{status:b.tenant===a&&b.conexao===c&&(b.tipo==='escrita'?b.chave===w:b.chave===r)?200:401});};
  try{assert.equal((await req(e,'/?e='+a+'&c='+c+'&k='+w,'POST',{fixture:true})).status,200);assert.equal((await read(e,'/?e='+a+'&c='+c+'&token='+r)).length,1);assert.equal((await req(e,'/?e='+a+'&c='+c+'&token='+w)).status,401);assert.equal((await req(e,'/?e='+c+'&c='+c+'&token='+r)).status,401);assert.equal(calls,3);assert.equal((await read(e,'/?token=legacy-read')).length,0);assert.equal(calls,3);}finally{globalThis.fetch=old;}
 });
+
+test('dynamic authorization is compatible with older Worker runtimes and refuses redirects',async()=>{
+ const e=env(),a='11111111-1111-4111-8111-111111111111',c='22222222-2222-4222-8222-222222222222',r='iad1_r_'+'b'.repeat(64);
+ e.IAD_LH_AUTH_URL='https://fixture.supabase.co/functions/v1/lh-auth';const old=globalThis.fetch;let calls=0,redirect=false;
+ globalThis.fetch=async(url,opt)=>{calls++;if(opt.redirect==='error')throw new TypeError('fetch_redirect_error not enabled');assert.equal(opt.redirect,'manual');return redirect?new Response(null,{status:302,headers:{location:'https://untrusted.example/'}}):Response.json({ok:true});};
+ try{assert.equal((await req(e,'/?e='+a+'&c='+c+'&token='+r)).status,200);redirect=true;assert.equal((await req(e,'/?e='+a+'&c='+c+'&token='+r)).status,401);assert.equal(calls,2);}finally{globalThis.fetch=old;}
+});

@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {createHandler} from '../nuvem/funcoes/lh-conexao/core.mjs';import worker from '../ponte/worker.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {createHandler,resolverConfigLH} from '../nuvem/funcoes/lh-conexao/core.mjs';import worker from '../ponte/worker.js';
 const t='00000000-0000-4000-8000-000000000001',c='00000000-0000-4000-8000-000000000002',u='00000000-0000-4000-8000-000000000003';
 const origin='https://fixture.workers.dev',base='https://supabase.example.test';
 function setup(allowed=true,originOverride=origin,saveOk=true,ackAllowed=false,confirmOk=true){const calls=[],map=new Map(),env={CHAVES_POR_EMPRESA:'{}',CONEXOES_POR_EMPRESA:JSON.stringify({[t]:{[c]:{escrita:'fixture-write',leitura:'fixture-read'}}}),LEADS:{async put(k,v){map.set(k,v)},async get(k){return Array.isArray(k)?new Map(k.map(x=>[x,map.get(x)])):map.get(k)},async list({prefix}){return {keys:[...map.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true}},async delete(k){if(!ackAllowed)throw Error('read must not delete');map.delete(k)}}};
@@ -16,3 +16,15 @@ test('no proof means no Worker request and invalid ACK never authenticates',asyn
 test('failed final confirmation returns error and can be retried from durable proof',async()=>{const h=setup(true,origin,true,true,false);assert.equal((await h.handler(req({conexao:c,acao:'baixar',ids:['fixture-1']}))).status,503);assert.ok(h.calls.some(x=>x.url.includes('iad_lh_baixa_confirmar')));});
 
 test('empty authorized polling skips only the receipt RPC and keeps the contract',async()=>{const h=setup(true,origin,false);const r=await h.handler(req());assert.equal(r.status,200);assert.deepEqual(await r.json(),{itens:[],escopo:'empresa',conexao:c,recebimento:{estado:'ok',novos:0,confirmados:0}});assert.equal(h.calls.length,3);assert.ok(!h.calls.some(x=>x.url.includes('iad_lh_registrar_entradas')));});
+
+test('gateway uses canonical production bridge only when origin is absent, with no public credential disclosure',async()=>{
+ const get=(values)=>key=>values[key];
+ const p='https://drhonmdffhnwamwzynrs.supabase.co',pub='fixture-public',service='fixture-service';
+ const values={SUPABASE_URL:p,SUPABASE_ANON_KEY:pub,SUPABASE_SECRET_KEY:service};
+ const cfg=resolverConfigLH(get(values));assert.equal(cfg.origin,'https://gentle-forest-155e.maia-alex-2306.workers.dev');assert.equal(cfg.service,service);
+ let calls=0;const request=async()=>{calls++;throw Error('unauthenticated request must not call any upstream');};
+ const h=createHandler({...cfg,request});assert.equal((await h(req({conexao:c},''))).status,401);assert.equal(calls,0);
+ assert.equal(resolverConfigLH(get({...values,SUPABASE_URL:'https://staging.supabase.co'})).origin,'');
+ const invalid=resolverConfigLH(get({...values,IAD_LH_BRIDGE_ORIGIN:'http://unsafe.example'}));assert.equal((await createHandler({...invalid,request})(req({conexao:c},''))).status,503);assert.equal(calls,0);
+ assert.equal(resolverConfigLH(get({...values,IAD_LH_BRIDGE_ORIGIN:'https://fixture.workers.dev'})).origin,'https://fixture.workers.dev');
+});

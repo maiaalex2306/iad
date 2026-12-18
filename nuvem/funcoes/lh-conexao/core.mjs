@@ -7,6 +7,13 @@ async function limitedJson(r,max){
  const reader=r.body.getReader();let size=0;const dec=new TextDecoder();let text='';
  try{while(true){const v=await reader.read();if(v.done)break;size+=v.value.byteLength;if(size>max)throw Error('limit');text+=dec.decode(v.value,{stream:true});}return JSON.parse(text+dec.decode());}finally{await reader.cancel().catch(()=>{});}
 }
+// Production's canonical bridge is the same fixed origin used by the webhook issuer.
+export function resolverConfigLH(get){
+ const base=get('SUPABASE_URL')||'';
+ const explicit=get('IAD_LH_BRIDGE_ORIGIN')||'';
+ const origin=explicit||(base.replace(/\/+$/,'')==='https://drhonmdffhnwamwzynrs.supabase.co'?'https://gentle-forest-155e.maia-alex-2306.workers.dev':'');
+ return {base,pub:get('IAD_CHAVE_PUBLICA')||get('SUPABASE_ANON_KEY')||'',service:get('IAD_CHAVE_SECRETA')||get('SUPABASE_SECRET_KEY')||get('SUPABASE_SERVICE_ROLE_KEY')||'',origin};
+}
 export function createHandler({base,pub,service,origin,request=fetch}){
  let bridge;
  try{const u=new URL(origin);if(u.protocol!=='https:'||u.username||u.password||u.port||u.pathname!=='/'||u.search||u.hash||!u.hostname.endsWith('.workers.dev'))throw Error('origin');bridge=u.origin;}catch{}

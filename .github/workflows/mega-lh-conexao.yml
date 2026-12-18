@@ -1,5 +1,7 @@
 name: Mega LH conexão segura
 on:
+  pull_request:
+    paths: ['nuvem/funcoes/lh-conexao/**','tests/mega-lh-conexao.test.mjs','ponte/worker.js','.github/workflows/mega-lh-conexao.yml']
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
     paths: ['nuvem/funcoes/lh-conexao/**','tests/mega-lh-conexao.test.mjs','.github/workflows/mega-lh-conexao.yml','src/mega-admin.js']
