@@ -7105,7 +7105,7 @@
   function gestaoComercial() {
     if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Acesso restrito à gestão da empresa.</p></div>';
     const areas=[['carteiras','Carteiras'],['lh','Recebimentos LH'],['fila','Indicações Finder'],['indicadores','Indicadores']];
-    return '<h1>Gestão comercial</h1><p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label])=>'<button type="button" class="iad-config-link" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
+    return '<h1>Gestão comercial</h1>'+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></p>'+'<p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label])=>'<button type="button" class="iad-config-link" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
       (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>');
   }
   function dados() {
@@ -7124,7 +7124,7 @@
       finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><p class="small muted">Parceiros PF/PJ. O cadastro não concede acesso: reserve o acesso do representante abaixo.</p><div id="finders-nuvem" aria-live="polite"></div><h3>Acessos ao portal</h3><div id="mega-admin" data-modo="acessos" aria-live="polite"></div>',
       integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure seus canais autorizados. Credencial salva não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="'+(gestor?'integracoes':'minhas')+'" aria-live="polite"></div>',
       iaEmpresa:()=>'<h2>IA por empresa</h2><p class="small muted">Configure credenciais próprias e modelos. Consumo e limites reais devem ser validados antes de operar.</p><div id="mega-admin" data-modo="ia" aria-live="polite"></div>'}[abaConfig]||configNuvem;
-    return '<h1>Configuração</h1><div class="iad-config-layout"><nav aria-label="Áreas de configuração" class="iad-config-nav">'+nav+'</nav><section class="iad-config-content" aria-label="'+esc(permitidas.find(x=>x[0]===abaConfig)?.[1]||'Configuração')+'">'+corpo(est)+'</section></div>';
+    return '<h1>Configuração</h1>'+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></p>'+'<div class="iad-config-layout"><nav aria-label="Áreas de configuração" class="iad-config-nav">'+nav+'</nav><section class="iad-config-content" aria-label="'+esc(permitidas.find(x=>x[0]===abaConfig)?.[1]||'Configuração')+'">'+corpo(est)+'</section></div>';
   }
 
   /* As duas datas da nuvem, separadas porque são dois fatos.
