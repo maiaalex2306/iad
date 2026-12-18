@@ -30,6 +30,20 @@
   /* Exposto porque o `ui.js` também precisa de módulo opcional, e precisa do
      MESMO cache: dois carregadores importariam `documentos.js` duas vezes. */
   global.IADCarregarOpcional = carregarOpcional;
+  function iniciarMegaAdminSobDemanda(){
+    const alvo=document.getElementById('mega-admin');
+    if(!alvo)return;
+    if(alvo.dataset.modo==='minhas'&&!A.ehGestor()){const ctx=contextoConexoesPessoais();if(!ctx)return;carregarOpcional('IADMegaAdmin','mega-admin.js').then(m=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)m.pintar();}).catch(e=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)alvo.textContent=e.message;});return;}
+    if(!A.ehGestor())return;
+    const ctx=contextoFinder();
+    if(!ctx)return;
+    if(global.IADMegaAdmin){global.IADMegaAdmin.pintar();return;}
+    carregarOpcional('IADMegaAdmin','mega-admin.js').then(function(m){
+      if(document.getElementById('mega-admin')===alvo&&contextoFinder()===ctx)m.pintar();
+    }).catch(function(e){
+      if(document.getElementById('mega-admin')===alvo&&contextoFinder()===ctx)alvo.textContent='Não foi possível carregar administração: '+e.message;
+    });
+  }
   let carregandoDemo = false;
 
   /* PERF-36K1: o Método é conteúdo estático, não deve ser analisado no shell.
@@ -114,7 +128,7 @@
     { hash: '#/revisao', ico: '🔄', nome: 'Revisão', render: V.revisao,
       ajuda: 'A reunião semanal numa tela: o que mudou na decisão de cada cliente nos últimos 7 dias.' },
     { hash: '#/cadastros', ico: '📇', nome: 'Cadastros', render: V.cadastros,
-      ajuda: 'Empresas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e usuários.' },
+      ajuda: 'Contas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e fontes.' },
     /* Logo abaixo de Cadastros, e fora dele. Era uma aba lá dentro, entre
        Oportunidades e Segmentos, e aba de cadastro é lugar de lista que
        quase não muda. Isto aqui é trabalho de todo mês: decidir quem sai da
@@ -125,6 +139,7 @@
     /* Saiu da engrenagem do topo e entrou no menu: era a única tela do app
        escondida atrás de um ícone, e ninguém procura nuvem, backup e
        importação num símbolo. */
+    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     { hash: '#/dados', ico: '⚙️', nome: 'Configuração', render: V.dados,
       ajuda: 'Nuvem, Linked Helper, backup, importação de planilha, instalação no celular e demonstração.' },
     { hash: '#/contas', ico: '🏢', nome: 'Contas', render: V.contas, foraDasAbas: true },
@@ -564,8 +579,9 @@
       else if (rota.hash === '#/inteligencia') iniciarInteligenciaComercial();
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
-      else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); }
-      else pintarUsuariosNuvem();
+      else if (rota.hash === '#/dados') { pintarUso(); pintarLeads(); pintarVersao(); pintarUsuariosNuvem(); pintarFinders(); iniciarMegaAdminSobDemanda(); }
+      else if (rota.hash === '#/gestao-comercial') { pintarGestaoCarteiras(); iniciarMegaAdminSobDemanda(); }
+      else { pintarUsuariosNuvem(); pintarFinders(); pintarGestaoCarteiras(); iniciarMegaAdminSobDemanda(); }
       /* O ditado vivia dentro de formulário, onde alguem sempre chamava
          ligarVoz ao abrir o diálogo. Nas Notas o botão está na página, e
          página nenhuma tinha esse gancho — sem esta linha o microfone é um
@@ -1452,7 +1468,7 @@
     const assinatura = autorizado ? 'gestor-admin' : 'outros';
     if (assinatura === assinaturaMenuInteligencia) return;
     nav.innerHTML = ROTAS.filter(function (r) {
-      return !r.foraDasAbas && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
+      return !r.foraDasAbas && (autorizado || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
     }).map(function (r) {
       return '<a href="' + r.hash + '"' + (r.ajuda ? ' data-ajuda-titulo="' + r.nome + '" data-ajuda="' + U.esc(r.ajuda) + '"' : '') +
         '><span class="ico">' + r.ico + '</span>' + r.nome + '</a>';
@@ -1556,19 +1572,123 @@
   /* Os usuários do servidor só chegam por rede, então a tela desenha primeiro e
      se completa depois. Guardamos o resultado para não repetir a consulta a
      cada redesenho — que aqui acontece a cada clique. */
-  let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null;
+  let perfisNuvem = null, empresasNuvem = null, convitesNuvem = null, contextoUsuariosNuvem='', pedidoUsuariosNuvem=0;
+
+  function contextoConexoesPessoais(){const s=global.IADNuvem.sessao(),u=A.atual();return s?.user?.id&&u?.tenantId&&u.papel==='usuario'?s.user.id+'|'+u.tenantId:'';}
+  function contextoFinder(){
+    const N=global.IADNuvem,s=N.sessao(),u=A.atual();
+    return s&&s.user&&u&&A.ehGestor()?s.user.id+'|'+(u.tenantId||'')+'|'+u.papel:'';
+  }
+  function pintarFinders(offset,busca){
+    const alvo=document.getElementById('finders-nuvem'),ctx=contextoFinder(),N=global.IADNuvem;
+    if(!alvo||!ctx)return;
+    const pedido={};alvo.__pedidoFinder=pedido;
+    offset=offset||0;busca=busca||'';
+    const valido=()=>document.getElementById('finders-nuvem')===alvo&&alvo.__pedidoFinder===pedido&&contextoFinder()===ctx;
+    alvo.innerHTML='<p class="tiny muted">Carregando parceiros…</p>';
+    N.listarFinders(offset,busca).then(function(rows){
+      if(!valido())return;
+      if(!Array.isArray(rows))throw Error('Resposta inválida do cadastro.');
+      const e=U.esc,pagina=rows.slice(0,100);
+      alvo.innerHTML='<p class="tiny muted">Parceiros externos PF/PJ. Cadastro não concede acesso ao IaD.</p>'+
+        '<form data-busca-finder class="row"><input type="search" name="busca" placeholder="Buscar nome" value="'+e(busca)+'"><button class="btn mini" type="submit">Buscar</button></form>'+
+        '<div class="card" style="padding:0"><div class="tabela-rolagem"><table><thead><tr><th>Finder</th><th>Empresa</th><th>Tipo</th><th>E-mail</th><th>Telefone</th><th>Situação</th><th></th></tr></thead><tbody>'+
+        pagina.map((f,i)=>'<tr><td>'+e(f.nome)+'</td><td>'+e(f.tenants?.nome||'')+'</td><td>'+e(f.tipo)+'</td><td>'+e(f.email||'')+'</td><td>'+e(f.telefone||'')+'</td><td>'+(f.ativo?'Ativo':'Inativo')+'</td><td><button class="btn ghost mini" data-finder-editar="'+i+'">Editar</button></td></tr>').join('')+
+        '</tbody></table></div></div>'+(pagina.length?'':'<p>Nenhum Finder encontrado.</p>')+
+        '<div class="row"><button class="btn ghost mini" data-finder-prev'+(offset===0?' disabled':'')+'>Anterior</button><span class="tiny muted">Página '+(Math.floor(offset/100)+1)+'</span><button class="btn ghost mini" data-finder-next'+(rows.length<=100?' disabled':'')+'>Próxima</button></div>';
+      alvo.querySelector('[data-busca-finder]').onsubmit=function(ev){ev.preventDefault();pintarFinders(0,this.elements.busca.value.trim());};
+      alvo.querySelector('[data-finder-prev]').onclick=()=>pintarFinders(Math.max(0,offset-100),busca);
+      alvo.querySelector('[data-finder-next]').onclick=()=>pintarFinders(offset+100,busca);
+      alvo.querySelectorAll('[data-finder-editar]').forEach(b=>{b.onclick=()=>{if(valido())editarFinder(pagina[Number(b.dataset.finderEditar)]);};});
+    }).catch(err=>{if(valido())alvo.textContent='Não foi possível carregar Finders: '+err.message;});
+  }
+  function camposEmpresaSistema(){return [{"tipo":"secao","rotulo":"Identificação"},{"id":"nome","rotulo":"Nome fantasia / nome da empresa"},{"id":"razao_social","rotulo":"Razão social","largura":"metade"},{"id":"cnpj","rotulo":"CNPJ","largura":"metade"},{"id":"segmento","rotulo":"Segmento de atuação","largura":"metade"},{"id":"responsavel","rotulo":"Responsável comercial","largura":"metade"},{"tipo":"secao","rotulo":"Contato e presença digital"},{"id":"email","rotulo":"E-mail","tipo":"email","largura":"metade"},{"id":"telefone","rotulo":"Telefone","largura":"metade"},{"id":"whatsapp","rotulo":"WhatsApp","largura":"metade"},{"id":"site","rotulo":"Site","largura":"metade"},{"id":"linkedin","rotulo":"LinkedIn","largura":"metade"},{"tipo":"secao","rotulo":"Endereço"},{"id":"cep","rotulo":"CEP","largura":"metade"},{"id":"logradouro","rotulo":"Rua / Avenida / Logradouro","largura":""},{"id":"numero","rotulo":"Número","largura":"metade"},{"id":"complemento","rotulo":"Complemento","largura":"metade"},{"id":"bairro","rotulo":"Bairro","largura":"metade"},{"id":"cidade","rotulo":"Cidade","largura":"metade"},{"id":"uf","rotulo":"UF","largura":"metade"},{"id":"pais","rotulo":"País","largura":"metade"},{"id":"observacao","rotulo":"Observações","tipo":"textarea","largura":""}];}
+  function ajustarCamposFinder(dlg){
+    const tipo=dlg.querySelector('[name="tipo"]');
+    const ajustar=()=>{const pf=tipo.value==='PF';for(const id of ['cpf','cnpj','nome_fantasia','responsavel']){const el=dlg.querySelector('[name="'+id+'"]');const ocultar=id==='cpf'?!pf:pf;el.closest('label').style.display=ocultar?'none':'';}const nome=dlg.querySelector('[name="nome"]');nome.closest('label').querySelector('span').textContent=pf?'Nome completo':'Razão social';};tipo.addEventListener('change',ajustar);ajustar();
+  }
+  function editarFinder(f){
+    const ctx=contextoFinder(),N=global.IADNuvem;if(!ctx)return;
+    const mostrar=function(empresas,valores){
+      if(contextoFinder()!==ctx)return;
+      if(!f&&!empresas.length){alert('Nenhuma empresa ativa disponível.');return;}
+      const campos=f?[]:[{id:'tenant_id',rotulo:'Empresa contratante',tipo:'select',opcoes:empresas.map(t=>({valor:t.id,rotulo:t.nome}))}];
+      campos.push({id:'tipo',rotulo:'Tipo',tipo:'select',opcoes:[{valor:'PF',rotulo:'Pessoa física'},{valor:'PJ',rotulo:'Pessoa jurídica'}]},
+        {id:'nome',rotulo:'Nome / razão social'},...[{"id":"cpf","rotulo":"CPF","largura":"metade"},{"id":"cnpj","rotulo":"CNPJ","largura":"metade"},{"id":"nome_fantasia","rotulo":"Nome fantasia","largura":"metade"},{"id":"responsavel","rotulo":"Responsável comercial","largura":"metade"},{"tipo":"secao","rotulo":"Contato e presença digital"},{"id":"email","rotulo":"E-mail","tipo":"email","largura":"metade"},{"id":"telefone","rotulo":"Telefone","largura":"metade"},{"id":"whatsapp","rotulo":"WhatsApp","largura":"metade"},{"id":"site","rotulo":"Site","largura":"metade"},{"id":"linkedin","rotulo":"LinkedIn","largura":"metade"},{"tipo":"secao","rotulo":"Endereço"},{"id":"cep","rotulo":"CEP","largura":"metade"},{"id":"logradouro","rotulo":"Rua / Avenida / Logradouro","largura":""},{"id":"numero","rotulo":"Número","largura":"metade"},{"id":"complemento","rotulo":"Complemento","largura":"metade"},{"id":"bairro","rotulo":"Bairro","largura":"metade"},{"id":"cidade","rotulo":"Cidade","largura":"metade"},{"id":"uf","rotulo":"UF","largura":"metade"},{"id":"pais","rotulo":"País","largura":"metade"},{"id":"observacao","rotulo":"Observações","tipo":"textarea","largura":""}],{id:'ativo',rotulo:'Situação do cadastro',tipo:'select',opcoes:[{valor:'true',rotulo:'Ativo'},{valor:'false',rotulo:'Inativo'}]});
+      U.formulario(f?'Editar Finder':'Novo Finder',campos,valores,function(d){
+        if(contextoFinder()!==ctx)return;
+        N.salvarFinder(f&&f.id,Object.assign({},d,{ativo:d.ativo==='true'})).then(()=>{if(contextoFinder()===ctx)pintarFinders();}).catch(err=>{
+          if(contextoFinder()===ctx){alert('Não foi possível salvar: '+err.message);mostrar(empresas,d);}
+        });
+      },dlg=>{dlg.querySelector('[name="nome"]').required=true;dlg.querySelector('[name="nome"]').maxLength=200;ajustarCamposFinder(dlg);});
+    };
+    if(f)mostrar([],Object.assign({},f,{ativo:String(f.ativo)}));
+    else N.empresasParaFinders().then(empresas=>mostrar(empresas||[],{tipo:'PF',ativo:'true',tenant_id:empresas?.[0]?.id})).catch(e=>{if(contextoFinder()===ctx)alert(e.message);});
+  }
+
+  function pintarGestaoCarteiras(){
+    const el=document.getElementById('gestao-carteiras'),ctx=contextoFinder(),N=global.IADNuvem;
+    if(!el||!ctx)return;
+    const e=U.esc,token={};el.__gestao=token;
+    const valido=()=>document.getElementById('gestao-carteiras')===el&&el.__gestao===token&&contextoFinder()===ctx;
+    const falha=err=>{if(valido())el.textContent='Não foi possível carregar gestão: '+err.message;};
+    N.empresasParaFinders().then(empresas=>{
+      if(!valido())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
+      el.innerHTML='<p>Origem do negócio e responsável comercial são informações independentes.</p><div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('')+'</select></label></div><div data-gestao-corpo></div>';
+      const emp=el.querySelector('[data-empresa]'),corpo=el.querySelector('[data-gestao-corpo]');
+      const local=A.atual();if(local&&empresas.some(t=>t.id===local.tenantId))emp.value=local.tenantId;
+      let seq=0;
+      async function abrir(){
+        const tenant=emp.value,versao=++seq,atual=()=>valido()&&seq===versao&&emp.value===tenant;
+        corpo.textContent='Carregando…';
+        try{
+          const [equipe,primeiros]=await Promise.all([N.equipeComercial(tenant),N.findersParaGestao(tenant,0)]);
+          let finders=primeiros;for(let off=500;finders.length===off;off+=500){if(!atual())return;const lote=await N.findersParaGestao(tenant,off);finders=finders.concat(lote);if(lote.length<500)break;}
+          if(!atual())return;
+          const nomes=(arr)=>arr.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('');
+          corpo.innerHTML='<form class="row" data-filtro><label>Carteira <select name="filtro"><option value="todos">Todas</option><option value="finders">Todos os Finders (origem)</option><option value="sem_finder">Sem origem Finder</option><option value="finder">Um Finder</option><option value="responsavel">Um responsável</option></select></label><label>Finder <select name="finder"><option value="">Selecione</option>'+nomes(finders)+'</select></label><label>Responsável <select name="dono"><option value="">Selecione</option>'+nomes(equipe)+'</select></label><input name="busca" placeholder="Buscar oportunidade"><button class="btn mini" type="submit">Filtrar</button></form><div data-resultado></div>';
+          const form=corpo.querySelector('form'),out=corpo.querySelector('[data-resultado]');let consulta=0;
+          async function listar(off=0){
+            const v=++consulta,ok=()=>atual()&&v===consulta;out.textContent='Carregando carteira…';
+            try{
+              const rows=await N.carteiraGestao(tenant,form.elements.filtro.value,form.elements.finder.value,form.elements.dono.value,off,form.elements.busca.value);
+              if(!ok())return;if(!Array.isArray(rows))throw Error('Resposta inválida');
+              const page=rows.slice(0,100);
+              out.innerHTML='<div class="card" style="padding:0"><div class="tabela-rolagem"><table><thead><tr><th>Oportunidade</th><th>Etapa</th><th>Valor</th><th>Responsável</th><th>Finder de origem</th><th>Ações</th></tr></thead><tbody>'+page.map((o,i)=>'<tr><td>'+e(o.titulo)+'</td><td>'+e(o.nutricao?'Nutrição':o.etapa||'')+'</td><td>'+e(Number(o.valor||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}))+'</td><td>'+e(o.dono||equipe.find(p=>p.id===o.dono_id)?.nome||'Sem responsável')+'</td><td>'+e(o.finder_nome||'—')+'</td><td><button class="btn ghost mini" data-origem="'+i+'">Origem</button> <button class="btn ghost mini" data-distribuir="'+i+'">Distribuir</button></td></tr>').join('')+'</tbody></table></div></div>'+(page.length?'':'<p>Nenhuma oportunidade encontrada.</p>')+'<div class="row"><button class="btn ghost mini" data-prev'+(off===0?' disabled':'')+'>Anterior</button><span>Página '+(Math.floor(off/100)+1)+'</span><button class="btn ghost mini" data-next'+(rows.length<=100?' disabled':'')+'>Próxima</button></div>';
+              out.querySelector('[data-prev]').onclick=()=>listar(Math.max(0,off-100));out.querySelector('[data-next]').onclick=()=>listar(off+100);
+              function editar(o,origem){
+                if(!ok())return;const opcoes=(origem?finders.filter(f=>f.ativo):equipe.filter(p=>p.ativo&&['usuario','gestor'].includes(p.papel)));
+                if(!opcoes.length){alert(origem?'Cadastre um Finder ativo primeiro.':'Nenhum responsável ativo.');return;}
+                U.formulario(origem?'Atribuir origem Finder':'Distribuir oportunidade',[{tipo:'aviso',rotulo:o.titulo+(origem?' — o responsável não será alterado.':' — a conta e os contatos precisam estar acessíveis ao destino. Tarefas concluídas e de outros responsáveis serão preservadas.')},{id:'destino',rotulo:origem?'Finder':'Responsável',tipo:'select',opcoes:opcoes.map(p=>({valor:p.id,rotulo:p.nome}))}].concat(origem?[]:[{id:'mover',rotulo:'Tarefas abertas do responsável anterior',tipo:'select',opcoes:[{valor:'nao',rotulo:'Manter responsáveis atuais'},{valor:'sim',rotulo:'Transferir junto com a oportunidade'}]}]),{destino:origem?o.finder_id:o.dono_id,mover:'nao'},d=>{
+                  if(!ok())return;
+                  const prom=origem?N.atribuirFinder(tenant,o.id,d.destino,o.finder_id):N.distribuirComTarefas(tenant,o.id,o.revisao,d.destino,d.mover==='sim');
+                  prom.then(r=>{if(!ok())return;if(r?.estado!=='ok')alert(r?.estado==='conta_sem_acesso'?'O destino ainda não possui acesso à conta. Nenhuma transferência foi realizada.':['contato_sem_acesso','tarefa_contato_sem_acesso'].includes(r?.estado)?'Há contatos privados ou inacessíveis vinculados ao negócio ou às tarefas selecionadas. Nenhuma transferência foi realizada.':'Registro alterado por outra operação. Atualize e tente novamente.');listar(off);}).catch(err=>{if(ok())alert(err.message);});
+                });
+              }
+              out.querySelectorAll('[data-origem]').forEach(b=>b.onclick=()=>editar(page[Number(b.dataset.origem)],true));
+              out.querySelectorAll('[data-distribuir]').forEach(b=>b.onclick=()=>editar(page[Number(b.dataset.distribuir)],false));
+            }catch(err){if(ok())out.textContent=err.message;}
+          }
+          form.onsubmit=ev=>{ev.preventDefault();listar();};listar();
+        }catch(err){if(atual())corpo.textContent=err.message;}
+      }
+      emp.onchange=abrir;abrir();
+    }).catch(falha);
+  }
 
   function pintarUsuariosNuvem(recarregar) {
     const alvo = document.getElementById('usuarios-nuvem');
-    if (!alvo) return;
-    const N = global.IADNuvem;
-
+    if (!alvo || !A.ehAdmin()) return;
+    const N = global.IADNuvem, ctx=contextoFinder();if(!ctx)return;
+    if(contextoUsuariosNuvem!==ctx){perfisNuvem=empresasNuvem=convitesNuvem=null;contextoUsuariosNuvem=ctx;}
     if (perfisNuvem && !recarregar) {
       alvo.innerHTML = V.listaUsuariosNuvem(perfisNuvem, empresasNuvem, (N.sessao().user || {}).id, convitesNuvem);
       return;
     }
+    const pedido=++pedidoUsuariosNuvem;const valido=()=>contextoFinder()===ctx&&pedido===pedidoUsuariosNuvem&&A.ehAdmin();
     Promise.all([N.perfisDaNuvem(), N.empresasDaNuvem(), N.convitesDaNuvem().catch(function () { return []; })])
       .then(function (r) {
+        if(!valido())return;
         perfisNuvem = r[0] || [];
         empresasNuvem = r[1] || [];
         convitesNuvem = r[2] || [];
@@ -1576,7 +1696,7 @@
       })
       .catch(function (e) {
         const destino = document.getElementById('usuarios-nuvem');
-        if (destino) destino.innerHTML = V.listaUsuariosNuvem({ erro: e.message }, [], null, null);
+        if (destino && valido()) destino.innerHTML = V.listaUsuariosNuvem({ erro: e.message }, [], null, null);
       });
   }
 
@@ -2156,6 +2276,9 @@
        cópia com segmento e reenquadramento diferentes, porque a IA lia cada
        uma por conta própria. */
     const listaCrua = juntarLeadsRepetidos(listaCruaComRepetidos);
+    const escopoImportacao=global.IADIntegracoes.empresaAtual(),usuarioImportacao=(Store.contexto().usuario||{}).id;
+    const escopoValido=function(){return global.IADIntegracoes.empresaAtual()===escopoImportacao&&(Store.contexto().usuario||{}).id===usuarioImportacao;};
+    if(!escopoImportacao||!usuarioImportacao||listaCrua.some(function(l){return l._tenantLH&&l._tenantLH!==escopoImportacao;})){espera.close();espera.remove();alert('Sessão ou empresa alterada. Busque novamente.');return;}
 
     /* LinkLeads: o papel no grupo comprador já vem do app desktop, na
        taxonomia deste playbook. Entra como sugestão; se o vendedor o
@@ -2171,7 +2294,9 @@
     /* A baixa dos descartados vai junto: se a ponte reentregou alguém que já
        tinha sido descartado, apagar agora evita que ele volte na próxima. */
     if (descartados.length) {
-      darBaixa(idsDosLeads(descartados));
+      const lh=descartados.filter(function(l){return l.origem!=='linkleads';});const ll=descartados.filter(function(l){return l.origem==='linkleads';});
+      if(ll.length)darBaixa(idsDosLeads(ll),ll);
+      if(lh.length)processarLoteLH(lh.map(function(l){return {lead:l,destino:'excluido',motivo:'Descarte anterior'};}),{tenant:escopoImportacao,usuario:usuarioImportacao,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,conexao:lh[0]._conexaoLH||null}).catch(function(e){console.warn('Descarte LH preservado:',e.message);});
     }
 
     if (!lista.length) {
@@ -2220,6 +2345,7 @@
     if (!comEmpresa.length) {
       return sinaisLocaisProntos.then(function () {
         espera.close(); espera.remove();
+        if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
         marcarContasCandidatas(lista);
         return App.revisarImportacao(lista, 'Nenhum lead veio com empresa identificada — não há o que classificar.');
       });
@@ -2230,12 +2356,18 @@
 
       espera.querySelector('h2').textContent = 'Lendo as empresas e as conversas…';
       IA.classificarSegmentos(comEmpresa.map(function (l) {
+        const candidato=contaCandidata(l);const conta=candidato&&candidato.conta;
+        const contato=conta&&contatoJaExistente(conta.id,l);
+        const ops=conta?Store.dados().oportunidades.filter(function(o){return o.contaId===conta.id&&!o.desfecho;}):[];
+        const unico=ops.length===1?ops[0]:null;
+        const anteriores=unico&&contato?(unico.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;}):[];
         return {
+          contextoCRM:unico?('Etapa existente: '+unico.etapa+'; negociação: '+unico.titulo):'',
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
           descricao: l.empresaDescricao, oQueFazLa: l.oQueFazLa,
-          contato: l.nome, cargo: l.cargo, headline: l.headline,
-          conversa: Array.isArray(l.conversa)&&l.conversa.length ? l.conversa :
+          contato: l.nome, cargo: l.cargo, headline: l.headline,origem:l.origem||'lh',historicoBruto:l.historicoBruto||[],
+          conversa: Array.isArray(l.conversa)&&l.conversa.length ? (global.IADLHBriefing?global.IADLHBriefing.mergeMessages(anteriores,l.conversa):l.conversa) :
             (l.resposta ? [{de:l.nome||'Prospect',texto:l.resposta,
               quando:l.respostaEm||'',nosso:false}] : [])
         };
@@ -2270,9 +2402,13 @@
              que o vendedor decide a quem responder, e é lá que a página em
              branco cobra os vinte dias. */
           l.pergunta = achado.pergunta || '';
+          l.briefingIA=achado.briefing || null;
+          l.limiteAnaliseLH=achado.limiteAnaliseLH||'';
+          l.analiseTrechosLH=achado.analiseTrechosLH||[];
         });
         return sinaisLocaisProntos.then(function () {
           espera.close(); espera.remove();
+          if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
           marcarContasCandidatas(lista);
           App.revisarImportacao(lista, r.motivo);
         });
@@ -2287,6 +2423,7 @@
   const paraTestes = {
     __juntarLeadsRepetidos: function (lista) { return juntarLeadsRepetidos(lista); },
     __idsDosLeads: function (lista) { return idsDosLeads(lista); },
+    __processarLoteLH: function(escolhas,origem){return processarLoteLH(escolhas,origem);},
     __contaCandidata: function (lead) { return contaCandidata(lead); },
     __contaJaExistente: function (lead) { return contaJaExistente(lead); },
     __oportunidadeJaExistente: function (contaId, lead) { return oportunidadeJaExistente(contaId, lead); },
@@ -2294,7 +2431,7 @@
     /* O caminho que transforma um lead em conta, contato e negociação. Exposto
        porque é onde o nome da empresa é decidido, e foi lá que o nome da
        pessoa acabou virando razão social. */
-    __importarUmLead: function (lead, segmento) { return importarUmLead(lead, segmento); },
+    __importarUmLead: function (lead, segmento, marcado) { return importarUmLead(lead, segmento, marcado); },
     /* O que a nota rápida consegue ler do próprio texto. Exposto porque é
        a única parte da tela com regra de verdade, e regra que decide em qual
        negócio uma tarefa vai cair precisa de teste. */
@@ -2614,10 +2751,12 @@
     pipelineMais: function () { V.maisPipeline(); render(); },
     pipelineMaisKanban: function (etapa) { V.maisKanban(etapa); render(); },
     revisaoMais: function () { V.maisRevisao(); render(); },
-    abaCadastro: function (aba) { V.definirAbaCadastro(aba); render(); window.scrollTo(0, 0); },
+    abaCadastro: function (aba) { const destino={usuarios:'pessoas',finders:'finders',gestaoConexoes:'integracoes'}[aba]; if(destino){V.definirAbaConfig(destino);if(location.hash==='#/dados')render();else location.hash='#/dados';return;}if(aba==='gestaoCarteiras'){V.definirAbaGestao('carteiras');if(location.hash==='#/gestao-comercial')render();else location.hash='#/gestao-comercial';return;} V.definirAbaCadastro(aba); render(); window.scrollTo(0, 0); },
+    novoFinder: function(){editarFinder(null);},
     /* Trocar de aba é trocar de lista: aí sim começa do topo. */
     abaNutricao: function (aba) { V.definirAbaNutricao(aba); render(); window.scrollTo(0, 0); },
     abaConfig: function (aba) { V.definirAbaConfig(aba); render(); window.scrollTo(0, 0); },
+    abaGestao: function (aba) { V.definirAbaGestao(aba); render(); window.scrollTo(0, 0); },
 
     /* PERF-24: controles explícitos da aba Configuração > Desempenho.
        Não coletar métricas por padrão; não enviar nada para a nuvem.
@@ -3612,8 +3751,8 @@
           corpo: d.corpo,
           /* Conversa nova começa a thread nela mesma: assim a resposta, que
              volta citando este id, encontra a conversa já formada. */
-          thread: (conversa && conversa.chave) || id,
-          responde_a: ultima ? ultima.id : '',
+          thread: (conversa && conversa.thread) || id,
+          responde_a: ultima ? (ultima.message_id || ultima.id) : '',
           enviada_em: new Date().toISOString(),
           contato_id: quem.id,
           conta_id: op.contaId,
@@ -7264,10 +7403,30 @@
        muda só de quem são as respostas que entram. */
     abrirLinkLeads: function () { abrirAppLinkLeads(true); },
 
+    importarFilaLH: function(){
+      const N=global.IADNuvem,I=global.IADIntegracoes,tenant=I.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
+      const atual=()=>I.empresaAtual()===tenant&&(Store.contexto().usuario||{}).id===usuario;
+      if(!tenant||!usuario||!N.conectado())return alert('Sessão e empresa ativas necessárias.');
+      N.gestaoRPC('iad_lh_conexoes_importaveis',{p_tenant:tenant}).then(conns=>{
+       if(!atual())return;if(!conns.length)return alert('Nenhuma entrega LH atribuída à sua carteira.');
+       U.formulario('Recebimentos LH da carteira',[{id:'conexao',rotulo:'Conexão',tipo:'select',opcoes:conns.map(c=>({valor:c.id,rotulo:c.nome+' ('+c.pendentes+')'}))}],{conexao:conns[0].id},d=>{
+        if(!atual())return;const espera=janelaDeEspera();
+        Promise.all([N.gestaoRPC('iad_lh_importaveis',{p_tenant:tenant,p_conexao:d.conexao}),carregarOpcional('IADLHBriefing','lh-briefing.js')]).then(([rows])=>{
+         if(!atual())throw Error('Sessão ou empresa mudou.');
+         const lista=rows.map(r=>{const l=I.normalizar(r.dados);if(l.origem==='linkleads'||l.id!==r.entrega_id)throw Error('Entrega incompatível; preservada na fila.');l._tenantLH=tenant;l._conexaoLH=d.conexao;return l;});
+         vindosDoBaldeAntigo=false;baldeDeOrigem='';leads=lista;classificarEEntregar(lista,espera);
+        }).catch(e=>{espera.close();espera.remove();alert(e.message);});
+       });
+      }).catch(e=>alert(e.message));
+    },
     importarLeads: function (origem) {
       const doLinkLeads = origem === 'linkleads';
+      vindosDoBaldeAntigo=false;baldeDeOrigem='';
+      const empresaLeitura=global.IADIntegracoes.empresaAtual();
       const espera = janelaDeEspera();
       global.IADIntegracoes.buscar(doLinkLeads ? 'linkleads' : 'lh').then(function (lista) {
+        if(global.IADIntegracoes.empresaAtual()!==empresaLeitura){espera.close();espera.remove();alert('Empresa alterada durante a leitura. Busque novamente.');return;}
+        lista.forEach(function(l){l._tenantLH=empresaLeitura;});
         leads = lista;
         if (!lista.length) {
           espera.close(); espera.remove();
@@ -7313,6 +7472,13 @@
     },
 
     revisarImportacao: function (lista, avisoSegmento) {
+      if(!global.IADLHBriefing){
+        const tenant=global.IADIntegracoes.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
+        return carregarOpcional('IADLHBriefing','lh-briefing.js').then(function(){
+          if(global.IADIntegracoes.empresaAtual()!==tenant||(Store.contexto().usuario||{}).id!==usuario){alert('Sessão ou empresa alterada. Busque novamente.');return;}
+          return App.revisarImportacao(lista,avisoSegmento);
+        }).catch(function(e){alert('Não foi possível carregar a análise LH: '+e.message);});
+      }
       /* Antes de desenhar: descobrir quais leads abririam uma SEGUNDA
          negociação numa empresa que já tem uma. A regra da importação é uma
          negociação por empresa POR CAMPANHA, e duas campanhas tocando a mesma
@@ -7320,23 +7486,32 @@
          lado e a nota do outro. A tela passa a perguntar em vez de decidir. */
       lista.forEach(marcarNegociacaoParalela);
 
+      const empresaRevisao=global.IADIntegracoes.empresaAtual(),usuarioRevisao=(Store.contexto().usuario||{}).id;
+      const conexoes=new Set(lista.map(l=>l._conexaoLH||null));
+      if(conexoes.size>1){alert('Selecione uma conexão por importação.');return;}
+      const origemRevisao={antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,tenant:empresaRevisao,usuario:usuarioRevisao,conexao:conexoes.values().next().value||null};
+      if(lista.some(function(l){return l._tenantLH&&l._tenantLH!==empresaRevisao;})){alert('Empresa alterada durante a análise. Busque novamente.');return;}
       const dlg = document.createElement('dialog');
       dlg.className = 'revisao-ia';
       dlg.innerHTML = V.revisaoDaImportacao(lista, avisoSegmento, avisoDeDescartados);
       avisoDeDescartados = 0;
       document.body.appendChild(dlg);
-      ligarMarcacaoEmLote(dlg, lista);
+      ligarMarcacaoEmLote(dlg, lista, origemRevisao);
       guardarRecusas(lista);
 
       dlg.addEventListener('close', function () {
         if (dlg.returnValue === 'ok') {
-          const escolhidos = lista.filter(function (l, i) {
+          if(global.IADIntegracoes.empresaAtual()!==empresaRevisao||(Store.contexto().usuario||{}).id!==usuarioRevisao){dlg.remove();alert('Sessão ou empresa alterada. Nenhum registro foi importado.');return;}
+          const selecionados = lista.filter(function (l, i) {
             const marca = dlg.querySelector('[data-lead="' + i + '"]');
             /* O que foi excluído já saiu da ponte e está escondido: marcado
                ou não, não entra. */
-            return marca && marca.checked && !marca.closest('.achado').hidden;
+            return marca && !marca.closest('.achado').hidden && (l.origem !== 'linkleads' || marca.checked);
           });
-          const feitos = escolhidos.map(function (l) {
+          const feitos = [], processados = [], escolhasLH=[];
+          const ordem=new Map(lista.map(function(l,i){const m=dlg.querySelector('[data-lead="'+i+'"]');return [l,m&&m.checked&&!global.IADLHBriefing.classify(l,true).blocked?1:0];}));
+          selecionados.sort(function(a,b){return ordem.get(b)-ordem.get(a);});
+          selecionados.forEach(function (l) {
             const i = lista.indexOf(l);
             /* A empresa digitada entra como se tivesse vindo do LinkedIn: daí
                para a frente tudo já funciona — o nome da conta, o título da
@@ -7351,32 +7526,47 @@
             if (juntar) l.usarContaSugerida = juntar.checked;
             const mesma = dlg.querySelector('[data-negocio="' + i + '"]');
             if (mesma) l.usarNegociacaoAberta = mesma.checked ? l.negociacaoParalela : '';
-            return importarUmLead(l, escolha ? escolha.value : '');
-          }).filter(Boolean);
+            const marca = dlg.querySelector('[data-lead="' + i + '"]');
+            if(l.origem!=='linkleads'){escolhasLH.push({lead:l,segmento:escolha?escolha.value:'',marcado:marca.checked,destino:'importado'});return;}
+            try {
+              const resultado = importarUmLead(l, escolha ? escolha.value : '', marca.checked);
+              if(resultado){feitos.push(resultado);processados.push(l);}
+            } catch(e){console.error('Importação LH preservada na ponte:',e);}
+          });
+          if(escolhasLH.length){
+            dlg.remove();
+            processarLoteLH(escolhasLH,origemRevisao).then(function(r){
+              alert('Importação LH — '+r.importados+' importado(s), '+r.nutridos+' para Nutrição, '+r.jaConcluidos+' já concluído(s), '+r.pendentes+' preservado(s) para revisão.'+(r.erros.length?'\n'+r.erros.join('\n'):''));
+              location.hash='#/pipeline';render();
+            }).catch(function(e){alert('Importação LH preservada na ponte: '+e.message);render();});
+            if(!feitos.length)return;
+          }
           if (feitos.length) {
             /* Baixa no balde de onde vieram, com os ids das entregas
                repetidas que foram juntadas neste lead. Dar baixa no balde
                errado, ou esquecer uma entrega, deixaria as respostas voltando
                a cada busca, para sempre. */
-            darBaixa(idsDosLeads(escolhidos));
-            vindosDoBaldeAntigo = false;
-            baldeDeOrigem = '';
-            leads = (leads || []).filter(function (l) {
-              return escolhidos.indexOf(l) === -1;
-            });
+            const ids=idsDosLeads(processados);
+            const baixa=processados.every(function(l){return l.origem==='linkleads';})?darBaixa(ids,processados):confirmarBaixaLH(ids);
+            Promise.resolve(baixa).then(function(){
+              leads=(leads||[]).filter(function(l){return processados.indexOf(l)===-1;});
+            }).catch(function(e){alert('Importação ainda não confirmada na ponte. Entregas preservadas para nova tentativa: '+e.message);});
             /* Dizer "5 oportunidades criadas" quando três eram interação nova
                de negócio que já existia é dizer o número errado — e o vendedor
                vai procurar no pipeline cinco cartões que não estão lá. */
             const criados = feitos.filter(function (f) { return f.novo; }).length;
             const atualizados = feitos.length - criados;
             const contatosNovos = feitos.filter(function (f) { return f.contatoNovo && !f.novo; }).length;
+            const nutridos=feitos.filter(function(f){return f.nutricao;}).length;
             alert([
               criados ? (criados === 1 ? '1 oportunidade criada' : criados + ' oportunidades criadas') : '',
               atualizados ? (atualizados === 1 ? '1 oportunidade atualizada' : atualizados + ' oportunidades atualizadas') : '',
               contatosNovos ? (contatosNovos === 1 ? '1 contato novo no buying group' : contatosNovos + ' contatos novos no buying group') : ''
-            ].filter(Boolean).join('\n') + '\n\nOrigem: Linked Helper.');
+              ,nutridos ? nutridos + ' contato(s) direcionado(s) à Nutrição' : '',
+              (selecionados.length-feitos.length) ? (selecionados.length-feitos.length)+' não concluído(s), preservado(s) na ponte' : ''
+            ].filter(Boolean).join('\n') + '\n\nGravação em confirmação.');
             location.hash = '#/pipeline';
-          }
+          } else if(selecionados.length){alert('Nenhum contato concluído. Entregas preservadas na ponte.');}
           render();
         }
         dlg.remove();
@@ -7397,6 +7587,7 @@
     },
 
     descartarLead: function (id) {
+      const lead=(leads||[]).find(l=>l.id===id);if(lead&&lead._conexaoLH){App.revisarImportacao([lead],'Use a exclusão confirmada da conexão.');return;}
       leads = (leads || []).filter(function (l) { return l.id !== id; });
       global.IADIntegracoes.marcarProcessados([id]);
       pintarLeads();
@@ -7407,6 +7598,7 @@
     converterLead: function (id) {
       const lead = (leads || []).find(function (l) { return l.id === id; });
       if (!lead) return;
+      if(lead.origem!=='linkleads'){App.revisarImportacao([lead],'Importação individual com dossiê e confirmação segura.');return;}
 
       /* Saiu da empresa: a conta seria criada com um único contato que não
          trabalha mais nela. Perguntamos antes de deixar o dado entrar. */
@@ -7774,13 +7966,10 @@
 
     editarEmpresaNuvem: function (id) {
       const t = (empresasNuvem || []).find(function (x) { return x.id === id; }) || {};
-      U.formulario('Editar empresa', [
-        { id: 'nome', rotulo: 'Nome', tipo: 'text', padrao: t.nome || '' },
-        { id: 'cnpj', rotulo: 'CNPJ', tipo: 'text', padrao: t.cnpj || '' }
-      ], {}, function (d) {
+      U.formulario('Editar empresa', camposEmpresaSistema(), t, function (d) {
         const nome = (d.nome || '').trim();
         if (!nome) { alert('A empresa precisa de um nome.'); return; }
-        global.IADNuvem.definirDadosDaEmpresa(id, nome, d.cnpj)
+        global.IADNuvem.definirDadosDaEmpresa(id, nome, d.cnpj, d)
           .then(function () { empresasNuvem = null; perfisNuvem = null; pintarUsuariosNuvem(true); })
           .catch(function (e) { alert('Não foi possível gravar: ' + e.message); });
       });
@@ -7813,13 +8002,10 @@
     recarregarUsuariosNuvem: function () { perfisNuvem = null; pintarUsuariosNuvem(true); },
 
     novaEmpresaNuvem: function () {
-      U.formulario('Nova empresa', [
-        { id: 'nome', rotulo: 'Nome da empresa' },
-        { id: 'cnpj', rotulo: 'CNPJ' }
-      ], {}, function (d) {
+      U.formulario('Nova empresa', camposEmpresaSistema(), {}, function (d) {
         if (!d.nome) return;
-        global.IADNuvem.criarEmpresa(d.nome, d.cnpj)
-          .then(function () { perfisNuvem = null; pintarUsuariosNuvem(true); })
+        global.IADNuvem.criarEmpresa(d.nome, d.cnpj, d)
+          .then(function (empresa) { if(!empresa?.id) throw new Error('Cadastro não confirmado. Consulte a lista antes de tentar novamente.'); perfisNuvem = null; pintarUsuariosNuvem(true); alert('Empresa cadastrada. A ponte corporativa LH foi provisionada no servidor. Registre o primeiro gestor; ao ativar o acesso, ele encontrará sua ponte em Configuração → Acessos e conexões e o roteiro de instalação no LinkedHelper.'); })
           .catch(function (e) { alert('Não foi possível criar a empresa: ' + e.message); });
       });
     },
@@ -8078,10 +8264,10 @@
         if (vazio) { fica[k] = vai[k]; return; }
         /* A conversa mais longa vence: uma entrega pode ter chegado antes de
            a pessoa responder de novo. */
-        if (k === 'conversa' && Array.isArray(vai.conversa) &&
-            vai.conversa.length > (fica.conversa || []).length) {
-          fica.conversa = vai.conversa;
+        if (k === 'conversa' && Array.isArray(vai.conversa)) {
+          fica.conversa = global.IADLHBriefing ? global.IADLHBriefing.mergeMessages(fica.conversa,vai.conversa) : (vai.conversa.length > (fica.conversa||[]).length ? vai.conversa : fica.conversa);
         }
+        if(k==='historicoBruto'&&Array.isArray(vai[k]))fica[k]=(fica[k]||[]).concat(vai[k].filter(function(h){return !(fica[k]||[]).some(function(a){return a.campo===h.campo&&a.valor===h.valor;});}));
       });
       fica.idsIrmaos = (fica.idsIrmaos || [])
         .concat(vai.id || [], vai.idsIrmaos || [])
@@ -8089,7 +8275,8 @@
     };
 
     (lista || []).forEach(function (l) {
-      const chave = Store.chaveDoLead(l);
+      const identidade=Store.chaveDoLead(l);
+      const chave = identidade ? (l.origem||'lh')+'|'+identidade : '';
       /* Sem nome, sem perfil e sem empresa não dá para dizer que é a mesma
          pessoa. Passa direto: juntar no escuro é pior do que repetir. */
       if (!chave) { saida.push(l); return; }
@@ -8105,16 +8292,113 @@
         completar(antes, l);
       }
     });
+    saida.forEach(function(l){if(l.origem==='linkleads'||!global.IADLHBriefing)return;const falas=(l.conversa||[]).filter(function(m){return m.cliente===true;});if(falas.length){const ultima=falas[falas.length-1];l.resposta=ultima.texto;l.respostaEm=String(ultima.quando||'').slice(0,10);l.mensagensDele=falas.length;}});
     return saida;
   }
 
-  function darBaixa(ids) {
-    if (!ids || !ids.length) return;
-    if (vindosDoBaldeAntigo) global.IADIntegracoes.marcarNoBalde(ids, baldeDeOrigem);
-    else global.IADIntegracoes.marcarProcessados(ids);
+  function aguardarGravacaoLH(origem){
+    const N=global.IADNuvem,S=global.IADSincronia;
+    return new Promise(function(resolve,reject){
+      if(!N||!S||!N.conectado()||!S.temSessao())return reject(Error('Sem sessão de gravação.'));
+      const limite=Date.now()+45000;S.tentarDeNovo();
+      const verificar=function(){
+        if(global.IADIntegracoes.empresaAtual()!==origem.tenant||(Store.contexto().usuario||{}).id!==origem.usuario||!S.temSessao())return reject(Error('Sessão ou empresa mudou.'));
+        const estado=S.estado(),cas=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(estado.situacao==='ocioso'&&!estado.naFila&&!(estado.atrasadas||[]).length&&(!cas||(cas.disponivel&&cas.quantidade===0))&&!N.haMudancas())return resolve();
+        if(Date.now()>=limite||estado.situacao==='erro')return reject(Error(estado.recado||'Gravação não confirmada.'));
+        setTimeout(verificar,250);
+      };verificar();
+    });
   }
 
-  function ligarMarcacaoEmLote(dlg, lista) {
+  async function processarLoteLH(escolhas,origem){
+    const N=global.IADNuvem,I=global.IADIntegracoes;
+    const escopo=function(){return I.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;};
+    if(escolhas.some(x=>(x.lead._conexaoLH||null)!==(origem.conexao||null)))throw Error('Conexão LH divergente; nenhuma baixa executada.');
+    if(!escopo()||!N||!N.reservarImportacaoLH||!N.concluirImportacaoLH||!global.crypto||!global.crypto.subtle||!global.localStorage||!global.navigator||!global.navigator.locks)throw Error('Importação segura requer sessão ativa e navegador com Web Locks.');
+    return global.navigator.locks.request('iad-lh:'+origem.tenant,async function(){
+      if(!escopo())throw Error('Sessão ou empresa mudou.');
+      const chaveToken='iad-lh-token:'+origem.tenant+':'+origem.usuario;
+      let token=global.localStorage.getItem(chaveToken)||(global.sessionStorage&&global.sessionStorage.getItem(chaveToken));if(!token)token=global.crypto.randomUUID();global.localStorage.setItem(chaveToken,token);
+      const hash=async function(v){const b=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return Array.from(new Uint8Array(b)).map(function(n){return n.toString(16).padStart(2,'0');}).join('');};
+      const tokenHash=await hash(token);
+      const importar=escolhas.some(function(x){return x.destino==='importado';});
+      if(importar){await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      const grupos=await Promise.all(escolhas.map(async function(x,i){
+        const ids=Array.from(new Set(idsDosLeads([x.lead]).map(String)));
+        if(!ids.length)throw Error('Entrega LH sem identificador.');
+        const identidade=Store.chaveDoLead(x.lead)||('entrega:'+ids[0]);
+        const l=x.lead,dom=dominioDe(l.empresaDominio||l.empresaSite),nome=achatarNome(l.empresa),cnpj=global.IADEmpresaCadastro?.validarCnpj(l.empresaCnpj)||'';
+        const chaves=[cnpj?'cnpj:'+cnpj:'',dom?'dominio:'+dom:'',nome?'empresa:'+nome:''].filter(Boolean);
+        const perfil=perfilLinkedin(l.linkedin);const pessoa=perfil?'perfil:'+perfil:(l.email?'email:'+String(l.email).trim().toLowerCase():'');
+        return {i:i,key:await hash(identidade),ids:ids,contaKeys:await Promise.all(chaves.map(hash)),pessoa:pessoa?await hash(pessoa):''};
+      }));
+      if(!escopo())throw Error('Sessão ou empresa mudou.');
+      const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
+      if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
+      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,erros:[],ids:[]},conclusoes=[],ja=[];
+      const temReserva=reservados.some(function(a){return a.estado==='reservado';});
+      if(importar&&temReserva){if(N.haMudancas())await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      for(const a of reservados){
+        const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
+        if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
+        if(a.estado!=='reservado'){r.pendentes++;r.erros.push('Entrega ocupada ou identidade exige revisão.');continue;}
+        if(!escopo())throw Error('Sessão ou empresa mudou.');
+        try{
+          if(x.destino==='excluido'){Store.descartarLead(x.lead,x.motivo||'Excluído na importação');conclusoes.push(Object.assign({},g,{destino:'excluido'}));continue;}
+          if(a.refs){
+            const conta=Store.conta(a.refs.conta),contato=Store.contato(a.refs.contato),op=Store.oportunidade(a.refs.op);
+            if(!conta||!contato||!op||conta.tenantId!==origem.tenant||contato.contaId!==conta.id||op.contaId!==conta.id||!Store.visivel(conta,true)||!Store.visivel(contato,true)||!Store.visivel(op,true))throw Error('Registro anterior não visível; revisão necessária.');
+            x.lead._lhRefs=a.refs;x.lead.usarContaSugerida=true;if(!op.desfecho)x.lead.usarNegociacaoAberta=op.id;
+          }
+          const v=importarUmLead(x.lead,x.segmento,x.marcado);
+          const recibo={key:g.key,ids:g.ids,conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',tokenHash:tokenHash,nutricao:v.nutricao};
+          const eventos=v.op.eventos||[];
+          const comprovado=eventos.some(function(e){const q=e.lhRecibo;return q&&q.key===recibo.key&&q.tokenHash===recibo.tokenHash&&q.contato===recibo.contato&&Array.isArray(q.ids)&&recibo.ids.every(function(id){return q.ids.includes(id);})&&q.tarefa===recibo.tarefa;});
+          if(!comprovado)Store.atualizarOportunidade(v.op.id,{eventos:[{id:Store.uid('evt'),tipo:'sistema',titulo:'Importação Linked Helper — recibo de persistência',data:Store.hoje(),contatoId:v.contatoId,lhRecibo:recibo},...eventos]});
+          conclusoes.push(Object.assign({},g,{destino:'importado',conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',nutricao:v.nutricao}));
+        }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
+      }
+      if(conclusoes.length){
+        if(conclusoes.some(function(x){return x.destino==='importado';}))await aguardarGravacaoLH(origem);
+        if(!escopo())throw Error('Sessão ou empresa mudou.');
+        const fim=await N.concluirImportacaoLH(origem.tenant,token,conclusoes);
+        if(!escopo()||!Array.isArray(fim))throw Error('Recibo de gravação não confirmado.');
+        const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
+        for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
+      }
+      const ids=Array.from(new Set(ja));if(ids.length){if(!escopo())throw Error('Sessão ou empresa mudou.');if(origem.conexao){const baixa=await N.chamarFuncao('lh-conexao',{conexao:origem.conexao,acao:'baixar',ids});if(baixa?.estado!=='ok'||baixa.confirmados!==ids.length)throw Error('Baixa da conexão não confirmada; recibos preservados.');}else await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));r.ids=ids;leads=(leads||[]).filter(function(l){return !ids.includes(l.id);});}
+      return r;
+    });
+  }
+
+  function confirmarBaixaLH(ids){
+    if(!ids||!ids.length)return Promise.resolve();
+    const N=global.IADNuvem,S=global.IADSincronia,I=global.IADIntegracoes;
+    const contexto=function(){const c=Store.contexto();return JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant]);};
+    const escopo=contexto(),antigo=vindosDoBaldeAntigo,balde=baldeDeOrigem;
+    return new Promise(function(resolve,reject){
+      if(!N||!S||!N.conectado()||!S.temSessao())return reject(Error('Sem sessão de gravação.'));
+      const limite=Date.now()+45000;S.tentarDeNovo();
+      const verificar=function(){
+        if(contexto()!==escopo||!S.temSessao())return reject(Error('Sessão ou empresa mudou.'));
+        const estado=S.estado();const cas=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+        if(estado.situacao==='ocioso'&&!estado.naFila&&!(estado.atrasadas||[]).length&&(!cas||(cas.disponivel&&cas.quantidade===0))&&!N.haMudancas()){
+          return (antigo?I.marcarNoBalde(ids,balde,true):I.marcarProcessados(ids,true)).then(resolve,reject);
+        }
+        if(Date.now()>=limite||estado.situacao==='erro')return reject(Error(estado.recado||'Gravação não confirmada.'));
+        setTimeout(verificar,250);
+      };verificar();
+    });
+  }
+
+  function darBaixa(ids,registros) {
+    if (!ids || !ids.length) return Promise.resolve();
+    if(registros&&registros.length&&registros.every(function(l){return l.origem==='linkleads';}))return vindosDoBaldeAntigo?global.IADIntegracoes.marcarNoBalde(ids,baldeDeOrigem):global.IADIntegracoes.marcarProcessados(ids);
+    return confirmarBaixaLH(ids).catch(function(e){console.warn('Baixa preservada:',e.message);});
+  }
+
+  function ligarMarcacaoEmLote(dlg, lista, origem) {
     const caixas = Array.prototype.slice.call(dlg.querySelectorAll('[data-lead]'));
     const conta = dlg.querySelector('[data-conta-marcados]');
     if (!caixas.length) return;
@@ -8126,12 +8410,12 @@
       if (!conta) return;
       const restantes = vivas();
       const n = restantes.filter(function (c) { return c.checked; }).length;
-      conta.textContent = n + ' de ' + restantes.length + (n === 1 ? ' marcado' : ' marcados');
+      conta.textContent = lista.every(function(l){return l.origem==='linkleads';}) ? n + ' de ' + restantes.length + ' marcados' : n + ' marcados · ' + (restantes.length-n) + ' desmarcados (Nutrição)';
     };
     dlg.querySelectorAll('[data-marcar]').forEach(function (b) {
       b.addEventListener('click', function () {
         const ligar = b.getAttribute('data-marcar') === 'todos';
-        vivas().forEach(function (c) { c.checked = ligar; });
+        vivas().forEach(function (c) { c.checked = !c.disabled && ligar; });
         pintar();
       });
     });
@@ -8189,13 +8473,14 @@
       b.addEventListener('click', function () {
         const i = Number(b.getAttribute('data-excluir'));
         const lead = lista[i];
+        if(lead&&lead.origem!=='linkleads'){b.disabled=true;processarLoteLH([{lead:lead,destino:'excluido'}],origem).then(function(r){if(r.ids.includes(lead.id)){sumir(i);pintar();}else alert('Entrega preservada para revisão.');}).catch(function(e){alert(e.message);}).finally(function(){b.disabled=false;});return;}
         const id = sumir(i);
         if (!id) return;
         /* Duas coisas, e a segunda é a que faltava: apagar a ENTREGA da ponte
            e registrar a PESSOA como descartada. Sem a segunda, a próxima
            mensagem dela chega com id novo e reaparece na lista. */
         Store.descartarLead(lead, 'Excluído na tela de importação');
-        darBaixa(idsDosLeads([lead]));
+        darBaixa(idsDosLeads([lead]),[lead]);
         leads = (leads || []).filter(function (l) { return l.id !== id; });
         pintar();
       });
@@ -8215,9 +8500,10 @@
           'reentregar as mesmas pessoas. Em outra campanha voltam a aparecer. ' +
           'Nada é apagado do CRM — estes leads nunca viraram registro.')) return;
         const excluidos = alvos.map(function (i) { return lista[i]; });
+        if(excluidos.every(function(l){return l.origem!=='linkleads';})){emLote.disabled=true;processarLoteLH(excluidos.map(function(l){return {lead:l,destino:'excluido',motivo:'Excluído em lote na importação'};}),origem).then(function(r){alvos.forEach(function(i){if(r.ids.includes(lista[i].id))sumir(i);});pintar();if(r.pendentes)alert(r.pendentes+' entrega(s) preservada(s) para revisão.');}).catch(function(e){alert(e.message);}).finally(function(){emLote.disabled=false;});return;}
         excluidos.forEach(function (l) { Store.descartarLead(l, 'Excluído em lote na importação'); });
         const ids = alvos.map(sumir).filter(Boolean);
-        darBaixa(idsDosLeads(excluidos));
+        darBaixa(idsDosLeads(excluidos),excluidos);
         leads = (leads || []).filter(function (l) { return ids.indexOf(l.id) === -1; });
         pintar();
       });
@@ -8242,7 +8528,7 @@
     lista.forEach(function (l) {
       const motivo = V.recusaDoCliente(l);
       if (!motivo) return;
-      const dele = (l.conversa || []).filter(function (m) { return !m.nosso; });
+      const dele = (l.conversa || []).filter(function (m) { return m.nosso===false; });
       const ultima = dele[dele.length - 1];
       Store.registrarRecusa({
         leadId: l.id, campanha: l.campanha || '', sdr: l.operador || '',
@@ -8539,12 +8825,16 @@
      mensagem nova. Regravar tudo encheria o histórico de repetição e faria a
      mesma frase do cliente virar evidência três vezes — IAD subindo porque a
      ponte falou duas vezes, que é o oposto do método. */
-  function mensagensNovas(op, conversa) {
+  function mensagensNovas(op, conversa, contatoId) {
+    const estruturadas=(op.eventos||[]).filter(function(e){return e.contatoId===contatoId&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});
+    const chave=function(m){return JSON.stringify([String(m.de||'').toLowerCase(),m.quando||'',m.texto||'']);};
+    const anteriores=new Set(estruturadas.map(chave));
+    if(estruturadas.length)return conversa.filter(function(m){return !anteriores.has(chave(m));});
     const jaEscrito = (op.eventos || []).filter(function (e) {
       return e.tipo === 'sistema' && /Conversa no LinkedIn/.test(e.titulo || '');
     }).map(function (e) { return e.detalhe || ''; }).join('\n');
     if (!jaEscrito) return conversa;
-    return conversa.filter(function (m) { return jaEscrito.indexOf(m.texto) === -1; });
+    return conversa.filter(function(m){const linha=(m.quando?U.data(m.quando)+' · ':'')+(m.de||'')+': '+m.texto;return !jaEscrito.split('\n').includes(linha);});
   }
 
   /* Um lead vira três registros quando é gente nova, e vira uma atualização
@@ -8578,7 +8868,13 @@
     return out;
   }
 
-  function importarUmLead(lead, segmento) {
+  function importarUmLead(lead, segmento, marcado) {
+    const H=global.IADLHBriefing;
+    const novoFluxo=!!H&&lead.origem!=='linkleads';
+    let policy=novoFluxo?H.classify(lead,marcado!==false):null;
+    if(segmento)lead.segmentoSugerido=segmento;
+    /* Extrair apenas candidatos presentes nas falas do cliente; não atribuir números de terceiros automaticamente. */
+    if(novoFluxo){const dados=dadosNoTexto((lead.conversa||[]).filter(function(m){return m.cliente===true;}).map(function(m){return m.texto;}).join('\n'));lead.canaisCitados=dados;}
     /* Sem empresa, a conta ainda precisa de um nome — e o que ela NÃO pode é
        ter cara de empresa. "Contato Fabio Alves" parecia razão social num
        relatório por empresa; isto aqui diz o que é: uma pessoa cuja empresa
@@ -8589,7 +8885,7 @@
     /* ---------- a empresa ---------- */
     const corporativos=corporativosDoLead(lead);
     const fonteCorp=lead.origem==='linkleads'?'LinkLeads':'Linked Helper';
-    let conta = contaJaExistente(lead);
+    let conta = lead._lhRefs?Store.conta(lead._lhRefs.conta):contaJaExistente(lead);
     const ehContaNova = !conta;
     if (!conta) {
       conta = Store.criarConta(Object.assign({
@@ -8620,7 +8916,7 @@
     }
 
     /* ---------- o contato ---------- */
-    let contato = contatoJaExistente(conta.id, lead);
+    let contato = lead._lhRefs?Store.contato(lead._lhRefs.contato):contatoJaExistente(conta.id, lead);
     const ehContatoNovo = !contato;
     if (!contato) {
       contato = Store.criarContato({
@@ -8645,6 +8941,12 @@
 
     /* ---------- a oportunidade ---------- */
     let op = oportunidadeJaExistente(conta.id, lead);
+    if(novoFluxo){
+      const prev=Store.dados().oportunidades.filter(function(o){return o.contaId===conta.id;}).flatMap(function(o){return (o.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});});
+      if(H.classify(Object.assign({},lead,{conversa:H.mergeMessages(prev,lead.conversa||[])}),true).blocked)lead.bloqueioLH=true;
+      policy=H.classify(lead,marcado!==false);
+      lead._policyLH=policy;
+    }
     const ehNegocioNovo = !op;
     if (!op) {
       /* Quem já respondeu passou da prospecção: dizer que está em Prospecção
@@ -8652,7 +8954,7 @@
       op = Store.criarOportunidade({
         contaId: conta.id,
         titulo: (lead.empresa ? lead.empresa : (lead.nome || 'LinkedIn')) + ' — origem ' + rotuloDaOrigem(lead, true),
-        etapa: lead.resposta ? 'Conexão' : 'Prospecção',
+        etapa: lead.resposta && (!policy||!policy.nurture) ? 'Conexão' : 'Prospecção',
         /* Com várias SDRs mandando prospect, saber de quem veio e de qual
            campanha é o que permite ler o resultado depois, por pessoa e por
            campanha. Fica em campo próprio, não perdido dentro das notas. */
@@ -8670,7 +8972,7 @@
       completarEmBranco(op, { campanha: lead.campanha, sdr: lead.operador, sdrEmail: lead.operadorEmail });
     }
 
-    if (op && lead.resposta && op.etapa === 'Prospecção' && !ehNegocioNovo) {
+    if (op && lead.resposta && op.etapa === 'Prospecção' && !ehNegocioNovo && (!policy||!policy.nurture)) {
       /* Da primeira vez ninguém tinha respondido. Agora respondeu: a etapa
          estava atrás da realidade, e é exatamente essa diferença que o
          método chama de negócio escondido. */
@@ -8680,15 +8982,28 @@
     /* A oportunidade nasce com os contatos da conta já vinculados. Empurrar o
        recém-criado de novo punha a mesma pessoa duas vezes no buying group.
        No caso do colega que respondeu depois, é aqui que ele entra. */
-    Store.vincularStakeholder(op, contato.id);
+    if(!policy||!policy.nurture||ehNegocioNovo) Store.vincularStakeholder(op, contato.id);
     Store.salvar();
 
-    const falasNovas = registrarConversaDoLead(op, contato, lead);
-    if (lead.insight && (!op.insight || !op.insight.texto)) {
+    const falasNovas = policy&&(policy.nurture||['P4','P5','P6','P7'].includes(policy.priority)) ? registrarTranscricaoDoLead(op,lead,contato.id) : registrarConversaDoLead(op, contato, lead);
+    let dossieNovo=false;
+    if(policy){
+      /* Nunca retirar uma negociação ativa do pipeline por um contato desmarcado. */
+      if(policy.nurture && (ehNegocioNovo||op.nutricao)){
+        if(!op.nutricao)Store.colocarEmNutricao(op.id,{motivo:policy.reason,motivoTexto:'LH — '+policy.priority+' — '+contato.nome,revisarEm:policy.blocked?'':Store.daquiADias(policy.days)});
+      } else if(!policy.nurture&&op.nutricao){Store.retomarNutricao(op.id,'Importação LH confirmada para Pipeline');}
+      const anteriores=(op.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;});
+      const leadCompleto=Object.assign({},lead,{conversa:H.mergeMessages(anteriores,lead.conversa||[])});
+      const dossie=H.briefing(leadCompleto,contato,op,policy)+(lead.canaisCitados&&((lead.canaisCitados.emails||[]).length||(lead.canaisCitados.telefones||[]).length)?'\n\nCanais citados na conversa (titularidade a confirmar): '+[...(lead.canaisCitados.emails||[]),...(lead.canaisCitados.telefones||[])].join(', '):'');
+      const notas=H.appendNotes(op.notas,dossie);
+      if(notas!==op.notas){dossieNovo=true;Store.atualizarOportunidade(op.id,{notas:notas});}
+      lead._dossie=dossie;
+    }
+    if (lead.insight && (!policy||!policy.nurture) && (!op.insight || !op.insight.texto)) {
       Store.definirInsight(op.id, { texto: lead.insight, estado: 'formulado' });
     }
-    const tarefa = tarefaDoLead(op, contato, lead,
-      ehNegocioNovo || ehContatoNovo || falasNovas.length, ehNegocioNovo);
+    const tarefa = policy&&policy.nurture ? tarefaNutricaoLH(op,contato,lead,policy,ehNegocioNovo||ehContatoNovo||falasNovas.length||dossieNovo) : tarefaDoLead(op, contato, lead,
+      ehNegocioNovo || ehContatoNovo || falasNovas.length || dossieNovo, ehNegocioNovo);
 
     /* Só o que nasceu nesta leitura. A tarefa reaproveitada também fica de
        fora: ela já está na lista de alguém, e mudá-la de dono a tiraria de lá
@@ -8699,7 +9014,7 @@
       ehNegocioNovo ? op : null,
       (tarefa && tarefa._criadaAgora) ? tarefa : null
     ]);
-    return { op: op, novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length };
+    return { op: op, contaId:conta.id,contatoId:contato.id,tarefaId:tarefa&&tarefa.id,novo: ehNegocioNovo, contatoNovo: ehContatoNovo, falas: falasNovas.length, nutricao: !!(policy&&policy.nurture) };
   }
 
   /* Empresa que veio do LH é empresa com quem ninguém falou ainda. A importação
@@ -8720,16 +9035,30 @@
      ligar precisa da última fala e não da primeira. Se ela já foi feita e o
      cliente voltou a falar, aí sim nasce uma nova — resposta do cliente sem
      data marcada para responder é o começo do negócio zumbi. */
+  function tarefaNutricaoLH(op,contato,lead,policy,novidade){
+    const abertas=Store.dados().tarefas.filter(function(t){return t.oportunidadeId===op.id&&t.contatoId===contato.id&&t.status==='aberta'&&/LH/.test(t.titulo||'');});
+    if(policy.blocked){abertas.forEach(function(t){Store.atualizarTarefa(t.id,{titulo:'LH — NÃO CONTATAR (revisão interna)',descricao:lead._dossie});});return null;}
+    const existente=abertas.find(function(t){return /Nutrição LH/.test(t.titulo||'');})||abertas.find(function(t){return /Empresa Importada do LH|Nova interação no LH/.test(t.titulo||'');});
+    if(existente){if(novidade||!/Nutrição LH/.test(existente.titulo||''))Store.atualizarTarefa(existente.id,{titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,descricao:lead._dossie,vencimento:Store.daquiADias(policy.days)});return existente;}
+    if(!novidade)return null;
+    Store.criarNoCatalogo('tiposTarefa',{nome:'Apresentação'});
+    const nova=Store.criarTarefa({titulo:'Nutrição LH — '+policy.priority+' — '+contato.nome,tipo:'Apresentação',oportunidadeId:op.id,contatoId:contato.id,vencimento:Store.daquiADias(policy.days),origem:'planejada',descricao:lead._dossie,donoId:op.donoId||((Store.contexto().usuario||{}).id||null)});
+    nova._criadaAgora=true;return nova;
+  }
+
   function tarefaDoLead(op, contato, lead, temNovidade, ehNegocioNovo) {
     Store.criarNoCatalogo('tiposTarefa', { nome: 'Apresentação' });
 
-    const aberta = Store.dados().tarefas.filter(function (t) {
+    const abertas = Store.dados().tarefas.filter(function (t) {
       return t.oportunidadeId === op.id && t.status === 'aberta' &&
-        /LH/.test(t.titulo || '');
-    })[0];
+        /LH/.test(t.titulo || '') && !/NÃO CONTATAR/.test(t.titulo||'') && (lead.origem==='linkleads'||!contato||t.contatoId===contato.id);
+    });
+    const aberta=abertas.find(function(t){return !/Nutrição LH/.test(t.titulo||'');})||abertas[0];
 
     if (aberta) {
       aberta._criadaAgora = false;
+      if(lead._policyLH&&/Nutrição LH/.test(aberta.titulo||'')){aberta.titulo='['+lead._policyLH.priority+'] Nova interação no LH - Responder';aberta.vencimento=Store.daquiADias(lead._policyLH.days);temNovidade=true;}
+      if(lead._policyLH&&temNovidade){aberta.titulo='['+lead._policyLH.priority+'] '+String(aberta.titulo||'Nova interação no LH - Responder').replace(/^\[P[1-7]\]\s*/,'');const alvo=Store.daquiADias(lead._policyLH.days);if(!aberta.vencimento||aberta.vencimento>alvo)aberta.vencimento=alvo;}
       if (!temNovidade) return aberta;
       aberta.descricao = descricaoDaTarefaDoLead(op, contato, lead);
       /* O contato da tarefa passa a ser quem falou por último: é com ele que
@@ -8742,13 +9071,13 @@
     if (!temNovidade) return null;
 
     const nova = Store.criarTarefa({
-      titulo: ehNegocioNovo
+      titulo: (lead.origem!=='linkleads'&&global.IADLHBriefing ? '['+global.IADLHBriefing.classify(lead,true).priority+'] ' : '')+(ehNegocioNovo
         ? 'Empresa Importada do LH - Fazer Contato'
-        : 'Nova interação no LH - Responder',
+        : 'Nova interação no LH - Responder'),
       tipo: 'Apresentação',
       oportunidadeId: op.id,
       contatoId: contato ? contato.id : null,
-      vencimento: Store.hoje(),
+      vencimento: lead._policyLH ? Store.daquiADias(lead._policyLH.days) : Store.hoje(),
       origem: 'planejada',
       descricao: descricaoDaTarefaDoLead(op, contato, lead)
     });
@@ -8825,7 +9154,7 @@
       }).join('\n\n');
     }
 
-    return ['Empresa importada do Linked Helper em ' + U.data(Store.hoje()) + '.', quem, troca].join('\n\n');
+    return lead._dossie || ['Empresa importada do Linked Helper em ' + U.data(Store.hoje()) + '.', quem, troca].join('\n\n');
   }
 
   /* O que não cabe em campo próprio, mas quem abre a conta amanhã precisa ler. */
@@ -8864,8 +9193,8 @@
     return [];
   }
 
-  function registrarTranscricaoDoLead(op, lead) {
-    const conversa = mensagensNovas(op, falasDoLead(lead));
+  function registrarTranscricaoDoLead(op, lead, contatoId) {
+    const conversa = mensagensNovas(op, falasDoLead(lead), contatoId);
     if (!conversa.length) return conversa;
 
     const jaTinhaConversa = (op.eventos || []).some(function (e) {
@@ -8874,7 +9203,7 @@
 
     const transcricao = conversa.map(function (m) {
       return (m.quando ? U.data(m.quando) + ' · ' : '') +
-        (m.nosso ? (lead.operador || 'SDR') : (m.de || lead.nome || 'Prospect')) + ': ' + m.texto;
+        (m.nosso===true ? (lead.operador || 'SDR') : (m.de || 'Autor não identificado')) + ': ' + m.texto;
     }).join('\n');
 
     /* RI-08: a IA so pode registrar hipoteses citando literalmente o que
@@ -8890,9 +9219,10 @@
         return {type: s.type.slice(0,48), evidence: s.evidence.slice(0,220)};
       });
     op.eventos.unshift({
-      id: Store.uid('evt'), tipo: 'sistema',
+      id: Store.uid('evt'), tipo: 'sistema', contatoId: contatoId||null,
+      lhMensagens: conversa,
       sinaisDeIntencao: sinaisDaIA,
-      data: conversa[conversa.length - 1].quando || Store.hoje(),
+      data: String(conversa[conversa.length - 1].quando || Store.hoje()).slice(0,10),
       titulo: (jaTinhaConversa ? 'Continuação da conversa no LinkedIn com ' : 'Conversa no LinkedIn com ') +
         (lead.operador || 'a SDR') +
         ' (' + conversa.length + (conversa.length === 1 ? ' mensagem' : ' mensagens') + ')',
@@ -8903,18 +9233,19 @@
   }
 
   function registrarConversaDoLead(op, contato, lead) {
-    const conversa = registrarTranscricaoDoLead(op, lead);
+    const conversa = registrarTranscricaoDoLead(op, lead, contato.id);
     if (!conversa.length) return conversa;
 
-    const dele = conversa.filter(function (m) { return !m.nosso; });
+    const dele = conversa.filter(function (m) { return m.cliente===true || (m.cliente===undefined&&m.nosso===false); });
     const ultima = dele[dele.length - 1];
     if (!ultima) return conversa;
+    if(lead.origem!=='linkleads'&&!/^\d{4}-\d{2}-\d{2}/.test(String(ultima.quando||lead.respostaEm||'')))return conversa;
 
     Store.registrarEvento(op.id, {
       tipo: 'decision', titulo: ultima.texto.slice(0, 160),
-      dimensao: E.sugerirDimensao(ultima.texto) || '',
+      dimensao: (lead.origem==='linkleads'||!global.IADLHBriefing||global.IADLHBriefing.classify(lead,true).signals.length) ? (E.sugerirDimensao(ultima.texto) || '') : '',
       forca: 'relato', contatoId: contato.id, canal: 'LinkedIn',
-      data: ultima.quando || Store.hoje()
+      data: String(ultima.quando || lead.respostaEm || Store.hoje()).slice(0,10)
     });
     return conversa;
   }
@@ -9850,9 +10181,9 @@
       if (m.direcao !== 'entrada') return false;
       if (m.analisada_em) return false;
       if ((m.analise_tentativas || 0) >= TENTATIVAS_DE_ANALISE) return false;
-      return !!porThread[String(m.thread || m.id || '')];
+      return !!porThread[Mail.chaveDaConversa(m)];
     }).map(function (m) {
-      return { m: m, op: porThread[String(m.thread || m.id || '')] };
+      return { m: m, op: porThread[Mail.chaveDaConversa(m)] };
     }).sort(function (a, b) {
       return String(a.m.enviada_em || '').localeCompare(String(b.m.enviada_em || ''));
     });
@@ -9947,11 +10278,11 @@
 
   function conversaAntes(m) {
     if (!Mail || !Mail.carregadas()) return '';
-    const chave = String(m.thread || m.id || '');
+    const chave = Mail.chaveDaConversa(m);
     if (!chave) return '';
 
     const antes = Mail.todas().filter(function (x) {
-      if (String(x.thread || x.id || '') !== chave) return false;
+      if (Mail.chaveDaConversa(x) !== chave) return false;
       if (x.id === m.id) return false;
       return String(x.enviada_em || '') <= String(m.enviada_em || '');
     }).sort(function (a, b) {
@@ -12173,6 +12504,8 @@
       { tipo: 'secao', rotulo: 'Canais corporativos',
         ajuda: 'Telefone da empresa, não o celular pessoal do contato. Consulta CNPJ e CEP disponível nos botões inferiores.' },
       { id: 'telefone', rotulo: 'Telefone corporativo', largura: 'metade' },
+      { id: 'email', rotulo: 'E-mail corporativo', tipo: 'email', largura: 'metade' },
+      { id: 'whatsapp', rotulo: 'WhatsApp corporativo', largura: 'metade' },
       { id: 'site', rotulo: 'Site oficial', largura: 'metade' },
       { id: 'linkedin', rotulo: 'LinkedIn da empresa', largura: 'metade',
         placeholder: 'linkedin.com/company/...' },

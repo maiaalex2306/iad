@@ -19,7 +19,7 @@ const responseClaude=(search=true,cited=true)=>({
  {type:'text',text:marketJSON,citations:cited?[{type:'webpage_citation',url:URL_COMPANY,title:'Registro verificado'}]:[]}],
  usage:{input_tokens:100,output_tokens:150,server_tool_use:{web_search_requests:1}}
 });
-function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',openai=false,claude=false,role='usuario',quotaAllowed=true,quotaUnavailable=false,openaiStatus=200,claudeStatus=200,openaiModelStatus=200,claudeModelStatus=200,claudeWebSearchSupported=true,catalogNames=['Química e Petroquímica'],catalogStatus=200,openaiResponse=responseOpenAI(),claudeResponse=responseClaude(),auditAvailable=true,auditFinishAvailable=true,serviceKey=true}={}){
+function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',openai=false,claude=false,role='usuario',profileActive=true,tenantActive=true,quotaAllowed=true,quotaUnavailable=false,openaiStatus=200,claudeStatus=200,openaiModelStatus=200,claudeModelStatus=200,claudeWebSearchSupported=true,catalogNames=['Química e Petroquímica'],catalogStatus=200,openaiResponse=responseOpenAI(),claudeResponse=responseClaude(),auditAvailable=true,auditFinishAvailable=true,serviceKey=true,iaConfig={modo:'legado'},iaConfigStatus=200}={}){
  const calls=[];let handler=null;
  const sandbox={Request,Response,AbortSignal,URL,TextDecoder,console,Deno:{env:{get(k){
   if(k==='SUPABASE_URL')return supabaseUrl;
@@ -34,7 +34,8 @@ function harness({supabaseUrl='https://safe.supabase.co',anonMode='legacy',opena
  }},serve(fn){handler=fn}},fetch:async(url,opt={})=>{
   calls.push({url:String(url),method:opt.method||'GET',headers:opt.headers,body:opt.body?JSON.parse(opt.body):null});
   if(String(url).includes('/auth/v1/user'))return new Response(JSON.stringify({id:'11111111-1111-1111-1111-111111111111'}),{status:200});
-  if(String(url).includes('/rest/v1/perfis'))return new Response(JSON.stringify([{tenant_id:'tenant-a',papel:role,ativo:true}]),{status:200});
+  if(String(url).includes('/rest/v1/perfis'))return new Response(JSON.stringify([{id:'11111111-1111-1111-1111-111111111111',tenant_id:'tenant-a',papel:role,ativo:profileActive,tenants:{ativo:tenantActive}}]),{status:200});
+  if(String(url).includes('/rest/v1/rpc/iad_ia_resolver'))return new Response(JSON.stringify(iaConfig),{status:iaConfigStatus});
   if(String(url).includes('/rest/v1/segmentos'))return new Response(JSON.stringify(catalogNames.map(nome=>({nome,ativo:true}))),{status:catalogStatus});
   if(String(url).includes('/rest/v1/iad_market_research_runs?select=')){
    return new Response(JSON.stringify([{action:'signals',status:'completed',
@@ -168,7 +169,7 @@ test('importacao e qualquer acao diferente de buscar nao dispara IA',async()=>{
 test('consulta de IA nao executa mutacoes no Supabase',async()=>{
  const h=harness({openai:true,claude:true}),res=await h.handle(request(query));
  assert.equal(res.status,200);
- assert.equal(h.calls.filter(c=>c.url.includes('safe.supabase.co')&&c.method!=='GET'&&!c.url.includes('/rpc/iad_market_search_reserve')&&!c.url.includes('/rest/v1/iad_market_research_runs')).length,0);
+ assert.equal(h.calls.filter(c=>c.url.includes('safe.supabase.co')&&c.method!=='GET'&&!c.url.includes('/rpc/iad_ia_resolver')&&!c.url.includes('/rpc/iad_market_search_reserve')&&!c.url.includes('/rest/v1/iad_market_research_runs')).length,0);
 });
 test('cada pesquisa reserva quota transacional antes de chamar provedores',async()=>{
  const h=harness({openai:true,claude:true}),res=await h.handle(request(query));
@@ -1382,4 +1383,22 @@ test('RI-M23: páginas web consultadas pela OpenAI são capturadas mas não prom
  const calls=aiCalls(h);
  assert.deepEqual(Array.from(calls[0].body.include),['web_search_call.action.sources']);
  assert.equal(calls[0].body.store,false);
+});
+
+test('perfil ou empresa inativos não chegam a provedor nem reserva de crédito',async()=>{
+ for(const opt of [{profileActive:false},{tenantActive:false},{role:'finder'}]){
+  const h=harness({...opt,openai:true,claude:true});
+  const res=await h.handle(request(query));assert.equal(res.status,403);
+  assert.equal(h.calls.length,2);assert.ok(h.calls.every(c=>c.url.includes('/auth/v1/user')||c.url.includes('/rest/v1/perfis')));
+ }
+});
+
+test('BYOK uses configured tenant key/model only and disabled/failed lookup does not call providers',async()=>{
+ const cfg={modo:'byok',provedor:'anthropic',modelo:'claude-tenant-model',chave:'synthetic-tenant-key'};
+ const h=harness({openai:true,claude:true,iaConfig:cfg});
+ const r=await h.handle(request(query));assert.equal(r.status,200);
+ const c=aiCalls(h);assert.equal(c.length,1);assert.equal(c[0].headers['x-api-key'],'synthetic-tenant-key');assert.equal(c[0].body.model,'claude-tenant-model');
+ for(const [iaConfig,iaConfigStatus,expected] of [[{modo:'desativado'},200,403],[{modo:'legado'},503,503]]){
+  const x=harness({openai:true,claude:true,iaConfig,iaConfigStatus});const result=await x.handle(request(query));assert.equal(result.status,expected);assert.equal(aiCalls(x).length,0);assert.equal(x.calls.some(z=>z.url.includes('iad_market_search_reserve')),false);
+ }
 });

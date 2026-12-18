@@ -566,6 +566,8 @@
   function classificarSegmentos(empresas, avisar) {
     const Store = global.IADStore;
     const P = global.IADPlaybook;
+    const escopo=function(){const c=Store.contexto?Store.contexto():null;return c?JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant,c.filtros&&c.filtros.usuario]):'';};
+    const contextoInicial=escopo();const checarEscopo=function(){if(escopo()!==contextoInicial)throw Error('Sessão, empresa ou carteira mudou durante a análise. Busque novamente.');};
     /* O catálogo vai com o mapa que cada segmento carrega — subsegmentos,
        oportunidades, personas. Mandar só o nome era pedir para o modelo
        adivinhar o que "Químicos" quer dizer nesta empresa: quem escreveu
@@ -600,19 +602,21 @@
        trabalhar — dava para escolher o segmento e mais nada. O reenquadramento
        nasce do que a pessoa respondeu à SDR; era isso que estava faltando. */
     const linhaDoLead = function (e, n) {
-      const conversa = (e.conversa || []).map(function (m) {
-        return '     ' + (m.nosso ? 'SDR' : (e.contato || 'ele')) + ': ' + m.texto;
-      }).join('\n');
+      const conversa=(e._lhTrecho?e._lhTrecho.texto:(e.conversa||[]).map(function(m){return '     '+(m.nosso===true?'SDR':m.nosso===false?(e.contato||'prospect'):'Autor não identificado')+(m.quando?' ['+m.quando+']':'')+': '+m.texto;}).join('\n'));
+      const anterior=e._lhAnterior||'';
       return [
         n + '. ' + (e.contato || 'sem nome') + (e.cargo ? ' — ' + e.cargo : ''),
         (e.headline && e.headline !== e.cargo) ? '   perfil dele: ' + e.headline : '',
         '   empresa: ' + (e.nome || 'sem nome'),
+        e.contextoCRM ? '   contexto interno confirmado: '+e.contextoCRM : '',
         (e.dominio || e.site) ? '   site: ' + (e.dominio || e.site) : '',
         e.cidade ? '   onde fica: ' + e.cidade : '',
         e.setor ? '   setor informado: ' + e.setor : '',
         e.descricao ? '   sobre a empresa: ' + e.descricao : '',
         e.oQueFazLa ? '   o contato faz lá: ' + e.oQueFazLa : '',
-        conversa ? '   conversa:\n' + conversa : '   sem conversa registrada'
+        conversa ? '   conversa:\n' + conversa : '   sem conversa registrada',
+        e._lhTrecho&&e._lhTotal>1?'   Trecho '+(e._lhParte+1)+' de '+e._lhTotal+'. Interprete somente o material apresentado; não trate a última fala de um trecho anterior como resposta atual.':'',
+        anterior?'   Resumo interpretativo dos trechos anteriores (validar com citações): '+anterior:''
       ].filter(Boolean).join('\n');
     };
 
@@ -639,10 +643,21 @@
     const ESPERA_ENTRE_BLOCOS = 1200;
     const TENTATIVAS = 3;
 
-    const blocos = [];
-    for (let inicio = 0; inicio < empresas.length; inicio += POR_BLOCO) {
-      blocos.push({ inicio: inicio, itens: empresas.slice(inicio, inicio + POR_BLOCO) });
-    }
+    const blocos=[],analises=Object.create(null),totais=Object.create(null);
+    let grupo=[],letras=0;
+    function fecharGrupo(){if(grupo.length){blocos.push({itens:grupo});grupo=[];letras=0;}}
+    empresas.forEach(function(e,i){
+      const H=global.IADLHBriefing;
+      const partes=e.origem==='lh'&&H&&H.historyParts?H.historyParts(e):null;
+      totais[i]=partes?partes.length:1;
+      const itens=partes?partes.map(function(p,k){return Object.assign({},e,{_lhTrecho:p,_lhParte:k,_lhTotal:partes.length,_lhIndice:i});}):[Object.assign({},e,{_lhIndice:i,_lhParte:0,_lhTotal:1})];
+      itens.forEach(function(it){
+        const tamanho=it._lhTrecho?it._lhTrecho.texto.length:0;
+        if(it._lhTotal>1){fecharGrupo();blocos.push({itens:[it]});return;}
+        if(grupo.length>=POR_BLOCO||letras+tamanho>10000)fecharGrupo();
+        grupo.push(it);letras+=tamanho;
+      });
+    });fecharGrupo();
 
     const esperar = function (ms) {
       return new Promise(function (r) { setTimeout(r, ms); });
@@ -675,8 +690,11 @@
     const dizer = function (t) { if (typeof avisar === 'function') avisar(t); };
 
     const pedirBloco = function (bloco, tentativa) {
+      checarEscopo();
       const texto = bloco.itens.map(function (e, k) {
-        return linhaDoLead(e, k + 1);          /* numeração local do bloco */
+        const prev=analises[e._lhIndice]||[];
+        if(e._lhParte>0)e._lhAnterior=prev.map(function(p){return p.resumo;}).join(' | ').slice(-1800);
+        return linhaDoLead(e, k + 1);
       }).join('\n\n');
 
       const pedido = pedirAoAssistente({
@@ -706,6 +724,7 @@
           /* RI-08: apenas mensagens do prospect, alinhadas por lead.
              A Edge Function so aceita citacoes que aparecam aqui. */
           falasDoCliente: bloco.itens.map(function (e) {
+            if(e._lhTrecho)return e._lhTrecho.falas.map(function(f){return String(f).slice(0,600);}).slice(-8);
             return (Array.isArray(e.conversa) ? e.conversa : [])
               .filter(function (m) { return m && m.nosso === false && typeof m.texto === 'string'; })
               .slice(-8).map(function (m) { return m.texto.slice(0,600); });
@@ -719,7 +738,7 @@
              mais valia. 120 é o tamanho em que uma frase começa a dizer o
              setor. */
           semDescricao: bloco.itens.map(function (e) {
-            return String(e.descricao || '').trim().length < 120;
+            return e._lhParte===0 && String(e.descricao || '').trim().length < 120;
           })
         }
       });
@@ -751,11 +770,11 @@
       corrente = corrente.then(function () {
         return (ordem ? esperar(ESPERA_ENTRE_BLOCOS) : Promise.resolve())
           .then(function () {
-            dizer('Lendo ' + (bloco.inicio + 1) + '–' + (bloco.inicio + bloco.itens.length) +
-              ' de ' + empresas.length + '…');
+            dizer('Lendo bloco '+(ordem+1)+' de '+blocos.length+' — '+bloco.itens.length+' contato(s)…');
             return pedirBloco(bloco, 1);
           })
           .then(function (r) {
+            checarEscopo();
             if (!r || r.estourou) {
               problemas.push('bloco ' + (ordem + 1) + ': o assistente não respondeu a tempo');
               return;
@@ -767,21 +786,29 @@
             }
             r.itens.forEach(function (it) {
               /* O "n" que volta é local do bloco; o índice do lead é global. */
-              const i = bloco.inicio + Number(it.n) - 1;
-              if (!empresas[i]) return;
-              mapa[i] = {
+              const item=bloco.itens[Number(it.n)-1];if(!item)return;
+              const i=item._lhIndice;if(!empresas[i])return;
+              const resultado = {
                 segmento: it.segmento || '', confianca: it.confianca || '', porque: it.porque || '',
                 maisProximo: it.maisProximo || '', papel: it.papel || '', insight: it.insight || '',
                 contaExistente: it.contaExistente || '', porqueConta: it.porqueConta || '',
-                resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '',
+                resposta: it.resposta || '', porqueRecusa: it.porqueRecusa || '', pergunta: typeof it.pergunta === 'string' ? it.pergunta : '',
+                briefing: it.briefing && typeof it.briefing==='object' ? it.briefing : null,
                 sinais: Array.isArray(it.sinais) ? it.sinais.slice(0,3) : []
               };
+              if(!analises[i])analises[i]=[];
+              const resumo=[resultado.briefing&&resultado.briefing.analise,resultado.briefing&&resultado.briefing.hipoteses,resultado.insight].filter(Boolean).join(' — ');
+              if(!analises[i].some(function(p){return p.numero===item._lhParte+1;}))analises[i].push({numero:item._lhParte+1,total:item._lhTotal,resumo:resumo||'Sem interpretação comercial retornada.'});
+              if(item._lhParte===item._lhTotal-1){mapa[i]=resultado;}
+              else if(!mapa[i])mapa[i]={segmento:resultado.segmento,confianca:resultado.confianca,porque:resultado.porque,papel:resultado.papel,contaExistente:resultado.contaExistente,porqueConta:resultado.porqueConta};
             });
           });
       });
     });
 
     return corrente.then(function () {
+      checarEscopo();
+      empresas.forEach(function(e,i){if(!mapa[i])return;const partes=analises[i]||[];const completas=partes.filter(function(p){return p.resumo!=='Sem interpretação comercial retornada.';}).length;mapa[i].analiseTrechosLH=totais[i]>1?partes:[];if(totais[i]>1&&completas!==totais[i])mapa[i].limiteAnaliseLH='Análise IA parcial: '+completas+' de '+totais[i]+' trechos interpretados; histórico integral preservado.';else if(totais[i]>1)mapa[i].limiteAnaliseLH='Histórico analisado em '+totais[i]+' trechos; confira as interpretações e a transcrição original.';if(!partes.some(function(p){return p.numero===totais[i];})){mapa[i].resposta='';mapa[i].pergunta='';mapa[i].sinais=[];mapa[i].briefing=null;}});
       const lidos = Object.keys(mapa).length;
       const classificadas = Object.keys(mapa).filter(function (k) {
         return mapa[k].segmento && mapa[k].segmento !== 'Outros';

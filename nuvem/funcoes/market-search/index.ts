@@ -64,7 +64,17 @@ function normalize(data){
 
 /* Pesquisa web nativa dos dois provedores ja integrados ao IaD.
    Exigimos web_search_call / server_tool_use e URL citada pelo provedor. */
-function aiKey(id) {
+async function resolverIAEmpresa(base, usuario, service) {
+ if(!service||!usuario)throw Error('IA_SCOPE_UNAVAILABLE');
+ const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
+ if(!r.ok)throw Error('IA_SCOPE_UNAVAILABLE');
+ const c=await r.json();
+ if(!c||!['legado','byok','desativado'].includes(c.modo)||(c.modo==='byok'&&(!['openai','anthropic','groq'].includes(c.provedor)||!c.chave||!c.modelo)))throw Error('IA_SCOPE_UNAVAILABLE');
+ return c;
+}
+function aiKey(id, config) {
+ if(config?.modo==='byok')return config.provedor===id?config.chave:'';
+ if(config?.modo==='desativado')return '';
  const direct=(Deno.env.get('IA_CHAVE_'+id.toUpperCase())||'').trim();
  const legacy=(Deno.env.get('IA_PROVEDOR')||'').trim().toLowerCase()===id?(Deno.env.get('IA_CHAVE')||'').trim():'';
  return direct||legacy;
@@ -400,12 +410,12 @@ function researchLocation(f){
  return {type:'approximate',country:'BR',
   ...(f.uf?{region:f.uf}:{}),...(city?{city}:{})};
 }
-async function queryAI(engine,key,f,target=null,mode='investigate') {
+async function queryAI(engine,key,f,target=null,mode='investigate',config) {
  const instructions='Pesquisador B2B: use sempre a ferramenta web_search, inclua URLs citadas e retorne JSON sem inventar fatos.';
  let uri,headers,body;
  if(engine==='OpenAI') {
   uri='https://api.openai.com/v1/responses';headers={authorization:'Bearer '+key,'content-type':'application/json'};
-  const model=Deno.env.get('IA_MODELO_PESQUISA_OPENAI')||Deno.env.get('IA_MODELO_OPENAI')||'gpt-5';
+  const model=selectedModel(engine,config);
   // GPT-5: esforço baixo deixa orçamento para a busca e a resposta JSON.
   // Não aplicar reasoning a modelos sem suporte (por exemplo gpt-4.1).
   body={model,instructions,input:prompt(f,target,mode,engine),
@@ -414,7 +424,7 @@ async function queryAI(engine,key,f,target=null,mode='investigate') {
    ...(/^gpt-[56](?:[.-]|$)/i.test(model)?{reasoning:{effort:'low'}}:{})};
  } else {
   uri='https://api.anthropic.com/v1/messages';headers={'x-api-key':key,'anthropic-version':'2023-06-01','content-type':'application/json'};
-  body={model:Deno.env.get('IA_MODELO_PESQUISA_ANTHROPIC')||Deno.env.get('IA_MODELO_ANTHROPIC')||'claude-opus-5',system:instructions,max_tokens:6000,messages:[{role:'user',content:prompt(f,target,mode,engine)}],tools:[{type:'web_search_20250305',name:'web_search',max_uses:3,user_location:researchLocation(f)}]};
+  body={model:selectedModel(engine,config),system:instructions,max_tokens:6000,messages:[{role:'user',content:prompt(f,target,mode,engine)}],tools:[{type:'web_search_20250305',name:'web_search',max_uses:3,user_location:researchLocation(f)}]};
  }
  // Short searches need enough time for the hosted web tool, but always stay
  // below Supabase's 150s request idle limit. No hidden retry or extra quota.
@@ -594,15 +604,16 @@ function combineAI(results,limit,f,diagnostics={},options={}) {
  * Nunca realiza geracao de tokens, pesquisa web ou reserva de quota.
  * GET /models e documentado pelas APIs, mas NAO comprova web_search. */
 const preflightCooldown=new Map();
-function selectedModel(engine){
+function selectedModel(engine,config){
+ if(config?.modo==='byok')return config.modelo;
  return engine==='OpenAI'
   ? Deno.env.get('IA_MODELO_PESQUISA_OPENAI')||Deno.env.get('IA_MODELO_OPENAI')||'gpt-5'
   : Deno.env.get('IA_MODELO_PESQUISA_ANTHROPIC')||Deno.env.get('IA_MODELO_ANTHROPIC')||'claude-opus-5';
 }
-async function modelPreflight(engine){
- const started=Date.now(),key=aiKey(engine==='OpenAI'?'openai':'anthropic');
+async function modelPreflight(engine,config){
+ const started=Date.now(),key=aiKey(engine==='OpenAI'?'openai':'anthropic',config);
  if(!key)return {provider:engine,status:'NOT_CONFIGURED',elapsedMs:0,webSearchSupport:'unknown'};
- const model=str(selectedModel(engine),110);
+ const model=str(selectedModel(engine,config),110);
  const url=engine==='OpenAI'
   ?'https://api.openai.com/v1/models/'+encodeURIComponent(model)
   :'https://api.anthropic.com/v1/models/'+encodeURIComponent(model);
@@ -726,10 +737,10 @@ Deno.serve(async req=>{
   const identity=await fetch(url+'/auth/v1/user',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
   if(!identity.ok)return output({error:'AUTH_REQUIRED'},401,origin);
   const user=await identity.json();if(!/^[0-9a-f-]{36}$/i.test(String(user?.id||'')))return output({error:'AUTH_REQUIRED'},401,origin);
-  const profileRes=await fetch(url+'/rest/v1/perfis?select=tenant_id,papel,ativo&id=eq.'+encodeURIComponent(user.id)+'&limit=1',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
+  const profileRes=await fetch(url+'/rest/v1/perfis?select=id,tenant_id,papel,ativo,tenants!perfis_tenant_id_fkey(ativo)&id=eq.'+encodeURIComponent(user.id)+'&limit=1',{headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
   if(!profileRes.ok)return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
   const profile=(await profileRes.json())?.[0];
-  if(!profile||profile.ativo===false||!['usuario','gestor','admin'].includes(profile.papel)||(!profile.tenant_id&&profile.papel!=='admin'))
+  if(!profile||profile.id!==user.id||profile.ativo!==true||!['usuario','gestor','admin'].includes(profile.papel)||(!profile.tenant_id&&profile.papel!=='admin')||(profile.tenant_id&&profile.tenants?.ativo!==true))
    return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
   // Release pilot: only an authenticated tenant admin may spend provider credits
   // in the production project. Homologation remains available to normal users.
@@ -761,6 +772,13 @@ Deno.serve(async req=>{
    if(overflow)return output({error:'REQUEST_TOO_LARGE'},413,origin);
    body=JSON.parse(raw);
   }catch{return output({error:'INVALID_JSON'},400,origin)}
+  const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
+  let config;
+  if(!service)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
+  if(body?.action!=='metrics'){
+   try{config=await resolverIAEmpresa(url,user.id,service);}catch{return output({error:'IA_SCOPE_UNAVAILABLE'},503,origin);}
+   if(config.modo==='desativado')return output({error:'IA_DISABLED_FOR_TENANT'},403,origin);
+  }
   if(body?.action==='preflight'){
    const selected=body.provider===undefined?'both':body.provider;
    if(!['both','OpenAI','Anthropic'].includes(selected))
@@ -772,11 +790,10 @@ Deno.serve(async req=>{
    if(preflightCooldown.size>500)preflightCooldown.clear();
    preflightCooldown.set(cooldownKey,Date.now());
    const choices=selected==='both'?['OpenAI','Anthropic']:[selected];
-   const results=await Promise.all(choices.map(modelPreflight));
+   const results=await Promise.all(choices.map(engine=>modelPreflight(engine,config)));
    return output({action:'preflight',results,
     note:'Metadados de modelo: nao executa web_search, nao usa quota de pesquisa e nao homologa a busca real.'},200,origin);
   }
-  const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
   if(body?.action==='metrics'){
    if(!service)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
    const metrics=await auditMetrics(url,service,profile.tenant_id);
@@ -818,7 +835,7 @@ Deno.serve(async req=>{
    if(!f.segmentos.length||f.segmentos.some(x=>!allowed.has(normalizedPlace(x))))
     return output({error:'SEGMENT_NOT_AUTHORIZED'},422,origin);
   }
-  const openai=aiKey('openai'),claude=aiKey('anthropic');
+  const openai=aiKey('openai',config),claude=aiKey('anthropic',config);
   if((provider==='OpenAI'&&!openai)||(provider==='Anthropic'&&!claude))
    return output({error:'AI_PROVIDER_NOT_CONFIGURED',provider},503,origin);
   if(!openai&&!claude)return output({error:'AI_NOT_CONFIGURED',message:'A pesquisa precisa de uma das IAs ja configuradas no IaD.'},503,origin);
@@ -845,8 +862,8 @@ Deno.serve(async req=>{
    note:'A cota pode ter sido reservada, mas nenhuma IA foi chamada.'},503,origin);
   const auditActor={tenant_id:profile.tenant_id,id:user.id};
   const jobs=[];
-  if(openai&&provider!=='Anthropic')jobs.push({engine:'OpenAI',promise:queryAI('OpenAI',openai,f,target,action)});
-  if(claude&&provider!=='OpenAI')jobs.push({engine:'Anthropic',promise:queryAI('Anthropic',claude,f,target,action)});
+  if(openai&&provider!=='Anthropic')jobs.push({engine:'OpenAI',promise:queryAI('OpenAI',openai,f,target,action,config)});
+  if(claude&&provider!=='OpenAI')jobs.push({engine:'Anthropic',promise:queryAI('Anthropic',claude,f,target,action,config)});
   const outcomes=await Promise.allSettled(jobs.map(x=>x.promise));
   // A provider returning JSON without a recorded web_search execution
   // is not a successful market search, even when its text looks plausible.

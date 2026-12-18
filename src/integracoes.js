@@ -147,8 +147,8 @@
     const juntar = function (de, texto, quando) {
       if (!texto || !String(texto).trim()) return;
       const autor = chave(de || '');
-      const limpo = String(texto).replace(/\s+/g, ' ').trim();
-      const assinatura = autor + '|' + limpo;
+      const limpo = String(texto).trim();
+      const assinatura = autor + '|' + String(quando || '') + '|' + limpo;
       if (vistas[assinatura]) return;              /* o mesmo texto em dois campos */
       vistas[assinatura] = true;
       todas.push({
@@ -157,24 +157,26 @@
         quando: String(quando || ''),
         /* Quem falou decide tudo o que vem depois: só o lado do cliente vira
            evidência, e só o nosso lado explica o que a SDR perguntou. */
-        nosso: !!(nosso && autor === nosso),
-        dele: !!(dele && autor === dele)
+        nosso: nosso && autor === nosso ? true : dele && autor === dele ? false : null,
+        dele: !!(dele && autor === dele), cliente: !!(dele && autor === dele)
       });
     };
 
-    for (let i = 1; i <= 10; i++) {
+    const indices = Array.from(new Set(Object.keys(plano).map(function(k){const m=/^(?:repliedmessage|message)(\d+)text$/.exec(k);return m?Number(m[1]):0;}).filter(Boolean))).sort(function(a,b){return a-b;});
+    for (const i of indices) {
       juntar(plano['repliedmessage' + i + 'from'], plano['repliedmessage' + i + 'text'],
-        plano['repliedmessage' + i + 'sendatiso']);
+        plano['repliedmessage' + i + 'sendatiso'] || plano['repliedmessage' + i + 'sendat']);
       juntar(plano['message' + i + 'from'], plano['message' + i + 'text'],
-        plano['message' + i + 'sendatiso']);
+        plano['message' + i + 'sendatiso'] || plano['message' + i + 'sendat']);
     }
-    juntar(plano.lastsentmessagefrom, plano.lastsentmessagetext, plano.lastsentmessagesendatiso);
+    juntar(plano.lastsentmessagefrom || nomeDoLead, plano.lastsentmessagetext, plano.lastsentmessagesendatiso || plano.lastsentmessagesendat);
+    juntar(plano.lastreceivedmessagefrom || meuNome, plano.lastreceivedmessagetext, plano.lastreceivedmessagesendatiso || plano.lastreceivedmessagesendat);
 
     /* Algumas ações entregam a resposta num campo solto, sem autor. Só valem
        os nomes que já dizem que é resposta DELE — "reply", "answer". Nomes
        ambíguos como "message" e "last_message" ficam de fora de propósito:
        podem ser a nossa própria mensagem, e o preço de errar aqui é alto. */
-    if (!todas.some(function (m) { return !m.nosso; })) {
+    if (!todas.some(function (m) { return m.cliente; })) {
       const solta = primeiro(plano, ['reply', 'reply_text', 'last_reply', 'reply_message', 'answer']);
       if (solta) {
         juntar(nomeDoLead || '', solta,
@@ -189,9 +191,7 @@
   /* As que valem como evidência: nem nossas, nem de terceiro. */
   function mensagensDoCliente(conversa, temNomeDoLead) {
     return conversa.filter(function (m) {
-      if (m.nosso) return false;
-      if (temNomeDoLead && chave(m.de) && !m.dele) return false;   /* terceiro */
-      return true;
+      return m.cliente === true; /* autor desconhecido não é evidência */
     });
   }
 
@@ -272,7 +272,9 @@
 
     const emprego = empregoAtual(plano);
     const meuNome = primeiro(plano, ['my_full_name']);
-    const conversa = mensagensDaConversa(plano, nome, meuNome);
+    const historico = global.IADLHBriefing ? global.IADLHBriefing.history(plano, nome, meuNome) : {messages:[],opaque:[]};
+    const numeradas = mensagensDaConversa(plano, nome, meuNome);
+    const conversa = global.IADLHBriefing ? global.IADLHBriefing.mergeMessages(numeradas,historico.messages) : numeradas;
     const dele = mensagensDoCliente(conversa, !!nome);
     const ultima = dele[dele.length - 1] || null;
 
@@ -329,9 +331,10 @@
       respostaEm: ultima ? String(ultima.quando).slice(0, 10) : '',
       mensagensDele: dele.length,
       conversa: conversa.map(function (m) {
-        return { de: m.de, texto: m.texto, quando: String(m.quando).slice(0, 10), nosso: m.nosso };
+        return { de: m.de, texto: m.texto, quando: String(m.quando || ''), nosso: m.nosso, cliente: m.cliente === true };
       }),
 
+      historicoBruto: historico.opaque,
       /* relacionamento */
       grau: primeiro(plano, ['member_distance']),
       mutuos: primeiro(plano, ['mutual_count']),
@@ -449,14 +452,21 @@
      identificador, lê o balde daquela empresa — que é o caso de quem digitou
      o `e=` errado no Linked Helper e mandou meses de prospecção para o balde
      do vizinho. */
+  function briefingPronto(){
+    if(global.IADLHBriefing)return Promise.resolve(global.IADLHBriefing);
+    if(typeof global.IADCarregarOpcional!=='function')return Promise.reject(Error('Carregador LH indisponível.'));
+    return global.IADCarregarOpcional('IADLHBriefing','lh-briefing.js');
+  }
   function buscarNoBalde(balde) {
-    return requisitarNoBaldeAntigo('GET', null, balde).then(function (corpo) {
+    return Promise.all([briefingPronto(),requisitarNoBaldeAntigo('GET', null, balde)]).then(function ([,corpo]) {
       return (corpo.itens || []).map(normalizar);
     });
   }
 
-  function marcarNoBalde(ids, balde) {
-    return requisitarNoBaldeAntigo('POST', { marcar: ids }, balde).catch(function (e) {
+  function marcarNoBalde(ids, balde, estrito) {
+    const pedido=requisitarNoBaldeAntigo('POST', { marcar: ids }, balde);
+    if(estrito)return pedido.then(function(r){if(!r||r.ok!==true||r.removidos!==ids.length)throw Error('Baixa da ponte não confirmada.');return r;});
+    return pedido.catch(function (e) {
       console.warn('Não consegui dar baixa no balde:', e);
     });
   }
@@ -643,7 +653,7 @@
      o que é do outro fica na ponte, intocado, até o outro botão buscar. */
   function buscar(origem) {
     const quero = origem === 'linkleads' ? 'linkleads' : 'lh';
-    return requisitar('GET').then(function (corpo) {
+    return Promise.all([briefingPronto(),requisitar('GET')]).then(function ([,corpo]) {
       const lista = Array.isArray(corpo) ? corpo : (corpo.itens || corpo.items || corpo.data || []);
       return lista.map(normalizar)
         .filter(function (i) { return i.origem === quero; })
@@ -651,9 +661,11 @@
     });
   }
 
-  function marcarProcessados(ids) {
+  function marcarProcessados(ids, estrito) {
     if (!ids || !ids.length) return Promise.resolve();
-    return requisitar('POST', { marcar: ids }).catch(function (e) {
+    const pedido=requisitar('POST', { marcar: ids });
+    if(estrito)return pedido.then(function(r){if(!r||r.ok!==true||r.removidos!==ids.length)throw Error('Baixa da ponte não confirmada.');return r;});
+    return pedido.catch(function (e) {
       console.warn('Não foi possível marcar como processado na ponte:', e);
     });
   }

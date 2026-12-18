@@ -36,6 +36,7 @@
    em vez de tentar, falhar e parecer defeito. */
 
 import { lerMensagem, dataISO } from './mime.ts';
+import { autorizarEmail, escopoFila, mensagemDaCaixa, type EscopoEmail } from './escopo.ts';
 
 const URL_SUPABASE = Deno.env.get('SUPABASE_URL') || '';
 /* Formatos de chave novo e antigo, na mesma ordem das outras funções: o
@@ -64,7 +65,7 @@ const CHAVE_MESTRA = Deno.env.get('EMAIL_CHAVE_MESTRA') || '';
    correção ou a versão de antes — e eu passei a tarde inteira sem saber, o
    que é pior do que o defeito. O carimbo volta em toda resposta e aparece na
    tela, e aí a pergunta "você republicou?" tem resposta em vez de palpite. */
-const VERSAO_DA_FUNCAO = '2026-10-08-e';
+const VERSAO_DA_FUNCAO = '2026-12-17-recibo-caixa';
 
 /* A lista tem de conter TODO cabeçalho que o app manda. O navegador pede
    permissão para eles antes de enviar o pedido de verdade (o "preflight"), e
@@ -284,7 +285,7 @@ interface Caixa {
   provedor: string; imap_servidor: string; imap_porta: number;
   smtp_servidor: string; smtp_porta: number; ultimo_uid: number; pastas: string;
   marcas: Record<string, { uid: number; validade: number }> | null;
-  ativo: boolean; envia: boolean;
+  ativo: boolean; envia: boolean; finder_id?:string|null;
 }
 
 /* ---------------- banco ---------------- */
@@ -299,42 +300,50 @@ async function consultar(caminho: string): Promise<any[]> {
   return await r.json().catch(() => []);
 }
 
-async function alterar(caminho: string, corpo: unknown): Promise<boolean> {
+async function alterar(caminho: string, corpo: unknown, confirmar=false): Promise<boolean> {
   const r = await fetch(URL_SUPABASE + '/rest/v1/' + caminho, {
     method: 'PATCH',
     headers: {
       apikey: SERVICE, authorization: 'Bearer ' + SERVICE,
-      'content-type': 'application/json', prefer: 'return=minimal'
+      'content-type': 'application/json', prefer: confirmar?'return=representation':'return=minimal'
     },
     body: JSON.stringify(corpo)
   });
-  if (!r.ok) console.error('patch falhou', caminho, r.status, await r.text().catch(() => ''));
-  return r.ok;
+  if (!r.ok) {console.error('patch falhou', caminho, r.status);return false;}
+  if(confirmar){const rows=await r.json().catch(()=>null);return Array.isArray(rows)&&rows.length===1;}
+  return true;
 }
 
 /* resolution=ignore-duplicates porque o Message-ID é a chave primária: a mesma
    mensagem reentregue pelo servidor vira no-op, não erro. */
-async function gravarEmails(linhas: Record<string, unknown>[]): Promise<number> {
+async function gravarEmails(caixaId: string, linhas: Record<string, unknown>[]): Promise<number> {
   if (!linhas.length) return 0;
-  const r = await fetch(URL_SUPABASE + '/rest/v1/emails', {
+  const r = await fetch(URL_SUPABASE + '/rest/v1/rpc/iad_email_receber', {
     method: 'POST',
     headers: {
       apikey: SERVICE, authorization: 'Bearer ' + SERVICE,
-      'content-type': 'application/json',
-      prefer: 'resolution=ignore-duplicates,return=minimal'
+      'content-type': 'application/json'
     },
-    body: JSON.stringify(linhas)
+    body: JSON.stringify({p_caixa:caixaId,p_linhas:linhas}), signal:AbortSignal.timeout(15000)
   });
   if (!r.ok) {
-    console.error('gravar e-mails falhou', r.status, await r.text().catch(() => ''));
-    return 0;
+    console.error('gravar e-mails falhou', r.status);
+    throw Error('Gravação de mensagens não confirmada; leitura será repetida.');
   }
+  const prova=await r.json().catch(()=>null);
+  if(prova?.estado!=='ok'||prova.confirmados!==linhas.length)throw Error('Recibo de gravação inválido; leitura será repetida.');
   return linhas.length;
 }
 
 /* O segredo de uma caixa, de onde estiver. A tabela primeiro: é onde a
    própria pessoa guardou. O mapa do painel depois, para não quebrar quem já
    estava funcionando por ele. */
+async function caixasAtivas(donoId?:string,tenantId?:string,endereco?:string):Promise<Caixa[]>{
+ const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_caixas_ativas',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_dono:donoId||null,p_tenant:tenantId||null,p_endereco:endereco||null}),signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error('Não foi possível confirmar as caixas autorizadas.');
+ const rows=await r.json();if(!Array.isArray(rows))throw Error('Resposta de caixas inválida.');
+ return rows.filter((c:Caixa)=>c.ativo&&(!donoId||c.dono_id===donoId)&&(!tenantId||c.tenant_id===tenantId)&&(!endereco||c.endereco===endereco));
+}
 async function senhaDaCaixa(caixa: Caixa, mapa: Record<string, string>): Promise<string> {
   const linhas = await consultar('segredos_email?select=senha_cifrada&caixa_id=eq.' + caixa.id);
   const guardada = (linhas[0] || {}).senha_cifrada || '';
@@ -348,6 +357,7 @@ async function senhaDaCaixa(caixa: Caixa, mapa: Record<string, string>): Promise
       throw new Error('a senha guardada não pôde ser lida; guarde-a de novo na tela "Minha caixa"');
     }
   }
+  if(caixa.finder_id)return ''; // sem fallback de credencial compartilhada
   return mapa[String(caixa.endereco || '').toLowerCase()] || mapa[caixa.endereco] || '';
 }
 
@@ -766,7 +776,8 @@ async function mandar(caixa: Caixa, senha: string, msg: any): Promise<void> {
     await fala('DATA', '354');
     await c.escrever(montar(caixa, msg) + '\r\n.\r\n');
     await fala(null, '250');
-    await c.escrever('QUIT\r\n');
+    // Após 250 o provedor aceitou DATA; falha no QUIT não invalida a entrega.
+    try{await c.escrever('QUIT\r\n');}catch{/* conexão já fechada pelo servidor */}
   } finally {
     c.fechar();
   }
@@ -812,10 +823,9 @@ function montar(caixa: Caixa, msg: any): string {
 }
 
 /* ---------------- a rodada ---------------- */
-async function rodar(donoId?: string): Promise<Record<string, unknown>> {
+async function rodar(donoId?: string, tenantId?: string): Promise<Record<string, unknown>> {
   const mapa = senhas();
-  const filtro = donoId ? '&dono_id=eq.' + encodeURIComponent(donoId) : '';
-  const caixas = await consultar('caixas_email?select=*&ativo=is.true' + filtro) as Caixa[];
+  const caixas=await caixasAtivas(donoId,tenantId);
 
   const relatorio: Record<string, unknown>[] = [];
 
@@ -847,7 +857,7 @@ async function rodar(donoId?: string): Promise<Record<string, unknown>> {
       if (lidas.length) linha.pastas = lidas.join(', ');
       if (enviados) linha.achouEnviados = enviados;
       if (mensagens.length) {
-        linha.recebidos = await gravarEmails(mensagens.map((m) => ({
+        linha.recebidos = await gravarEmails(caixa.id,mensagens.map((m) => ({
           id: m.id, tenant_id: caixa.tenant_id, dono_id: caixa.dono_id, caixa: caixa.endereco,
           direcao: enderecoIgual(m.de, caixa.endereco) ? 'saida' : 'entrada',
           de: m.de, de_nome: m.deNome, para: m.para, copia: m.copia,
@@ -889,21 +899,24 @@ async function rodar(donoId?: string): Promise<Record<string, unknown>> {
     }
 
     if (caixa.envia !== false) {
-      const fila = await consultar('emails?select=*&estado=eq.fila&caixa=eq.' +
-        encodeURIComponent(caixa.endereco) + '&order=enviada_em.asc&limit=20');
+      // Fila exige dono/empresa/caixa; mensagens legadas sem dono devem ser conciliadas antes do deploy.
+      const fila = await consultar('emails?select=*&estado=eq.fila' +
+        escopoFila(caixa) + (caixa.finder_id?'&envio_reivindicado_em=is.null':'') + '&order=enviada_em.asc&limit=20');
       for (const msg of fila) {
-        try {
-          await mandar(caixa, senha, msg);
-          await alterar('emails?id=eq.' + encodeURIComponent(msg.id),
-            { estado: 'enviada', erro: '', enviada_em: new Date().toISOString() });
-          linha.enviados = (linha.enviados as number) + 1;
-        } catch (e) {
-          /* Marcada com o motivo, nunca sumindo: mensagem que o vendedor
-             escreveu e desapareceu sem explicação é a pior falha possível
-             aqui. Ela fica na tela, em vermelho, com o que o servidor disse. */
-          await alterar('emails?id=eq.' + encodeURIComponent(msg.id),
-            { estado: 'erro', erro: String((e as Error).message || 'falhou').slice(0, 300) });
+        if (!mensagemDaCaixa(msg, caixa)) continue;
+        if(caixa.finder_id){
+          try{const r=await fetch(URL_SUPABASE+'/rest/v1/rpc/iad_email_finder_claim',{method:'POST',headers:{apikey:SERVICE,authorization:'Bearer '+SERVICE,'content-type':'application/json'},body:JSON.stringify({p_caixa:caixa.id,p_id:msg.id}),signal:AbortSignal.timeout(10000)});if(!r.ok){linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}if(await r.json()!==true)continue;}catch{linha.erroAoEnviar='Não foi possível confirmar autorização de envio.';continue;}
         }
+        let erroEnvio='';
+        try{await mandar(caixa,senha,msg);}catch(e){erroEnvio=String((e as Error).message||'falhou').slice(0,300);}
+        // Não confundir falha de confirmação no banco com recusa de SMTP.
+        try{
+          const confirmado=await alterar('emails?id=eq.'+encodeURIComponent(msg.id)+escopoFila(caixa)+'&estado=eq.fila',
+            erroEnvio?{estado:'erro',erro:erroEnvio}:{estado:'enviada',erro:'',enviada_em:new Date().toISOString()},!!caixa.finder_id);
+          if(!confirmado)linha.erroAoEnviar='Resultado de envio não confirmado no banco. Não reenviar sem conciliar.';
+          else if(erroEnvio)linha.erroAoEnviar=erroEnvio;
+          else linha.enviados=(linha.enviados as number)+1;
+        }catch{linha.erroAoEnviar='Resultado de envio não confirmado no banco. Não reenviar sem conciliar.';}
       }
     }
 
@@ -928,14 +941,13 @@ async function rodar(donoId?: string): Promise<Record<string, unknown>> {
    descoberta do erro de digitação para a próxima rodada automática, que
    acontece sem ninguém olhando — e aí a pessoa só descobriria pela ausência
    de e-mails, que é o sintoma mais difícil de notar que existe. */
-async function guardarSenha(donoId: string, endereco: string, senha: string): Promise<Record<string, unknown>> {
+async function guardarSenha(donoId: string, endereco: string, senha: string, tenantId?: string): Promise<Record<string, unknown>> {
   if (!CHAVE_MESTRA) {
     return { erro: 'o servidor está sem a EMAIL_CHAVE_MESTRA; quem administra precisa criá-la uma vez' };
   }
   if (!senha) return { erro: 'a senha veio vazia' };
 
-  const caixas = await consultar('caixas_email?select=*&dono_id=eq.' + encodeURIComponent(donoId) +
-    '&endereco=eq.' + encodeURIComponent(endereco.toLowerCase())) as Caixa[];
+  const caixas=await caixasAtivas(donoId,tenantId,endereco.toLowerCase());
   const caixa = caixas[0];
   /* Só as caixas de quem chamou: o filtro por dono_id é o que impede alguém
      de gravar uma senha na caixa de outra pessoa — ou de descobrir, pela
@@ -950,6 +962,7 @@ async function guardarSenha(donoId: string, endereco: string, senha: string): Pr
     return { erro: motivo };
   }
 
+  if(!(await caixasAtivas(donoId,tenantId,endereco.toLowerCase())).some(c=>c.id===caixa.id))return {erro:'Acesso à caixa revogado.'};
   if (!(await gravarSegredo(caixa.id, await cifrar(senha)))) {
     return { erro: 'a senha foi aceita pela caixa, mas não consegui guardá-la' };
   }
@@ -958,9 +971,8 @@ async function guardarSenha(donoId: string, endereco: string, senha: string): Pr
   return { ok: true, caixa: caixa.endereco };
 }
 
-async function esquecerSenha(donoId: string, endereco: string): Promise<Record<string, unknown>> {
-  const caixas = await consultar('caixas_email?select=id,endereco&dono_id=eq.' + encodeURIComponent(donoId) +
-    '&endereco=eq.' + encodeURIComponent(endereco.toLowerCase())) as Caixa[];
+async function esquecerSenha(donoId: string, endereco: string, tenantId?: string): Promise<Record<string, unknown>> {
+  const caixas=await caixasAtivas(donoId,tenantId,endereco.toLowerCase());
   const caixa = caixas[0];
   if (!caixa) return { erro: 'não achei esta caixa entre as suas' };
   await apagarSegredo(caixa.id);
@@ -983,20 +995,9 @@ function enderecoIgual(a: string, b: string): boolean {
    Sem prova nenhuma não roda. Um endereço público que lê caixa de e-mail a
    pedido de qualquer um seria o convite para alguém de fora mandar a função
    trabalhar — e, no limite, para descobrir quais endereços existem. */
-async function quemChamou(req: Request): Promise<{ ok: boolean; donoId?: string; erro?: string }> {
+async function quemChamou(req: Request): Promise<EscopoEmail> {
   if (SEGREDO_CRON && req.headers.get('x-cron') === SEGREDO_CRON) return { ok: true };
-
-  const auth = req.headers.get('authorization') || '';
-  const token = auth.replace(/^Bearer\s+/i, '');
-  if (!token || token === ANON) return { ok: false, erro: 'entre na sua conta antes' };
-
-  const r = await fetch(URL_SUPABASE + '/auth/v1/user', {
-    headers: { apikey: ANON, authorization: 'Bearer ' + token }
-  });
-  if (!r.ok) return { ok: false, erro: 'sessão inválida' };
-  const u = await r.json().catch(() => null);
-  if (!u || !u.id) return { ok: false, erro: 'sessão inválida' };
-  return { ok: true, donoId: u.id };
+  return autorizarEmail(URL_SUPABASE, ANON, req.headers.get('authorization') || '');
 }
 
 Deno.serve(async (req: Request) => {
@@ -1026,11 +1027,11 @@ Deno.serve(async (req: Request) => {
       if (!endereco) return json({ erro: 'falta o endereço da caixa' }, 400);
 
       const r = acao === 'guardar-senha'
-        ? await guardarSenha(quem.donoId, endereco, String(pedido.senha || ''))
-        : await esquecerSenha(quem.donoId, endereco);
+        ? await guardarSenha(quem.donoId, endereco, String(pedido.senha || ''), quem.tenantId)
+        : await esquecerSenha(quem.donoId, endereco, quem.tenantId);
       return json(r, r.erro ? 400 : 200);
     }
-    return json(await rodar(quem.donoId));
+    return json(await rodar(quem.donoId, quem.tenantId));
   } catch (e) {
     console.error('a ação ' + acao + ' falhou', e);
     return json({ erro: String((e as Error).message || 'falhou') }, 500);

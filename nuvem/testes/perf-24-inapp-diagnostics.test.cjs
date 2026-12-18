@@ -145,3 +145,21 @@ test('PERF-26: cabeçalho e nove abas aparecem no diagnóstico e exportação se
  assert.equal(Object.keys(JSON.parse(json).metricas).length,11);
  assert.doesNotMatch(html,new RegExp(segredo));
 });
+
+test('UX configuração: navegação por papel e gestão carregam somente a seção escolhida',()=>{
+ const begin=views.indexOf('  const ABAS_CONFIG = ['),end=views.indexOf('\n  /* As duas datas',begin);
+ assert.ok(begin>=0&&end>begin);
+ let gestor=true,admin=true;
+ const w={IADAuth:{ehGestor:()=>gestor,ehAdmin:()=>admin},IADNuvem:{conectado:()=>true}};
+ const mock=()=>'<div>legado preservado</div>';
+ const ctx=vm.createContext({global:w,Store:{dados:()=>({})},esc:String,configNuvem:mock,configEmail:mock,configLinkedHelper:mock,configDados:mock,configApp:mock,configDesempenho:mock,listaUsuarios:()=>'<div id="usuarios-nuvem"></div>'});
+ vm.runInContext(views.slice(begin,end),ctx);
+ const run=code=>vm.runInContext(code,ctx);
+ let h=run('dados()');assert.match(h,/Prepare sua operação/);assert.match(h,/aria-current="page"/);assert.doesNotMatch(h,/id="mega-admin"/);
+ h=run("definirAbaConfig('pessoas');dados()");assert.match(h,/id="usuarios-nuvem"/);assert.doesNotMatch(h,/id="mega-admin"/);
+ admin=false;h=run('dados()');assert.match(h,/data-modo="equipe"/);assert.doesNotMatch(h,/id="usuarios-nuvem"/);
+ h=run("definirAbaConfig('whatsapp');dados()");assert.match(h,/ainda exige homologação/);
+ h=run('gestaoComercial()');assert.match(h,/id="gestao-carteiras"/);assert.doesNotMatch(h,/id="mega-admin"/);
+ h=run("definirAbaGestao('indicadores');gestaoComercial()");assert.match(h,/data-modo="indicadores"/);assert.doesNotMatch(h,/id="gestao-carteiras"/);
+ gestor=false;h=run("definirAbaConfig('iaEmpresa');dados()");assert.doesNotMatch(h,/IA por empresa|id="mega-admin"/);assert.match(run('gestaoComercial()'),/Acesso restrito/);
+});

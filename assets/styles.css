@@ -2191,3 +2191,26 @@ table.cenarios th .tiny { display: block; font-weight: 400; }
 .hoje-acao-item strong { font-size: 1.15rem; }
 .hoje-acao-link { font-weight: 700; margin-top: 7px; text-decoration: underline; }
 @media (max-width: 560px) { .hoje-acao-opcoes { grid-template-columns: 1fr; } .hoje-acao { padding: 14px; } }
+
+/* Configuração e gestão: escopo local, tokens da marca, sem novos recursos de rede. */
+.iad-config-layout{display:grid;grid-template-columns:minmax(174px,210px) minmax(0,1fr);gap:20px;align-items:start}
+.iad-config-nav{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--surface)}
+.iad-config-group+ .iad-config-group{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.iad-config-group h3{font-size:.75rem;letter-spacing:.035em;color:var(--muted);margin:0 0 5px;padding:0 10px;font-weight:700}
+.iad-config-link{display:block;box-sizing:border-box;width:100%;border:1px solid transparent;background:transparent;color:var(--text);border-radius:8px;text-align:left;min-height:44px;padding:9px 11px;font:inherit;font-size:.9rem;font-weight:600;cursor:pointer}
+.iad-config-link:hover{background:var(--bg)}
+.iad-config-link[aria-current="page"]{background:var(--acp-brand-fundo,var(--navy));color:white;font-weight:700}
+.iad-config-link:focus-visible,.iad-config-step:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.iad-config-content{min-width:0;overflow-wrap:anywhere}
+.iad-config-intro{padding:2px 0 10px}
+.iad-config-intro h2{margin:0 0 6px}
+.iad-config-intro p{color:var(--muted);margin:0 0 8px}
+.iad-config-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:0 0 16px}
+.iad-config-step{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text);font:inherit;text-align:left;padding:16px;cursor:pointer}
+.iad-config-step:hover{border-color:var(--navy)}
+.iad-config-step>span{font-size:.88rem;color:var(--muted)}
+.iad-config-step .iad-config-action{font-weight:700;color:var(--navy);margin-top:auto;padding-top:8px}
+.iad-gestao-nav{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.iad-gestao-nav .iad-config-link{width:auto;flex:1 1 auto;text-align:center}
+@media(max-width:720px){.iad-config-layout{grid-template-columns:minmax(0,1fr);gap:12px}.iad-config-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.iad-config-group+.iad-config-group{margin:0;padding:0;border:0}}
+@media(max-width:390px){.iad-config-nav{grid-template-columns:minmax(0,1fr)}}

@@ -30,8 +30,8 @@ test('MAN-97: todos os novos capítulos aparecem uma vez e no índice navegável
  for(const id of ['m-regra','m-oito','m-caminho','m-dia','m-tarefa','m-contar','m-pipeline','m-ia']){
   assert.ok(src.includes("'"+id+"'")||src.includes('id="'+id+'"')||src.includes('id=\\"'+id+'\\"'),'capítulo historico: '+id);
  }
- assert.match(src,/SECOES_DO_MANUAL\.slice\(0,16\)/);
- assert.match(src,/SECOES_DO_MANUAL\.slice\(16\)/);
+ assert.match(src,/SECOES_DO_MANUAL\.slice\(0,24\)/);
+ assert.match(src,/SECOES_DO_MANUAL\.slice\(24\)/);
  assert.match(src,/<details/);
  assert.match(src,/<summary>/);
 });
@@ -70,3 +70,5 @@ test('MAN-97: README não repete arquitetura obsoleta',()=>{
  assert.match(r,/MANUAL-COMPLETO-v28697\.md/);
  assert.doesNotMatch(r,/IAD de 0 a 16/);
 });
+
+test('Entrega integrada: oito capítulos no índice e limite do módulo lazy preservado',()=>{const src=read('src/views-manual.js');const index=src.slice(src.indexOf('const SECOES_DO_MANUAL = ['),src.indexOf('function manualDasNovidades()'));for(const id of ["m-nova-operacao","m-admin-empresas","m-finders-operacao","m-carteiras-gestao","m-lh-conexoes","m-canais-individuais","m-ia-empresa","m-homologacao-nova"]){assert.equal((index.match(new RegExp('"'+id+'"','g'))||[]).length,1);assert.ok(src.includes('id=\\"'+id+'\\"'));}assert.ok(src.includes('manualDaNovaMetodologia() +'));assert.ok(src.length<275000);});

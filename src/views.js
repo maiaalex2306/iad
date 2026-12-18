@@ -2655,7 +2655,7 @@
       : '<button class="btn ghost mini" onclick="App.porQueSemPonteLH()"' +
         ' data-ajuda-titulo="Importar do LinkLeads" data-ajuda="A ponte não está disponível agora. Clique para saber por quê.">LinkLeads</button>';
 
-    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar + importar + linkleads +
+    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar + importar + linkleads + (global.IADNuvem?.conectado()?'<button class="btn mini" onclick="App.importarFilaLH()">Recebimentos LH</button>':'') +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
@@ -5973,7 +5973,7 @@
   const ABAS_CADASTRO = [
     ['empresas', 'Contas'], ['contatos', 'Contatos'], ['oportunidades', 'Oportunidades'],
     ['segmentos', 'Segmentos'], ['tiposTarefa', 'Tipos de tarefa'], ['produtos', 'Produtos'],
-    ['fontes', 'Fontes'], ['usuarios', 'Usuários']
+    ['fontes', 'Fontes']
   ];
   let abaCadastro = 'empresas';
   let buscaCadastro = '';
@@ -6019,31 +6019,29 @@
 
   function cadastros() {
     const est = Store.dados();
-    const abas = ABAS_CADASTRO.map(function (a) {
+    if(!ABAS_CADASTRO.some(a=>a[0]===abaCadastro))abaCadastro='empresas';
+    const abas=ABAS_CADASTRO.map(function (a) {
       return '<button class="pill' + (abaCadastro === a[0] ? ' orange' : '') + '" onclick="App.abaCadastro(\'' + a[0] + '\')" data-ajuda="' + esc(AJUDA_CADASTRO[a[0]] || '') + '">' + esc(a[1]) + '</button>';
     }).join(' ');
 
     const criar = {
       empresas: 'App.novaConta()', contatos: 'App.novoContato()', oportunidades: 'App.novaOportunidade()',
       segmentos: "App.novoItemCatalogo('segmentos')", tiposTarefa: "App.novoItemCatalogo('tiposTarefa')",
-      produtos: 'App.novoProduto()', fontes: "App.novoItemCatalogo('fontes')",
-      usuarios: 'App.novoUsuario()'
+      produtos: 'App.novoProduto()', fontes: "App.novoItemCatalogo('fontes')"
     }[abaCadastro];
 
     const corpo = {
       empresas: listaEmpresas, contatos: listaContatos, oportunidades: listaOportunidades,
       segmentos: function (e) { return listaCatalogo(e, 'segmentos'); },
       tiposTarefa: function (e) { return listaCatalogo(e, 'tiposTarefa'); },
-      produtos: listaProdutos, fontes: listaFontes, usuarios: listaUsuarios
+      produtos: listaProdutos, fontes: listaFontes
     }[abaCadastro](est);
 
     /* Duas portas diferentes. Pessoa é do administrador. Produto é do gestor:
        mexer no preço de referência muda o valor de toda oportunidade que usar
        o item — não é trabalho do dia, é decisão comercial. Conta, contato e
        oportunidade continuam de todos, porque são o trabalho. */
-    const podeCriar =
-      abaCadastro === 'usuarios' ? global.IADAuth.ehAdmin() :
-      abaCadastro === 'produtos' ? global.IADAuth.ehGestor() : true;
+    const podeCriar = abaCadastro !== 'produtos' || global.IADAuth.ehGestor();
 
     return '<div class="row"><h1>Cadastros</h1><span class="espaco"></span>' +
       (podeCriar
@@ -6179,7 +6177,13 @@
   /* Um negócio passa pelo filtro? A mesma regra vale para as duas listas: o
      que a pessoa digitou vale nos dois lados, senão ela filtraria a carteira,
      olharia a nutrição e veria outra coisa. */
-  function passaNoFiltroDaNutricao(op, atrasadasIndex, obterPotencial) {
+  // Nutrição exibe somente IAD, idade e faixa; nenhuma decisão/alerta/gate
+  // do resumo completo é consumido nesta tela. Mesmas funções do motor.
+  function indicadoresDaNutricao(op) {
+    const idade=E.evidenceAge(op);
+    return {iad:E.iad(op),evidenceAge:idade,faixa:E.faixaEvidencia(idade)};
+  }
+  function passaNoFiltroDaNutricao(op, obterPotencial, obterIndicadores) {
     const conta = Store.conta(op.contaId);
     const texto = (nutri.busca || '').trim().toLowerCase();
     if (texto) {
@@ -6196,7 +6200,7 @@
     }
 
     if (nutri.saude !== 'todas') {
-      const r = E.resumo(op, atrasadasIndex);
+      const r = obterIndicadores ? obterIndicadores(op) : indicadoresDaNutricao(op);
       if (nutri.saude === 'zerado' && r.iad !== 0) return false;
       if (nutri.saude === 'ate4' && !(r.iad >= 1 && r.iad <= 4)) return false;
       if (nutri.saude === 'parado30' && !(r.evidenceAge >= 30)) return false;
@@ -6220,16 +6224,6 @@
     const posicaoDaFaixa = function (pot) {
       return pot ? P.FAIXAS_POTENCIAL.indexOf(pot.faixa) : 99;
     };
-    /* PERF-04 P0-01 — antes cada E.resumo(op) varria Store.dados().tarefas.
-       Indexar somente tarefas visíveis nesta sessão e nesta data evita O(ops*tarefas),
-       sem mudar o cálculo do Decision Engine, os filtros ou o isolamento RLS. */
-    const atrasadasIndex = Object.create(null);
-    const hoje = Store.hoje();
-    (est.tarefas || []).forEach(function (t) {
-      if (t.oportunidadeId == null || t.status !== 'aberta' ||
-          !t.vencimento || !(t.vencimento < hoje)) return;
-      atrasadasIndex[t.oportunidadeId] = (atrasadasIndex[t.oportunidadeId] || 0) + 1;
-    });
     /* PERF-14: calcular potencial uma vez por oportunidade, não a cada
        comparação do sort (O(n log n)); preservar desempate pelo IAD. */
     /* PERF-15: no mesmo render, a revisão/sessão não muda. Evitar
@@ -6245,15 +6239,20 @@
       potenciais.set(op, pot);
       return pot;
     }
+    const indicadores = new Map();
+    function obterIndicadores(op) {
+      if (!indicadores.has(op)) indicadores.set(op, indicadoresDaNutricao(op));
+      return indicadores.get(op);
+    }
     const filtradas = lista.filter(function(op) {
-      return passaNoFiltroDaNutricao(op, atrasadasIndex, obterPotencial);
+      return passaNoFiltroDaNutricao(op, obterPotencial, obterIndicadores);
     });
     filtradas.forEach(obterPotencial);
     filtradas.sort(function (a, b) {
       const pa = potenciais.get(a), pb = potenciais.get(b);
       return (posicaoDaFaixa(pa) - posicaoDaFaixa(pb)) ||
         ((pb ? pb.pontos : -1) - (pa ? pa.pontos : -1)) ||
-        (E.iad(b) - E.iad(a));
+        (obterIndicadores(b).iad - obterIndicadores(a).iad);
     });
     const quantosMarcados = filtradas.filter(function (op) { return marcados[op.id]; }).length;
 
@@ -6307,7 +6306,7 @@
     });
     const linhas = filtradas.map(function (op) {
       const conta = Store.conta(op.contaId);
-      const r = E.resumo(op, atrasadasIndex);
+      const r = obterIndicadores(op);
       const dono = donosPorId.get(op.dono);
       return '<tr' + (marcados[op.id] ? ' class="marcada"' : '') + '>' +
         '<td><input type="checkbox" id="n-' + lado + '-' + esc(op.id) + '"' +
@@ -6725,7 +6724,7 @@
         '<td class="tiny muted">' + esc(String(t.id).slice(0, 8)) + '…</td>' +
         '<td class="right" style="white-space:nowrap">' +
         '<button class="btn ghost mini" onclick="App.editarEmpresaNuvem(\'' + t.id + '\')"' +
-        ' data-ajuda="Corrige o nome e o CNPJ desta empresa.">Editar</button> ' +
+        ' data-ajuda="Edita identificação, canais corporativos e endereço desta empresa.">Editar</button> ' +
         /* Cada empresa tem a sua ponte: mesmo worker, endereço próprio. Sem
            isso as duas dividiriam o balde e a primeira a buscar levaria a
            prospecção da outra. */
@@ -7085,7 +7084,7 @@
     ['lh', 'Linked Helper'],
     ['dados', 'Dados'],
     ['app', 'O aplicativo'],
-    ['perf', 'Desempenho']
+    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa'], ['whatsapp','WhatsApp']
   ];
 
   const AJUDA_CONFIG = {
@@ -7097,26 +7096,35 @@
     perf: 'Meça P50/P95 de abertura dos cards, rede e sincronização. Só liga quando você pedir; exporta apenas números técnicos.'
   };
 
-  let abaConfig = 'nuvem';
+  let abaConfig = 'inicio';
 
   function definirAbaConfig(a) { abaConfig = a; }
 
+  let abaGestao='carteiras';
+  function definirAbaGestao(aba){if(['carteiras','lh','fila','indicadores'].includes(aba))abaGestao=aba;}
+  function gestaoComercial() {
+    if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Acesso restrito à gestão da empresa.</p></div>';
+    const areas=[['carteiras','Carteiras'],['lh','Recebimentos LH'],['fila','Indicações Finder'],['indicadores','Indicadores']];
+    return '<h1>Gestão comercial</h1><p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label])=>'<button type="button" class="iad-config-link" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
+      (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>');
+  }
   function dados() {
-    const est = Store.dados();
-    const abas = ABAS_CONFIG.map(function (a) {
-      return '<button class="pill' + (abaConfig === a[0] ? ' orange' : '') +
-        '" onclick="App.abaConfig(\'' + a[0] + '\')" data-ajuda="' +
-        esc(AJUDA_CONFIG[a[0]] || '') + '">' + esc(a[1]) + '</button>';
-    }).join(' ');
-
-    const corpo = {
-      nuvem: configNuvem, email: configEmail, lh: configLinkedHelper,
-      dados: configDados, app: configApp, perf: configDesempenho
-    }[abaConfig] || configNuvem;
-
-    return '<h1>Configuração</h1>' +
-      '<div class="row" style="margin:8px 0 14px">' + abas + '</div>' +
-      corpo(est);
+    const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
+    const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','iaEmpresa'].includes(x[0])||gestor);
+    if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
+    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
+    const nav=grupos.map(([nome,ids])=>{const itens=ids.map(id=>permitidas.find(x=>x[0]===id)).filter(Boolean);return itens.length?'<div class="iad-config-group"><h3>'+esc(nome)+'</h3>'+itens.map(x=>'<button type="button" class="iad-config-link" aria-current="'+(abaConfig===x[0]?'page':'false')+'" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
+    const atalho=(id,rotulo,desc)=>'<button type="button" class="iad-config-step" onclick="App.abaConfig(\''+id+'\')"><strong>'+esc(rotulo)+'</strong><span>'+esc(desc)+'</span><span class="iad-config-action">Abrir configuração ›</span></button>';
+    const inicio=()=>'<div class="iad-config-intro"><h2>Prepare sua operação comercial</h2><p>Configure sua empresa, pessoas e canais. Uma credencial salva ainda não significa uma conexão validada.</p></div><div class="iad-config-steps">'+
+      (gestor?atalho('pessoas','1. Empresa e equipe',admin?'Crie empresas e gestores; convide as pessoas.':'Reserve vendedores e SDRs da sua empresa.')+atalho('finders','2. Finders','Cadastre parceiros PF/PJ e reserve acesso ao portal.')+atalho('iaEmpresa','3. IA da empresa','Defina provedor, modelos e credencial protegida.')+atalho('integracoes','4. Conexões comerciais','Sua ponte de gestor é gerada na ativação. Copie o webhook e siga o roteiro LinkedHelper. Vendedores e Finders têm pontes próprias.'):'')+
+      atalho('email','Minha caixa de e-mail','Configure e confira a sua caixa.')+atalho('whatsapp','WhatsApp','Consulte a configuração e a situação do canal.')+atalho('lh','LinkedHelper','Consulte a ponte existente, sem alterar campanhas legadas.')+'</div><div class="card"><strong>Precisa de orientação?</strong><p class="small">Siga o roteiro por perfil no Manual e no Treinamento de Vendas.</p><a class="btn mini" href="#/playbook">Abrir treinamento e manual</a></div>';
+    const pendenteWhats=()=>'<div class="card"><h2>WhatsApp individual</h2><p>Cadastre o número e a conexão do titular. O executor individual ainda exige homologação de envio e recebimento; o cadastro não ativa a conexão por si só.</p>'+(gestor?'<button class="btn mini" onclick="App.abaConfig(\'integracoes\')">Administrar conexões</button>':'<p class="small muted">Solicite a configuração ao gestor da sua empresa até a liberação da integração individual.</p>')+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-canais-individuais\');return false;">Consultar instruções</a></p></div>';
+    const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,whatsapp:pendenteWhats,dados:configDados,app:configApp,perf: configDesempenho,
+      pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'<p>Administre os vendedores da sua empresa. O administrador geral cadastra gestores e empresas.</p><div id="mega-admin" data-modo="equipe" aria-live="polite"></div>'),
+      finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><p class="small muted">Parceiros PF/PJ. O cadastro não concede acesso: reserve o acesso do representante abaixo.</p><div id="finders-nuvem" aria-live="polite"></div><h3>Acessos ao portal</h3><div id="mega-admin" data-modo="acessos" aria-live="polite"></div>',
+      integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure seus canais autorizados. Credencial salva não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="'+(gestor?'integracoes':'minhas')+'" aria-live="polite"></div>',
+      iaEmpresa:()=>'<h2>IA por empresa</h2><p class="small muted">Configure credenciais próprias e modelos. Consumo e limites reais devem ser validados antes de operar.</p><div id="mega-admin" data-modo="ia" aria-live="polite"></div>'}[abaConfig]||configNuvem;
+    return '<h1>Configuração</h1><div class="iad-config-layout"><nav aria-label="Áreas de configuração" class="iad-config-nav">'+nav+'</nav><section class="iad-config-content" aria-label="'+esc(permitidas.find(x=>x[0]===abaConfig)?.[1]||'Configuração')+'">'+corpo(est)+'</section></div>';
   }
 
   /* As duas datas da nuvem, separadas porque são dois fatos.
@@ -8119,7 +8127,7 @@
   ];
 
   function recusaDoCliente(l) {
-    const dele = (l.conversa || []).filter(function (m) { return !m.nosso; });
+    const dele = (l.conversa || []).filter(function (m) { return m.nosso===false; });
     const texto = dele.length ? dele.map(function (m) { return m.texto; }).join(' ') : (l.resposta || '');
     if (!texto) return '';
     const achada = RECUSAS.filter(function (r) { return r.re.test(texto); })[0];
@@ -8157,6 +8165,7 @@
   }
 
   function motivoDeDuvida(l) {
+    if (global.IADLHBriefing && l.origem !== 'linkleads') {const p=global.IADLHBriefing.classify(l,true); if(p.blocked)return 'Não contatar: solicitação expressa'; if(['P4','P5','P6'].includes(p.priority))return p.reason;return '';}
     if (l.saiuEm) return 'Saiu da ' + (l.empresa || 'empresa') + ' em ' + l.saiuEm;
     if (!l.resposta) return 'Ainda não respondeu — não há evidência do cliente';
     const recusa = recusaDoCliente(l);
@@ -8308,10 +8317,11 @@
     { id: 'cortesia', titulo: 'Responderam por cortesia',
       nota: 'Educação não é interesse. Precisam de uma pergunta, não de uma apresentação — e não viram negócio por terem respondido.' },
     { id: 'duvida', titulo: 'Vieram desmarcados',
-      nota: 'Quem recusou, quem saiu da empresa, quem não respondeu, ou quem veio sem empresa. Marque se quiser trazer assim mesmo.' }
+      nota: 'Quem recusou, saiu da empresa, não respondeu ou precisa qualificação. No LH, os desmarcados preservados seguem à Nutrição.' }
   ];
 
   function grupoDoLead(l) {
+    if(global.IADLHBriefing&&l.origem!=='linkleads'){const p=global.IADLHBriefing.classify(l,true);return p.priority==='P4'&&l.respostaDaIA==='neutra'?'cortesia':['P1','P2','P3'].includes(p.priority)?'conteudo':'duvida';}
     if (motivoDeDuvida(l)) return 'duvida';
     // Necessidade explícita do prospect vale mais que o rótulo genérico
     // "neutra" do classificador de segmentos; recusa segue no grupo dúvida.
@@ -8346,11 +8356,12 @@
         .concat(Array.isArray(lead.sinaisLocais) ? lead.sinaisLocais : [])
         .reduce(function (max,sinal) { return Math.max(max,pesos[sinal.type]||0); },0);
     };
-    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l) }; })
+    const ordenados = leads.map(function (l, i) { return { l: l, i: i, peso:peso(l), grupo:grupoDoLead(l), prioridade:global.IADLHBriefing&&l.origem!=='linkleads'?Number(global.IADLHBriefing.classify(l,true).priority.slice(1)):0 }; })
       .sort(function (a, b) {
-        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(a.l); });
-        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === grupoDoLead(b.l); });
+        const ga = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === a.grupo; });
+        const gb = GRUPOS_DO_LEAD.findIndex(function (g) { return g.id === b.grupo; });
         if (ga !== gb) return ga - gb;
+        if(a.prioridade&&b.prioridade&&a.prioridade!==b.prioridade)return a.prioridade-b.prioridade;
         if(a.peso!==b.peso)return b.peso-a.peso;
         const ra = a.l.respostaEm || '';
         const rb = b.l.respostaEm || '';
@@ -8380,7 +8391,7 @@
 
       return '<li class="achado">' +
         '<label class="linha-achado"><input type="checkbox" data-lead="' + i + '"' +
-        (duvida ? '' : ' checked') + '>' +
+        (duvida ? '' : ' checked') + (global.IADLHBriefing&&l.origem!=='linkleads'&&global.IADLHBriefing.classify(l,true).blocked?' disabled aria-label="Não contatar"':'') + '>' +
         '<strong>' + esc(l.nome || 'Sem nome') + '</strong>' +
         (l.cargo ? '<span class="tiny muted">' + esc(l.cargo) + '</span>' : '') +
         '<span class="espaco"></span>' +
@@ -8431,9 +8442,10 @@
           (l.campanha ? ' \u00b7 campanha: ' + esc(l.campanha) : '') +
           (rede ? ' \u00b7 ' + esc(rede) : '') + '</p>' +
         (duvida ? '<p class="compromisso small" style="margin:6px 0 0">' + esc(duvida) + '</p>' : '') +
+        (global.IADLHBriefing && l.origem !== 'linkleads' ? '<p class="small"><b>Prioridade:</b> ' + esc(global.IADLHBriefing.classify(l,!duvida).priority + ' — ' + global.IADLHBriefing.classify(l,!duvida).reason) + '</p>' : '') +
         (l.conversa && l.conversa.length
           ? '<p class="conversa">' + l.conversa.map(function (m) {
-              return '<b>' + esc(m.nosso ? (l.operador || 'SDR') : (m.de || l.nome || 'Prospect')) + ':</b> ' + esc(m.texto);
+              return '<b>' + esc(m.nosso===true ? (l.operador || 'SDR') : (m.de || 'Autor não identificado')) + ':</b> ' + esc(m.texto);
             }).join('\n') + '</p>'
           : (l.resposta ? '<p class="origem">\u201c' + esc(l.resposta) + '\u201d</p>' : '')) +
         (sinais.length
@@ -8483,7 +8495,7 @@
       '<h2>Importar do ' + nomeOrigem + '</h2>' +
       '<p class="small muted">Cada marcado vira empresa, contato e oportunidade em ' +
       '<strong>Prospec\u00e7\u00e3o</strong> \u2014 ou <strong>Conex\u00e3o</strong>, se a pessoa j\u00e1 respondeu \u2014 ' +
-      'com origem ' + nomeOrigem + '. A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
+      'com origem ' + nomeOrigem + '. ' + (doLinkLeads ? '' : 'Desmarcados não excluídos seguem para Nutrição, sem retirar negócios ativos do pipeline. Observações incluem dossiê comercial. ') + 'A resposta entra como evid\u00eancia de for\u00e7a relato, na data em que ela aconteceu.' +
       (doLinkLeads ? ' O papel no grupo comprador confirmado no LinkLeads j\u00e1 vem preenchido.' : '') + '</p>' +
       /* O aviso de "N vieram desmarcados" saiu daqui: agora é o cabeçalho do
          próprio grupo que diz isso, no lugar onde eles estão. Dizer duas
@@ -8517,7 +8529,7 @@
       '<ul class="achados">' + linhas + '</ul>' +
       '</div><div class="rodape">' +
       '<button class="btn ghost" value="cancelar" type="submit">Cancelar</button>' +
-      '<button class="btn" value="ok" type="submit">Importar os marcados</button>' +
+      '<button class="btn" value="ok" type="submit">' + (doLinkLeads ? 'Importar os marcados' : 'Confirmar importação') + '</button>' +
       '</div></form>';
   }
 
@@ -9014,7 +9026,7 @@
         .filter(function (r) { return podeIrParaNutricao(r.op) && selecaoPipeline[r.op.id]; })
         .map(function (r) { return r.op; });
     },
-    definirAbaConfig: definirAbaConfig,
+    definirAbaConfig: definirAbaConfig, gestaoComercial, definirAbaGestao,
     definirFiltroLH: definirFiltroLH, gerarListaLH: gerarListaLH,
     listaDeCampanha: listaDeCampanha, filtroDeCampanha: filtroDeCampanha,
     definirAbaCockpit: definirAbaCockpit,

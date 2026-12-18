@@ -1064,6 +1064,40 @@
     return chamar('/rest/v1/perfis?select=*&order=criado_em.asc');
   }
 
+  function listarFinders(offset, busca) {
+    const p=new URLSearchParams({select:'id,tenant_id,tipo,nome,email,telefone,observacao,ativo,nome_fantasia,cpf,cnpj,responsavel,whatsapp,site,linkedin,cep,logradouro,numero,complemento,bairro,cidade,uf,pais,tenants!finders_tenant_id_fkey(nome)',order:'nome.asc,id.asc',limit:'101',offset:String(Math.max(0,Math.trunc(Number(offset)||0)))});
+    if(busca)p.set('nome','ilike.*'+String(busca).trim().slice(0,200)+'*');
+    return chamar('/rest/v1/finders?'+p.toString());
+  }
+  function empresasParaFinders(){return chamar('/rest/v1/tenants?select=id,nome&ativo=is.true&order=nome.asc');}
+  function dadosCadastroComplementares(dados,campos){const out={};for(const k of campos)if(Object.prototype.hasOwnProperty.call(dados||{},k))out[k]=String(dados[k]??'').trim();return out;}
+  function salvarFinder(id,dados){
+    const corpo={tipo:dados.tipo,nome:String(dados.nome||'').trim(),email:String(dados.email||'').trim(),telefone:String(dados.telefone||'').trim(),observacao:String(dados.observacao||'').trim(),ativo:dados.ativo===true};
+    if(!['PF','PJ'].includes(corpo.tipo)||!corpo.nome||corpo.nome.length>200)return Promise.reject(new Error('Informe tipo e nome válidos.'));
+    Object.assign(corpo,dadosCadastroComplementares(dados,["nome_fantasia","cpf","cnpj","responsavel","whatsapp","site","linkedin","cep","logradouro","numero","complemento","bairro","cidade","uf","pais"]));
+    if(corpo.tipo==='PF')Object.assign(corpo,{cnpj:'',nome_fantasia:'',responsavel:''});else corpo.cpf='';
+    if(!id)corpo.tenant_id=dados.tenant_id;
+    return chamar('/rest/v1/finders'+(id?'?id=eq.'+encodeURIComponent(id):''),{metodo:id?'PATCH':'POST',corpo,cabecalhos:{Prefer:'return=representation'}}).then(function(rows){
+      if(!Array.isArray(rows)||rows.length!==1)throw Error('Cadastro não confirmado pelo servidor.');
+      return rows[0];
+    });
+  }
+
+  function gestaoRPC(nome,corpo){return chamar('/rest/v1/rpc/'+nome,{metodo:'POST',corpo});}
+  function equipeComercial(tenant){return gestaoRPC('iad_equipe_comercial',{p_tenant:tenant});}
+  function carteiraGestao(tenant,filtro,finder,dono,offset,busca){return gestaoRPC('iad_carteira_gestao',{p_tenant:tenant,p_filtro:filtro||'todos',p_finder:finder||null,p_dono:dono||null,p_offset:offset||0,p_busca:busca||''});}
+  function atribuirFinder(tenant,op,finder,anterior){return gestaoRPC('iad_atribuir_finder',{p_tenant:tenant,p_oportunidade:op,p_finder:finder,p_anterior:anterior||null});}
+  function distribuirOportunidade(tenant,op,revisao,destino){return gestaoRPC('iad_distribuir_oportunidade',{p_tenant:tenant,p_oportunidade:op,p_revisao:revisao,p_destino:destino});}
+  function distribuirComTarefas(tenant,op,revisao,destino,mover){return gestaoRPC('iad_distribuir_oportunidade_com_tarefas',{p_tenant:tenant,p_oportunidade:op,p_revisao:revisao,p_destino:destino,p_mover_tarefas:mover===true});}
+  function findersParaGestao(tenant,offset){
+    const p=new URLSearchParams({select:'id,nome,tipo,ativo',tenant_id:'eq.'+tenant,order:'nome.asc,id.asc',limit:'500',offset:String(offset||0)});
+    return chamar('/rest/v1/finders?'+p.toString());
+  }
+  function contasParaGestao(tenant,busca,offset){
+    const p=new URLSearchParams({select:'id,nome,dono_id',tenant_id:'eq.'+tenant,order:'nome.asc,id.asc',limit:'101',offset:String(offset||0)});
+    if(busca)p.set('nome','ilike.*'+String(busca).trim().slice(0,200)+'*');
+    return chamar('/rest/v1/contas?'+p.toString());
+  }
   function empresasDaNuvem() {
     return chamar('/rest/v1/tenants?select=*&order=nome.asc');
   }
@@ -1199,9 +1233,10 @@
      inteiro, não para uma mensagem: quem descobriu de quem é a conversa
      descobriu de quem são todas as mensagens dela, inclusive as que ainda vão
      chegar — por isso a próxima leitura reaproveita o vínculo. */
-  function vincularWhatsapp(telefoneCurto, contatoId, oportunidadeId) {
-    return chamar('/rest/v1/mensagens_whatsapp?telefone_curto=eq.' +
-      encodeURIComponent(telefoneCurto), {
+  function vincularWhatsapp(telefoneCurto, contatoId, oportunidadeId, ids) {
+    if(!Array.isArray(ids)||!ids.length)return Promise.resolve(null);
+    const alvo=ids.map(i=>'"'+String(i).replace(/["\\]/g,'')+'"').join(',');
+    return chamar('/rest/v1/mensagens_whatsapp?id=in.(' + encodeURIComponent(alvo)+')', {
       metodo: 'PATCH',
       cabecalhos: { prefer: 'return=minimal' },
       corpo: { contato_id: contatoId || null, oportunidade_id: oportunidadeId || null }
@@ -1233,9 +1268,9 @@
     });
   }
 
-  function definirDadosDaEmpresa(id, nome, cnpj) {
+  function definirDadosDaEmpresa(id, nome, cnpj, dados) {
     return chamar('/rest/v1/rpc/definir_dados_da_empresa', {
-      metodo: 'POST', corpo: { p_id: id, p_nome: nome, p_cnpj: cnpj || '' }
+      metodo: 'POST', corpo: Object.assign({ p_id: id, p_nome: nome, p_cnpj: cnpj || '' },dados?{p_dados:dadosCadastroComplementares(dados,["razao_social","segmento","responsavel","observacao","email","telefone","whatsapp","site","linkedin","cep","logradouro","numero","complemento","bairro","cidade","uf","pais"])}:{})
     });
   }
 
@@ -1425,14 +1460,14 @@
       'distinga as duas de verdade.';
   }
 
-  function criarEmpresa(nome, cnpj) {
+  function criarEmpresa(nome, cnpj, dados) {
     return empresasDaNuvem().then(function (jaExistem) {
       const igual = empresaParecida(jaExistem, nome, cnpj);
       if (igual) throw new Error(recusaDeDuplicada(igual, cnpj));
 
       return chamar('/rest/v1/tenants', {
         metodo: 'POST', cabecalhos: { Prefer: 'return=representation' },
-        corpo: { nome: String(nome).trim(), cnpj: cnpj || '' }
+        corpo: Object.assign({ nome: String(nome).trim(), cnpj: cnpj || '' },dadosCadastroComplementares(dados,["razao_social","segmento","responsavel","observacao","email","telefone","whatsapp","site","linkedin","cep","logradouro","numero","complemento","bairro","cidade","uf","pais"]))
       }).then(function (linhas) { return (linhas && linhas[0]) || null; });
     });
   }
@@ -2829,7 +2864,11 @@
     };
   }
 
+  /* LH: reservas privadas por entrega, sem transportar PII ao journal. */
+  function reservarImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_reservar',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
+  function concluirImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_concluir',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
   global.IADNuvem = {
+    reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,
     guardarPerfilNaSessao, empurrar, puxar, sincronizar, ultimaSincronizacao, ultimoEnvio,
@@ -2837,6 +2876,8 @@
     esquecerMarcas, haMudancas, jaSincronizou,
     __trocarChamar: function (fn) { substitutoDeTeste = fn || null; },
     perfisDaNuvem, empresasDaNuvem, souAdminNaNuvem, existeEmpresa,
+    listarFinders, empresasParaFinders, salvarFinder,
+    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, distribuirComTarefas, findersParaGestao, gestaoRPC, contasParaGestao,
     definirEmpresaDoPerfil, definirPapelDoPerfil, salvarMeuNome,
     definirBloqueioDoPerfil, definirBloqueioDaEmpresa, definirPonteDaEmpresa,
     sincronizarNaEntrada, definirDadosDaEmpresa, definirDadosDoPerfil, minhaSituacao, comoOServidorMeVe, primeirasLinhas, ondeEstaoOsRegistros,

@@ -93,3 +93,5 @@ test('TR-24: menu visível muda nome sem mudar rota e PWA mantém versão',()=>{
   'O cache PWA deve coincidir com a versão pública');
  assert.match(read('README.md'),/Treinamento de Vendas/);
 });
+
+test('Entrega integrada: manual e treinamento por perfil, sem perder progresso',()=>{const {w,current}=harness();w.IADViewsManual.iniciarTreinamento();w.IADViewsManual.marcarTreinamento('preparar',true);let html=w.IADViewsManual.playbook();for(const id of ["m-nova-operacao","m-admin-empresas","m-finders-operacao","m-carteiras-gestao","m-lh-conexoes","m-canais-individuais","m-ia-empresa","m-homologacao-nova"])assert.equal(html.split('id="'+id+'"').length-1,1,id);assert.match(html,/Treinamento complementar por perfil/);assert.match(html,/1\/7/);let panel=html.slice(0,html.indexOf('Manual do IAD CRM'));assert.doesNotMatch(panel,/Gestor\/admin: <a/);current.gestor=true;html=w.IADViewsManual.playbook();panel=html.slice(0,html.indexOf('Manual do IAD CRM'));assert.match(panel,/Gestor\/admin: <a/);assert.match(html,/1\/7/);assert.equal((html.match(/Etapa realizada/g)||[]).length,7);});
