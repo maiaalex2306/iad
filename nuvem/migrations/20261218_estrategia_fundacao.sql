@@ -12,11 +12,11 @@ create table public.iad_estrategia_documentos (
   unique (tenant_id,hash_texto)
 );
 create function public.iad_estrategia_calcular_hash() returns trigger
-language plpgsql security invoker set search_path = pg_catalog as $
+language plpgsql security invoker set search_path = pg_catalog as $hash$
 begin
   new.hash_texto := encode(sha256(convert_to(new.texto,'UTF8')),'hex');
   return new;
-end $;
+end $hash$;
 revoke all on function public.iad_estrategia_calcular_hash() from public, anon, authenticated;
 create trigger iad_estrategia_documento_hash before insert on public.iad_estrategia_documentos
 for each row execute function public.iad_estrategia_calcular_hash();
