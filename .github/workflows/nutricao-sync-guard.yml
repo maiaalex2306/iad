@@ -1,0 +1,24 @@
+name: Nutrição — sync NULL guard and CAS regression
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'scripts/nutricao-sync-null-guard.test.cjs'
+      - '.github/workflows/nutricao-sync-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nutrition-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check src/nuvem.js
+          node --check scripts/nutricao-sync-null-guard.test.cjs
+          node --test scripts/nutricao-sync-null-guard.test.cjs

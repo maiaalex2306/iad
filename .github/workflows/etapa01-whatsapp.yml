@@ -1,0 +1,44 @@
+name: Etapa 01 WhatsApp ingress
+on:
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['nuvem/funcoes/whatsapp/**','nuvem/sql/etapa01-whatsapp-ingresso.sql','nuvem/testes/etapa01-whatsapp-ingresso-homolog.sql','.github/workflows/etapa01-whatsapp.yml']
+permissions:
+  contents: read
+concurrency:
+  group: etapa01-whatsapp-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  whatsapp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: deno check nuvem/funcoes/whatsapp/index.ts
+      - run: deno test --allow-env nuvem/funcoes/whatsapp/handler_test.ts
+      - run: node --test scripts/perf34b-whatsapp.test.cjs nuvem/testes/perf-30-whatsapp-unread.test.cjs
+      - uses: supabase/setup-cli@v3
+      - name: Start disposable database
+        run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
+          export DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-04-permissoes.sql nuvem/correcao-05-gestor.sql nuvem/correcao-07-convite-gestor.sql nuvem/correcao-09-bloqueio.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/whatsapp.sql; do
+            psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f nuvem/testes/etapa01-whatsapp-ingresso-homolog.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f nuvem/sql/etapa01-whatsapp-ingresso.sql
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+      - name: Signed webhook against real PostgREST
+        run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          export API_URL=http://127.0.0.1:54321
+          deno run --allow-net=127.0.0.1:54321 --allow-env nuvem/funcoes/whatsapp/real_smoke.ts
