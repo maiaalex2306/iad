@@ -13,6 +13,10 @@ async function internal(tenant,papel){const e=email();await ok('/rest/v1/convite
 async function main(){
  const tenants=await ok('/rest/v1/tenants','POST',service,[{nome:'Finder real A',ativo:true},{nome:'Finder real B',ativo:true}]);const [a,b]=tenants.map(x=>x.id);
  const g=await internal(a,'gestor'),h=await internal(b,'gestor'),v=await internal(a,'usuario'),ad=await internal(a,'admin');
+ const ownG=await rpc('iad_conexoes',g.token,{p_tenant:a});assert.equal(ownG.filter(r=>r.canal==='lh'&&r.escopo==='empresa'&&r.tem_segredo).length,1);const bridgeG=ownG.find(r=>r.canal==='lh'&&r.responsavel===g.id);assert.ok(bridgeG?.tem_segredo);
+ const ownH=await rpc('iad_conexoes',h.token,{p_tenant:b});const bridgeH=ownH.find(r=>r.canal==='lh'&&r.responsavel===h.id);assert.ok(bridgeH?.tem_segredo);assert.notEqual(bridgeG.id,bridgeH.id);
+ const webhookG=await rpc('iad_lh_webhook',g.token,{p_tenant:a,p_conexao:bridgeG.id});assert.equal(webhookG.estado,'ok');assert.match(webhookG.url,/&k=iad1_w_[a-f0-9]{64}$/);
+ assert.ok((await call('/rest/v1/rpc/iad_lh_webhook','POST',v.token,{p_tenant:a,p_conexao:bridgeG.id})).status>=400);
  const f=await ok('/rest/v1/finders','POST',g.token,{tenant_id:a,tipo:'PJ',nome:'Parceiro A'}),fb=await ok('/rest/v1/finders','POST',h.token,{tenant_id:b,tipo:'PF',nome:'Parceiro B'});
  assert.equal((await rpc('iad_equipe_comercial',g.token,{p_tenant:a})).length,2);
  assert.equal((await rpc('iad_equipe_comercial',ad.token,{p_tenant:b})).length,1);
@@ -40,12 +44,14 @@ async function main(){
   await page.locator('#acesso [name=email]').fill(ea);await page.locator('#acesso [name=senha]').fill(password);
   const start=Date.now();await page.getByRole('button',{name:'Entrar',exact:true}).click();await page.locator('#painel').waitFor({state:'visible',timeout:15000});const loginMs=Date.now()-start;
   await page.getByRole('button',{name:'Gerenciar conexões'}).click();await page.locator('#conexoes').waitFor({state:'visible'});
-  await page.locator('#conexao-form [name=nome]').fill('Ponte Finder fixture');await page.locator('#conexao-form [name=segredo]').fill('fixture-read-only');await page.getByRole('button',{name:'Salvar conexão'}).click();
+  await page.locator('#conexao-form [name=nome]').fill('Ponte Finder fixture');await page.getByRole('button',{name:'Salvar conexão'}).click();
   await page.locator('#conexoes-status').filter({hasText:'Configuração gravada'}).waitFor();
-  const cn=await rpc('iad_conexoes',ut,{p_tenant:a});assert.equal(cn.length,1);assert.equal(cn[0].responsavel,fa);assert.equal(cn[0].escopo,'finder');assert.equal(cn[0].tem_segredo,true);assert.ok(!JSON.stringify(cn).includes('fixture-read-only'));
+  const cn=await rpc('iad_conexoes',ut,{p_tenant:a});assert.equal(cn.length,1);assert.equal(cn[0].responsavel,fa);assert.equal(cn[0].escopo,'finder');assert.equal(cn[0].tem_segredo,true);assert.ok(!JSON.stringify(cn).includes('iad1_r_'));assert.ok(!JSON.stringify(cn).includes('iad1_w_'));
+  const webhookF=await rpc('iad_lh_webhook',ut,{p_tenant:a,p_conexao:cn[0].id});assert.equal(webhookF.estado,'ok');assert.match(webhookF.url,/&k=iad1_w_[a-f0-9]{64}$/);assert.notEqual(webhookF.url.split('&k=')[1],webhookG.url.split('&k=')[1]);
+  await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__fixtureCopied=value;}}}));await page.getByRole('button',{name:'Copiar webhook LH'}).click();await page.locator('#conexoes-status').filter({hasText:'Webhook copiado'}).waitFor();assert.equal(await page.evaluate(()=>window.__fixtureCopied===undefined?false:/&k=iad1_w_[a-f0-9]{64}$/.test(window.__fixtureCopied)),true);
   assert.equal((await rpc('iad_conexoes',xt,{p_tenant:a})).length,0);
   assert.equal((await rpc('iad_conexoes',v.token,{p_tenant:a})).length,0);
-  assert.equal((await rpc('iad_conexao_salvar',v.token,{p_id:null,p_tenant:a,p_escopo:'usuario',p_responsavel:v.id,p_canal:'lh',p_nome:'Vendedor fixture',p_config:{},p_segredo:'fixture-vendedor',p_ativo:true})).estado,'ok');
+  assert.equal((await rpc('iad_conexao_salvar',v.token,{p_id:null,p_tenant:a,p_escopo:'usuario',p_responsavel:v.id,p_canal:'lh',p_nome:'Vendedor fixture',p_config:{},p_segredo:null,p_ativo:true})).estado,'ok');
   assert.equal((await rpc('iad_conexoes',v.token,{p_tenant:a})).length,1);assert.equal((await rpc('iad_conexoes',ut,{p_tenant:a})).length,1);
   const fixture={id:'finder-fixture-lh',dados:{full_name:'Contato LH fixture',company_name:'Empresa LH fixture',campaign_name:'Campanha fixture'}};
   assert.equal((await rpc('iad_lh_registrar_entradas',service,{p_usuario:u.id,p_conexao:cn[0].id,p_itens:[fixture]})).confirmados,1);
