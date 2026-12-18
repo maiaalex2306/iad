@@ -59,3 +59,15 @@ test('webhook preserves non-array envelopes and scalar payloads without false ze
  assert.deepEqual(items,[{data:{name:'one'}},{items:'raw'},{conteudo_bruto:'null'},{conteudo_bruto:'42'},{name:'two'},{name:'three'},{name:'four'},{name:'five'}].map(x=>JSON.stringify(x)).sort());
  const empty=await req(e,'/?e=a&k=a-write','POST',{data:[]});assert.deepEqual(await empty.json(),{ok:true,recebidos:0});assert.equal(e.LEADS.writes,8);
 });
+
+test('legacy fallback is restricted to the explicitly named company',async()=>{
+ const e=env();e.IAD_LH_LEGADO_EMPRESA='bio';assert.equal((await req(e,'/?e=bio&k=legacy-write','POST',{name:'existing'})).status,200);
+ assert.equal((await read(e,'/?e=bio&token=legacy-read')).length,1);
+ assert.equal((await req(e,'/?e=other&token=legacy-read')).status,401);assert.equal((await req(e,'/?e=bio&c=one&token=legacy-read')).status,401);
+});
+test('generated keys authorize dynamically and never fall back on denial',async()=>{
+ const e=env(),a='11111111-1111-4111-8111-111111111111',c='22222222-2222-4222-8222-222222222222',w='iad1_w_'+'a'.repeat(64),r='iad1_r_'+'b'.repeat(64);
+ e.IAD_LH_AUTH_URL='https://fixture.supabase.co/functions/v1/lh-auth';const old=globalThis.fetch;let calls=0;
+ globalThis.fetch=async(u,o)=>{calls++;const b=JSON.parse(o.body);return Response.json({ok:b.tenant===a&&b.conexao===c&&(b.tipo==='escrita'?b.chave===w:b.chave===r)},{status:b.tenant===a&&b.conexao===c&&(b.tipo==='escrita'?b.chave===w:b.chave===r)?200:401});};
+ try{assert.equal((await req(e,'/?e='+a+'&c='+c+'&k='+w,'POST',{fixture:true})).status,200);assert.equal((await read(e,'/?e='+a+'&c='+c+'&token='+r)).length,1);assert.equal((await req(e,'/?e='+a+'&c='+c+'&token='+w)).status,401);assert.equal((await req(e,'/?e='+c+'&c='+c+'&token='+r)).status,401);assert.equal(calls,3);assert.equal((await read(e,'/?token=legacy-read')).length,0);assert.equal(calls,3);}finally{globalThis.fetch=old;}
+});

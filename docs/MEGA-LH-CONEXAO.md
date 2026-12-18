@@ -7,3 +7,7 @@ Consulta autorizada vazia evita o RPC de gravação, mantendo o contrato de rece
 
 ## Configuração pelo titular
 Vendedores: Configuração → Acessos e conexões; cadastram e editam conexões próprias e recebem LH explicitamente. Após recebimento, Pipeline → Recebimentos LH. Finder: Portal → Gerenciar conexões; somente o parceiro autenticado acessa a configuração de seu vínculo. Receber LH persiste entregas na carteira própria; revisão e baixa explícita, encaminhamento voluntário ao gestor sem retirar a entrega. E-mail e WhatsApp são cadastros, não executores homologados. Sem chamadas adicionais no login do portal.
+
+
+## Provisionamento automático de chaves
+Empresa nova recebe conexão corporativa LH e par exclusivo no Vault. Gestor, vendedor e Finder criam conexão LH sem preencher credencial: o servidor gera outro par. Use Copiar webhook e cole no LinkedHelper; leitura fica exclusivamente no servidor. Não é necessário editar o mapa Cloudflare por empresa. A conexão de gestor é compartilhada pelas suas SDRs. O Worker precisa de uma instalação única com IAD_LH_AUTH_URL e IAD_LH_LEGADO_EMPRESA (somente Bio Water Care legado, sem alteração das chaves anteriores). Não publicar antes de validar as campanhas existentes. O par corporativo é uma conexão com c=UUID, não substitui ponte_url/ponte_chave legadas. Uma credencial automática não pode ser substituída manualmente.

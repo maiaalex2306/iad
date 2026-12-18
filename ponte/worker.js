@@ -216,10 +216,30 @@ function escopoDaPonte(url, ambiente) {
       }
     }
     const bucket = conexao ? empresa+':conn:'+conexao : empresa || '';
+    // Compatibilidade: somente tenant legado explícito, sem conexão nem entrada própria.
+    if(empresa&&!conexao&&empresa===ambiente.IAD_LH_LEGADO_EMPRESA&&!Object.hasOwn(mapa,empresa)){
+      const legado=pares.get('');if(legado&&usadas.get(legado.escrita)===1&&usadas.get(legado.leitura)===1)return {bucket,escrita:legado.escrita,leitura:legado.leitura};
+    }
     const par = pares.get(bucket);
     if (!par || usadas.get(par.escrita)!==1 || usadas.get(par.leitura)!==1) return null;
     return {bucket, escrita:par.escrita, leitura:par.leitura};
   } catch { return null; }
+}
+// Autoriza dinamicamente apenas as novas chaves. Não consulta Supabase no fluxo legado.
+async function escopoAutomatico(url,req,env){
+ const e=url.searchParams.get('e'),c=url.searchParams.get('c'),escrita=req.method==='POST'&&url.searchParams.has('k');
+ const token=escrita?url.searchParams.get('k'):url.searchParams.get('token')||req.headers.get('x-token');
+ if(!token?.startsWith('iad1_'))return undefined;
+ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+ if(!uuid.test(e||'')||!uuid.test(c||'')||['e','c','k','token'].some(p=>url.searchParams.getAll(p).length>1)||!(escrita?/^iad1_w_[a-f0-9]{64}$/:/^iad1_r_[a-f0-9]{64}$/).test(token))return null;
+ if(req.method!=='POST'&&req.method!=='GET')return null;
+ const endpoint=env.IAD_LH_AUTH_URL;
+ if(!endpoint||!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/lh-auth$/.test(endpoint))return null;
+ try{
+  const r=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tenant:e,conexao:c,tipo:escrita?'escrita':'leitura',chave:token}),redirect:'error',signal:AbortSignal.timeout(8000)});
+  if(r.status!==200||(await r.json())?.ok!==true)return null;
+  return {bucket:e+':conn:'+c,escrita:escrita?token:null,leitura:escrita?null:token};
+ }catch{return null;}
 }
 // KV supports up to 100 keys per bulk get. Keep the existing 500-item limit,
 // original order, and key namespace. No mutation or acknowledgement on read.
@@ -278,7 +298,8 @@ export default {
       return new Response(null, { status: 302, headers: { Location: link.destino, 'Cache-Control': 'no-store' } });
     }
 
-    const escopo = escopoDaPonte(url, ambiente);
+    const automatico=await escopoAutomatico(url,requisicao,ambiente);
+    const escopo = automatico===undefined?escopoDaPonte(url, ambiente):automatico;
     if (!escopo) return json({erro:'não autorizado'},401);
     const bucket = escopo.bucket;
 

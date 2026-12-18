@@ -1,5 +1,7 @@
 name: Etapa 01 LH bridge scope
 on:
+  pull_request:
+    paths: ['ponte/worker.js','tests/etapa01-ponte.test.mjs','nuvem/funcoes/lh-auth/**','.github/workflows/etapa01-ponte.yml']
   push:
     branches: ['feature/etapa01-escopo-privado-20261217']
     paths: ['ponte/worker.js','tests/etapa01-ponte.test.mjs','.github/workflows/etapa01-ponte.yml']
