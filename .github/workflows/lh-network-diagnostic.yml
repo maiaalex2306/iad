@@ -1,0 +1,46 @@
+name: LH network diagnostic (disposable fixture)
+on:
+  push:
+    branches: ['diagnostic/lh-network-286120']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Test real authorization and empty worker bucket
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.error, json, hashlib
+          c="52e7f5de-61bc-43e5-82ae-04fa05a069db"; t="0524dc5d-8870-45d4-bfbe-e699db0d654e"
+          # These are deliberately disposable, isolated synthetic test values, never a business credential.
+          r='iad1_r_'+hashlib.sha256((c+':synthetic-ci-read').encode()).hexdigest()
+          w='iad1_w_'+hashlib.sha256((c+':synthetic-ci-write').encode()).hexdigest()
+          auth='https://drhonmdffhnwamwzynrs.supabase.co/functions/v1/lh-auth'
+          bridge='https://gentle-forest-155e.maia-alex-2306.workers.dev/'
+          def req(name,url,method='GET',data=None,headers=None):
+              h={'content-type':'application/json',**(headers or {})}
+              q=urllib.request.Request(url,data=json.dumps(data).encode() if data is not None else None,headers=h,method=method)
+              try:
+                  with urllib.request.urlopen(q,timeout=20) as x: status=x.status; raw=x.read(50000)
+              except urllib.error.HTTPError as x: status=x.code; raw=x.read(50000)
+              except Exception as x: print(name, 'transport_error',type(x).__name__,flush=True);return 0,None
+              try: b=json.loads(raw)
+              except Exception: b=None
+              print(name, 'status',status,'ok',b.get('ok') if isinstance(b,dict) else None,'items_count',len(b.get('itens',[])) if isinstance(b,dict) and 'itens' in b else None,'received',b.get('recebidos') if isinstance(b,dict) else None,flush=True)
+              return status,b
+          checks=[]
+          for name,kind,key,tenant,expected in [('direct_valid_read','leitura',r,t,200),('direct_valid_write','escrita',w,t,200),('direct_wrong_direction','leitura',w,t,401),('direct_wrong_tenant','leitura',r,c,401)]:
+              status,b=req(name,auth,'POST',{'tenant':tenant,'conexao':c,'tipo':kind,'chave':key})
+              checks.append(status==expected and isinstance(b,dict) and b.get('ok')==(expected==200))
+          scope='?e='+t+'&c='+c
+          s,b=req('worker_read_query',bridge+scope+'&token='+r);checks.append(s==200 and isinstance(b,dict) and b.get('itens')==[])
+          s,b=req('worker_read_header',bridge+scope,headers={'x-token':r});checks.append(s==200 and isinstance(b,dict) and b.get('itens')==[])
+          s,b=req('worker_write_empty',bridge+scope+'&k='+w,'POST',[]);checks.append(s==200 and isinstance(b,dict) and b.get('recebidos')==0)
+          for name,url in [('worker_wrong_direction',bridge+scope+'&token='+w),('worker_wrong_tenant',bridge+'?e='+c+'&c='+c+'&token='+r),('worker_no_key',bridge+scope)]:
+              s,b=req(name,url);checks.append(s==401)
+          s,b=req('gateway_without_session','https://drhonmdffhnwamwzynrs.supabase.co/functions/v1/lh-conexao','POST',{});checks.append(s==401)
+          print('IAD_LH_NETWORK_RESULT',sum(checks),'/',len(checks),flush=True)
+          raise SystemExit(0 if all(checks) else 1)
+          
+          PY
