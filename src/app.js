@@ -5269,10 +5269,16 @@
 
     irNoManual: function (id) {
       if (location.hash !== '#/playbook') { location.hash = '#/playbook'; }
-      setTimeout(function () {
+      const navegar = function () {
+        if (location.hash !== '#/playbook' || !A.atual()) return;
         const alvo = document.getElementById(id);
-        if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
+        if (alvo) { if (alvo.tagName === 'DETAILS') { alvo.hidden=false; alvo.open=true; } alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      };
+      if (global.IADViewsManual) { setTimeout(navegar, 60); return; }
+      carregarOpcional('IADViewsManual','views-manual.js').then(function () {
+        if (location.hash !== '#/playbook' || !A.atual() || (global.IADNuvem.mandaNoAcesso() && !global.IADNuvem.sessao())) return;
+        render(); navegar();
+      }).catch(function () { /* o carregador da rota exibe a falha */ });
     },
 
     semanasDoAprendizado: function (n) { V.definirSemanasDoAprendizado(Number(n) || 8); render(); },
