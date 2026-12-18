@@ -126,6 +126,40 @@ const server = http.createServer((req, res) => {
     assert.equal(training.persisted,true,'Checklist sobrevive a reabertura');
     assert.equal(training.done,1,'Uma única etapa registrada no estado local');
     assert.equal(training.hasStarted,true,'A jornada só é iniciada por ação humana');
+    const onboarding=await page.evaluate(async()=>{
+      const originalAuth=window.IADAuth,originalCloud=window.IADNuvem,root=document.getElementById('conteudo');
+      const rows=new Map(), calls=[];
+      try{
+        window.IADAuth={atual:()=>({papel:'admin',tenantId:'a'}),ehGestor:()=>true,ehAdmin:()=>true,tenants:()=>[{id:'a',nome:'A'},{id:'b',nome:'B'}],filtros:()=>({tenant:'todas'})};
+        window.IADNuvem={sessao:()=>({user:{id:'admin'}}),conectado:()=>true,gestaoRPC:async(name,p)=>{
+          calls.push([name,p.p_tenant]);const key=p.p_tenant+':'+p.p_etapa;
+          if(name==='iad_implantacao_listar')return [...rows.entries()].filter(([k])=>k.startsWith(p.p_tenant+':')).map(([,v])=>v);
+          const prior=rows.get(key);if((prior?.revisao||0)!==p.p_revisao)return {estado:'conflito'};
+          const row={etapa:p.p_etapa,estado:p.p_estado,evidencia:p.p_evidencia,revisao:p.p_revisao+1,ator_nome:'Admin',atualizado_em:'2026-12-18T10:00:00Z'};
+          rows.set(key,row);return {...row,estado:'ok'};
+        }};
+        history.replaceState(null,'','/#/playbook');
+        root.innerHTML=window.IADViews.playbook();
+        const chapter=root.querySelector('#m-implantacao'),central=root.querySelector('#iad-implantacao-central');
+        const count=chapter.querySelectorAll('details').length;
+        window.IADViewsManual.filtrarImplantacao('Finder');
+        const filtered=[...chapter.querySelectorAll('details')].filter(x=>!x.hidden).length;
+        window.IADViewsManual.filtrarImplantacao('');
+        const select=central.querySelector('[data-empresa]');select.value='a';await window.IADViewsManual.carregarImplantacao();
+        const form=central.querySelector('form');form.elements.estado.value='aprovado';form.elements.evidencia.value='Teste controlado';
+        await form.onsubmit({preventDefault(){}});
+        const saved=central.querySelector('progress').value===1&&form.querySelector('[data-resultado]').textContent.includes('Salvo');
+        select.value='b';window.IADViewsManual.limparImplantacao();await window.IADViewsManual.carregarImplantacao();
+        const isolated=central.querySelector('progress').value===0;
+        select.value='a';window.IADViewsManual.limparImplantacao();await window.IADViewsManual.carregarImplantacao();
+        const persisted=central.querySelector('progress').value===1&&central.querySelector('form textarea').value==='Teste controlado';
+        window.IADAuth={...window.IADAuth,ehGestor:()=>false};root.innerHTML=window.IADViews.playbook();
+        const denied=!root.querySelector('#iad-implantacao-central')&&!!root.querySelector('#m-implantacao');
+        return {count,filtered,saved,isolated,persisted,denied,calls:calls.length};
+      }finally{window.IADAuth=originalAuth;window.IADNuvem=originalCloud;history.replaceState(null,'','/#/hoje');root.innerHTML=window.IADViews.playbook();}
+    });
+    assert.equal(onboarding.count,18);assert.ok(onboarding.filtered>0&&onboarding.filtered<18);assert.equal(onboarding.saved,true);assert.equal(onboarding.isolated,true);assert.equal(onboarding.persisted,true);assert.equal(onboarding.denied,true);
+    console.log('IMPLANTACAO_CHROMIUM_MOCK_PASS '+JSON.stringify(onboarding));
     await page.setViewportSize({width:375,height:750});
     const mobile=await page.evaluate(()=>({
       viewport:innerWidth,
