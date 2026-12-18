@@ -20,16 +20,16 @@ begin
 end $$;
 create function public.iad_implantacao_salvar(p_tenant uuid,p_etapa integer,p_estado text,p_evidencia text,p_revisao bigint)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare v bigint; ev text:=btrim(coalesce(p_evidencia,'')); who uuid:=auth.uid();
+declare v bigint; data timestamptz; ev text:=btrim(coalesce(p_evidencia,'')); who uuid:=auth.uid();
 begin
  if not coalesce(iad_gestao_interno.gestor_tenant(p_tenant),false) then raise exception 'Acesso não autorizado' using errcode='42501'; end if;
  if p_etapa is null or p_etapa not between 1 and 18 or p_estado is null or p_estado not in ('pendente','aprovado','bloqueado','nao_aplicavel') or p_revisao is null or p_revisao<0 or char_length(ev)>1000 or (p_estado<>'pendente' and char_length(ev)<5) then raise exception 'Etapa, evidência ou revisão inválida' using errcode='22023'; end if;
  if p_revisao=0 then
-  insert into iad_gestao_interno.implantacao_etapas(tenant_id,etapa,estado,evidencia,ator) values(p_tenant,p_etapa,p_estado,ev,who) on conflict(tenant_id,etapa) do nothing returning revisao into v;
+  insert into iad_gestao_interno.implantacao_etapas(tenant_id,etapa,estado,evidencia,ator) values(p_tenant,p_etapa,p_estado,ev,who) on conflict(tenant_id,etapa) do nothing returning revisao,atualizado_em into v,data;
  else
-  update iad_gestao_interno.implantacao_etapas set estado=p_estado,evidencia=ev,ator=who,atualizado_em=clock_timestamp(),revisao=revisao+1 where tenant_id=p_tenant and etapa=p_etapa and revisao=p_revisao returning revisao into v;
+  update iad_gestao_interno.implantacao_etapas set estado=p_estado,evidencia=ev,ator=who,atualizado_em=clock_timestamp(),revisao=revisao+1 where tenant_id=p_tenant and etapa=p_etapa and revisao=p_revisao returning revisao,atualizado_em into v,data;
  end if;
- return jsonb_build_object('estado',case when v is null then 'conflito' else 'ok' end,'revisao',v);
+ return jsonb_build_object('estado',case when v is null then 'conflito' else 'ok' end,'revisao',v,'atualizado_em',data,'ator_nome',(select nome from public.perfis where id=who));
 end $$;
 revoke all on function public.iad_implantacao_listar(uuid) from public,anon,authenticated;
 revoke all on function public.iad_implantacao_salvar(uuid,integer,text,text,bigint) from public,anon,authenticated;
