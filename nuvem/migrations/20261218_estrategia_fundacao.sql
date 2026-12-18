@@ -5,12 +5,21 @@ create table public.iad_estrategia_documentos (
   tenant_id uuid not null references public.tenants(id) on delete restrict,
   titulo text not null check (length(btrim(titulo)) between 1 and 300),
   texto text not null check (length(btrim(texto)) > 0 and octet_length(texto) <= 2000000),
-  hash_texto text generated always as (encode(sha256(convert_to(texto,'UTF8')),'hex')) stored,
+  hash_texto text not null,
   criado_por uuid not null default auth.uid(),
   criado_em timestamptz not null default now(),
   unique (tenant_id,id),
   unique (tenant_id,hash_texto)
 );
+create function public.iad_estrategia_calcular_hash() returns trigger
+language plpgsql security invoker set search_path = pg_catalog as $
+begin
+  new.hash_texto := encode(sha256(convert_to(new.texto,'UTF8')),'hex');
+  return new;
+end $;
+revoke all on function public.iad_estrategia_calcular_hash() from public, anon, authenticated;
+create trigger iad_estrategia_documento_hash before insert on public.iad_estrategia_documentos
+for each row execute function public.iad_estrategia_calcular_hash();
 create table public.iad_estrategia_revisoes (
   tenant_id uuid not null references public.tenants(id) on delete restrict,
   revisao bigint not null check (revisao > 0),
