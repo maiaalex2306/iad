@@ -463,3 +463,7 @@ Em Meu e-mail, Consulte caixas, cadastre Gmail/Workspace e senha de aplicativo, 
 
 ### Provisionamento automático LH
 Ao cadastrar uma nova empresa, o banco gera a ponte corporativa e um par de credenciais independente. Em Configuração → Acessos e conexões, ou Portal Finder → Gerenciar conexões, selecione LH, salve sem preencher credencial e use Copiar webhook. Cole a URL somente no LinkedHelper. A chave de leitura fica no servidor. Todas as SDRs do gestor reutilizam sua ponte; vendedores e Finders usam as próprias. A autorização dinâmica dispensa edição do Cloudflare a cada empresa depois da atualização única do Worker. Não modificar URLs ou chaves das campanhas legadas; aguardar teste externo antes de usar novas conexões.
+
+
+### Primeiro acesso do gestor — instalação do LinkedHelper
+A ponte corporativa é criada com a empresa. Na ativação de um novo gestor o servidor cria sua ponte pessoal compartilhada pelas SDRs, sem substituir chaves existentes. Abra Configuração → Acessos e conexões, selecione a ponte de gestor e use Copiar webhook. No LinkedHelper, abra a campanha, adicione Send person to webhook ao Workflow, cole em Webhook URL, configure histórico e use Send test data. Para enviar apenas respostas, configure Send replied to webhook na ação de mensagens. Confira o recebimento na carteira correta; não converta dados de demonstração em oportunidades reais. Manual oficial: https://support.linkedhelper.com/hc/en-us/articles/360016687659-Send-person-to-webhook. A geração não comprova comunicação externa.

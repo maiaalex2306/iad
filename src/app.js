@@ -8005,7 +8005,7 @@
       U.formulario('Nova empresa', camposEmpresaSistema(), {}, function (d) {
         if (!d.nome) return;
         global.IADNuvem.criarEmpresa(d.nome, d.cnpj, d)
-          .then(function () { perfisNuvem = null; pintarUsuariosNuvem(true); })
+          .then(function (empresa) { if(!empresa?.id) throw new Error('Cadastro não confirmado. Consulte a lista antes de tentar novamente.'); perfisNuvem = null; pintarUsuariosNuvem(true); alert('Empresa cadastrada. A ponte corporativa LH foi provisionada no servidor. Registre o primeiro gestor; ao ativar o acesso, ele encontrará sua ponte em Configuração → Acessos e conexões e o roteiro de instalação no LinkedHelper.'); })
           .catch(function (e) { alert('Não foi possível criar a empresa: ' + e.message); });
       });
     },
