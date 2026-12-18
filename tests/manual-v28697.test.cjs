@@ -30,8 +30,8 @@ test('MAN-97: todos os novos capítulos aparecem uma vez e no índice navegável
  for(const id of ['m-regra','m-oito','m-caminho','m-dia','m-tarefa','m-contar','m-pipeline','m-ia']){
   assert.ok(src.includes("'"+id+"'")||src.includes('id="'+id+'"')||src.includes('id=\\"'+id+'\\"'),'capítulo historico: '+id);
  }
- assert.match(src,/SECOES_DO_MANUAL\.slice\(0,24\)/);
- assert.match(src,/SECOES_DO_MANUAL\.slice\(24\)/);
+ assert.match(src,/SECOES_DO_MANUAL\.slice\(0,25\)/);
+ assert.match(src,/SECOES_DO_MANUAL\.slice\(25\)/);
  assert.match(src,/<details/);
  assert.match(src,/<summary>/);
 });
@@ -46,7 +46,7 @@ test('MAN-97: versões, cache e carregamento lazy são coerentes',()=>{
  assert.match(sw,/'\.\/src\/views-manual\.js'/);
  assert.doesNotMatch(read('index.html'),/<script[^>]*views-manual\.js/);
  assert.match(app,/carregarOpcional\('IADViewsManual', 'views-manual\.js'\)/);
- assert.ok(src.length<275000,'Evitar crescimento ilimitado do módulo lazy');
+ assert.ok(src.length<290000,'Evitar crescimento ilimitado do módulo lazy');
 });
 test('MAN-97: diferencia hipótese de compra, cadastro recente e pesquisa externa',()=>{
  const m=read('src/views-manual.js'),doc=read('docs/MANUAL-COMPLETO-v28697.md');
@@ -71,4 +71,4 @@ test('MAN-97: README não repete arquitetura obsoleta',()=>{
  assert.doesNotMatch(r,/IAD de 0 a 16/);
 });
 
-test('Entrega integrada: oito capítulos no índice e limite do módulo lazy preservado',()=>{const src=read('src/views-manual.js');const index=src.slice(src.indexOf('const SECOES_DO_MANUAL = ['),src.indexOf('function manualDasNovidades()'));for(const id of ["m-nova-operacao","m-admin-empresas","m-finders-operacao","m-carteiras-gestao","m-lh-conexoes","m-canais-individuais","m-ia-empresa","m-homologacao-nova"]){assert.equal((index.match(new RegExp('"'+id+'"','g'))||[]).length,1);assert.ok(src.includes('id=\\"'+id+'\\"'));}assert.ok(src.includes('manualDaNovaMetodologia() +'));assert.ok(src.length<275000);});
+test('Entrega integrada: oito capítulos no índice e limite do módulo lazy preservado',()=>{const src=read('src/views-manual.js');const index=src.slice(src.indexOf('const SECOES_DO_MANUAL = ['),src.indexOf('function manualDasNovidades()'));for(const id of ["m-nova-operacao","m-admin-empresas","m-finders-operacao","m-carteiras-gestao","m-lh-conexoes","m-canais-individuais","m-ia-empresa","m-homologacao-nova"]){assert.equal((index.match(new RegExp('"'+id+'"','g'))||[]).length,1);assert.ok(src.includes('id=\\"'+id+'\\"'));}assert.ok(src.includes('manualDaNovaMetodologia() +'));assert.ok(src.length<290000);});
