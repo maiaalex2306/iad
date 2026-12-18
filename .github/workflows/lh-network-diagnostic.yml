@@ -5,42 +5,39 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
-      - name: Test real authorization and empty worker bucket
+      - uses: actions/checkout@v4
+      - name: Authenticated gateway production test
         shell: bash
         run: |
           python3 - <<'PY'
-          import urllib.request, urllib.error, json, hashlib
-          c="52e7f5de-61bc-43e5-82ae-04fa05a069db"; t="0524dc5d-8870-45d4-bfbe-e699db0d654e"
-          # These are deliberately disposable, isolated synthetic test values, never a business credential.
-          r='iad1_r_'+hashlib.sha256((c+':synthetic-ci-read').encode()).hexdigest()
-          w='iad1_w_'+hashlib.sha256((c+':synthetic-ci-write').encode()).hexdigest()
-          auth='https://drhonmdffhnwamwzynrs.supabase.co/functions/v1/lh-auth'
-          bridge='https://gentle-forest-155e.maia-alex-2306.workers.dev/'
-          def req(name,url,method='GET',data=None,headers=None):
-              h={'content-type':'application/json',**(headers or {})}
-              q=urllib.request.Request(url,data=json.dumps(data).encode() if data is not None else None,headers=h,method=method)
+          import urllib.request,urllib.error,json,hashlib,re,pathlib
+          u='47287f82-c802-4a60-ab31-a5d3891d99ef'; own='c3a8155c-5b28-4b53-aa0c-ed7be3f68b84'; corp='011db5ff-e730-4792-84a7-297bc0dd5216'
+          base='https://drhonmdffhnwamwzynrs.supabase.co'
+          pub=re.search(r"chave:\s*'([^']+)'",pathlib.Path('src/config.js').read_text()).group(1)
+          pw='Fixture!Aa9-'+hashlib.sha256((u+':gateway-smoke').encode()).hexdigest()
+          def req(name,path,body,token=None):
+              headers={'Content-Type':'application/json','apikey':pub}
+              if token:headers['Authorization']='Bearer '+token
+              q=urllib.request.Request(base+path,data=json.dumps(body).encode(),headers=headers,method='POST')
               try:
-                  with urllib.request.urlopen(q,timeout=20) as x: status=x.status; raw=x.read(50000)
-              except urllib.error.HTTPError as x: status=x.code; raw=x.read(50000)
-              except Exception as x: print(name, 'transport_error',type(x).__name__,flush=True);return 0,None
-              try: b=json.loads(raw)
-              except Exception: b=None
-              print(name, 'status',status,'ok',b.get('ok') if isinstance(b,dict) else None,'items_count',len(b.get('itens',[])) if isinstance(b,dict) and 'itens' in b else None,'received',b.get('recebidos') if isinstance(b,dict) else None,flush=True)
+                  with urllib.request.urlopen(q,timeout=30) as x:status=x.status;raw=x.read(50000)
+              except urllib.error.HTTPError as x:status=x.code;raw=x.read(50000)
+              except Exception as x:print(name,'transport',type(x).__name__,flush=True);return 0,{}
+              try:b=json.loads(raw)
+              except Exception:b={}
+              print(name,'status',status,'items',len(b.get('itens',[])) if 'itens' in b else None,'receipt',b.get('recebimento',{}).get('estado'),'error',b.get('erro') if isinstance(b.get('erro'),str) else None,flush=True)
               return status,b
-          checks=[]
-          for name,kind,key,tenant,expected in [('direct_valid_read','leitura',r,t,200),('direct_valid_write','escrita',w,t,200),('direct_wrong_direction','leitura',w,t,401),('direct_wrong_tenant','leitura',r,c,401)]:
-              status,b=req(name,auth,'POST',{'tenant':tenant,'conexao':c,'tipo':kind,'chave':key})
-              checks.append(status==expected and isinstance(b,dict) and b.get('ok')==(expected==200))
-          scope='?e='+t+'&c='+c
-          s,b=req('worker_read_query',bridge+scope+'&token='+r);checks.append(s==200 and isinstance(b,dict) and b.get('itens')==[])
-          s,b=req('worker_read_header',bridge+scope,headers={'x-token':r});checks.append(s==200 and isinstance(b,dict) and b.get('itens')==[])
-          s,b=req('worker_write_empty',bridge+scope+'&k='+w,'POST',[]);checks.append(s==200 and isinstance(b,dict) and b.get('recebidos')==0)
-          for name,url in [('worker_wrong_direction',bridge+scope+'&token='+w),('worker_wrong_tenant',bridge+'?e='+c+'&c='+c+'&token='+r),('worker_no_key',bridge+scope)]:
-              s,b=req(name,url);checks.append(s==401)
-          s,b=req('gateway_without_session','https://drhonmdffhnwamwzynrs.supabase.co/functions/v1/lh-conexao','POST',{});checks.append(s==401)
-          print('IAD_LH_NETWORK_RESULT',sum(checks),'/',len(checks),flush=True)
-          raise SystemExit(0 if all(checks) else 1)
+          s,b=req('no_session','/functions/v1/lh-conexao',{'conexao':own})
+          checks=[s==401]
+          s,b=req('test_login','/auth/v1/token?grant_type=password',{'email':u+'@example.test','password':pw})
+          token=b.get('access_token');checks.append(s==200 and bool(token))
+          if token:
+              s,b=req('own_empty_gateway','/functions/v1/lh-conexao',{'conexao':own},token);checks.append(s==200 and b.get('itens')==[] and b.get('recebimento',{}).get('estado')=='ok')
+              s,b=req('forbidden_corporate','/functions/v1/lh-conexao',{'conexao':corp},token);checks.append(s==403)
+              s,b=req('invalid_scope','/functions/v1/lh-conexao',{'conexao':own,'tenant':'invalid'},token);checks.append(s==400)
+          print('IAD_GATEWAY_AUTH_RESULT',sum(checks),'/',len(checks),flush=True)
+          raise SystemExit(0 if len(checks)==5 and all(checks) else 1)
           
           PY
