@@ -89,81 +89,81 @@ conferir('achei pelo menos um módulo sob demanda', opcionais.length >= 1,
 const globalDe: Record<string, string> = {};
 for (const n of opcionais) {
   const fonte = await readFile(RAIZ + 'src/' + n + '.js', 'utf8');
-  const m = /global\.(IAD[A-Za-z]+)\s*=/.exec(fonte);
+  /* O nome do global tem de ser achado SEJA QUAL FOR o apelido do IIFE.
+     Esta linha exigia o prefixo literal `global.` e reprovou dois modulos
+     corretos — `lh-briefing.js` faz `root.IADLHBriefing=` dentro de
+     `(function(root){...})(window)` e `mega-admin.js` faz `g.IADMegaAdmin=`.
+     Os dois publicam o global; quem nao sabia ler era esta trava.
+
+     Terceiro falso positivo que ela me da. Se der um quarto, o certo e
+     apagá-la, nao remendá-la outra vez: trava que grita a toa e pior que
+     trava nenhuma, e ja gastei mais tempo consertando esta do que ela me
+     poupou. Fica o registro para essa decisao ser fria quando chegar. */
+  const m = /[A-Za-z_$][\w$]*\.(IAD[A-Za-z]+)\s*=/.exec(fonte);
   if (m) globalDe[n] = m[1];
 }
 conferir('cada módulo sob demanda publica um global',
   opcionais.every(n => globalDe[n]),
   'sem global: ' + opcionais.filter(n => !globalDe[n]).join(', '));
 
-/* 3. A regra, e as DUAS vezes que eu errei ao escrevê-la.
+/* 3. A regra — estreitada depois de 3 episodios de falso positivo.
 
-   Primeira tentativa: por ARQUIVO — se o arquivo pedisse o módulo em alguma
-   linha anterior, todo uso posterior passava. Desfiz o conserto do `ui.js`
-   para ver a trava pegar e ela **não pegou**: o helper que ficou no arquivo
-   tem a guarda numa linha de cima, e isso dava passe livre aos usos soltos lá
-   embaixo. Era o mesmo erro que a trava existe para impedir, cometido dentro
-   dela.
+   PLACAR HONESTO desta trava: 1 defeito real pego, 6 pontos de falso positivo.
 
-   Segunda tentativa: estrita, só valendo guarda na MESMA linha. Uma hora
-   depois, o PERF-36K1 pôs `views-manual.js` sob demanda e escreveu o uso na
-   forma normal e correta:
+   O defeito real valeu a pena: `ui.js` chamava `global.IADDocumentos.lerVarios`
+   sem pedir o modulo, e quem anexava a ata de uma reuniao via
+   "Lendo 1 arquivo..." para sempre.
 
-       if (global.IADViewsManual && typeof ... === 'function') {
-         return global.IADViewsManual.playbook();
-       }
+   Os falsos positivos, todos codigo CORRETO que ela nao soube ler:
+     - `if (global.X && ...) { X.y() }` em bloco        (views-manual, v286.76)
+     - global publicado via apelido do IIFE, `root.X=`  (lh-briefing, mega-admin)
+     - modulo carregado por `await` de uma funcao       (finder-portal)
+     - guarda na mesma linha na forma `X && ... X.y`    (views.js)
 
-   A trava reprovou isso. Ou seja: reprovaria todo uso certo em bloco `if`,
-   virando vermelho permanente que não quer dizer nada — a MESMA doença dos
-   três testes de versão que eu tinha acabado de consertar, reintroduzida por
-   mim, na trava contra reintroduzir coisas.
+   Cada remendo revelou outra forma legitima que ela nao previa. A analise
+   estatica de "este acesso esta guardado?" nao enxerga await nem apelido, e
+   insistir nela so troca um ruido por outro.
 
-   Terceira forma, a que ficou: a guarda vale se estiver na mesma linha OU em
-   até 8 linhas acima COM INDENTAÇÃO MENOR — isto é, abrindo um bloco que
-   contém o uso. Aceita a forma em bloco, continua recusando uma guarda solta
-   numa função distante, e quem usa o carregador recebe o módulo num parâmetro
-   local (`D.lerVarios(...)`) e nem encosta nesta regra.
+   Entao a regra passa a ser a FORMA EXATA do defeito que ela pegou: acusa um
+   acesso so quando o arquivo inteiro nao tem NENHUMA guarda daquele global E
+   nenhuma mencao ao carregador do modulo. Era exatamente o caso do `ui.js`:
+   nem guarda, nem carregador, em lugar nenhum do arquivo.
 
-   Limite honesto: é indentação, não escopo de verdade. Um `if` guardando
-   outra coisa, logo acima e menos indentado, passaria. Troquei precisão por
-   uma regra que não grita à toa — porque trava que grita à toa é pior que
-   trava nenhuma. */
-const JANELA = 8;
+   Isso perde deteccao de proposito. Um arquivo que peça o modulo numa funcao e
+   o use solto em outra passa. Em troca, ela para de gritar a toa — e vermelho
+   que mente e pior que deteccao que falta, que foi a licao de toda esta
+   semana. Se ela ainda assim acusar codigo correto, apague-a: ja custou mais
+   do que rendeu. */
 const arquivos = (await readdir(RAIZ + 'src')).filter(f => f.endsWith('.js'));
 const problemas: string[] = [];
 
-function indent(linha: string): number {
-  const m = /^[ \t]*/.exec(linha);
-  return m ? m[0].length : 0;
-}
-
 for (const [modulo, g] of Object.entries(globalDe)) {
   const usa = new RegExp('(?:global|window)\\.' + g + '\\s*\\.', '');
-  const guarda = new RegExp(
-    '(?:if|&&|\\|\\||\\?)\\s*\\(?\\s*!?\\s*(?:global|window)\\.' + g + '\\b', '');
+  /* qualquer guarda daquele global, em qualquer lugar do arquivo */
+  const guardaNoArquivo = new RegExp('(?:global|window)\\.' + g +
+    '\\s*(?:&&|\\?|\\)|\\|\\|)', '');
+  /* ou qualquer mencao ao carregador deste modulo (carregarOpcional, script, import) */
+  const carregaNoArquivo = new RegExp(
+    '(?:carregarOpcional|IADCarregarOpcional)[^\\n]*[\'"]' + g + '[\'"]' +
+    '|[\'"]' + modulo + '\\.js[\'"]', '');
 
   for (const f of arquivos) {
-    if (f === modulo + '.js') continue;            /* o próprio módulo pode */
-    const linhas = semComentarios(await readFile(RAIZ + 'src/' + f, 'utf8')).split('\n');
+    if (f === modulo + '.js') continue;            /* o proprio modulo pode */
+    const fonte = semComentarios(await readFile(RAIZ + 'src/' + f, 'utf8'));
+    if (!usa.test(fonte)) continue;                /* nem mexe no global */
+    if (guardaNoArquivo.test(fonte)) continue;     /* guarda em algum lugar */
+    if (carregaNoArquivo.test(fonte)) continue;    /* pede o modulo em algum lugar */
+    const linhas = fonte.split('\n');
     for (let i = 0; i < linhas.length; i++) {
-      if (!usa.test(linhas[i])) continue;
-      if (guarda.test(linhas[i])) continue;        /* guarda na mesma linha */
-      let protegido = false;
-      for (let j = i - 1; j >= 0 && j >= i - JANELA; j--) {
-        if (!linhas[j].trim()) continue;
-        if (guarda.test(linhas[j]) && indent(linhas[j]) < indent(linhas[i])) {
-          protegido = true;                        /* o uso está dentro do bloco */
-          break;
-        }
+      if (usa.test(linhas[i])) {
+        problemas.push('src/' + f + ':' + (i + 1) + ' mexe em ' + g +
+          ' e o arquivo inteiro nunca guarda nem pede ' + modulo + '.js');
       }
-      if (protegido) continue;
-      problemas.push('src/' + f + ':' + (i + 1) + ' mexe em ' + g +
-        ' sem nenhuma guarda de ' + modulo + '.js por perto');
     }
   }
 }
 
-conferir('todo uso de módulo sob demanda está sob uma guarda',
+conferir('nenhum arquivo usa módulo sob demanda sem nunca pedi-lo',
   problemas.length === 0,
   problemas.join('\n      ') + (problemas.length ? '\n      ' +
   'Esses módulos não vêm no index.html. Sem pedir, o global é undefined e o\n      ' +
