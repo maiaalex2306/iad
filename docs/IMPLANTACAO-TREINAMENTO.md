@@ -1,6 +1,6 @@
 # Capítulo 01 — Implantação e configuração operacional
 
-O roteiro universal fica em Treinamento de Vendas, primeiro capítulo. A jornada 24h e demais seções foram preservadas. A central é exclusiva de administradores e gestores, usa autorização gestor_tenant, uma linha por etapa e empresa, revisão CAS e autor/data no servidor. Evidência ou justificativa obrigatória para aprovado, bloqueado e não aplicável. Não grava carteira e não executa integrações. Use referências sem segredos. Atualize o checklist para conferir autor/data/progresso. Configuração e Gestão comercial apontam para o capítulo; os links internos reaproveitam o manual.
+O roteiro universal fica em Treinamento de Vendas, primeiro capítulo. A jornada 24h e demais seções foram preservadas. A central é exclusiva de administradores e gestores, usa autorização gestor_tenant, uma linha por etapa e empresa, revisão CAS e autor/data no servidor. Evidência ou justificativa obrigatória para aprovado, bloqueado e não aplicável. Não grava carteira e não executa integrações. Use referências sem segredos. Autor/data/progresso atualizados após confirmação do servidor; atualizar relê o estado persistido. Configuração e Gestão comercial apontam para o capítulo; os links internos reaproveitam o manual.
 
 ## Etapas
 ### 1. Cadastro da empresa
@@ -167,3 +167,5 @@ Metas não são SLA comprovado. Se falhar, registre erro e evidência sem dados 
 
 ## Publicação
 Aplicar a migração SQL somente após ensaio e antes do frontend. Confirmar versão/cache, CI e acesso autenticado. Não confundir marcação humana com teste automatizado. Regra de documentação: atualizar treinamento, manual e ajuda contextual sempre que funcionalidade ou comportamento mudar.
+
+O limite de tamanho do módulo lazy foi ajustado de 275000 para 290000 caracteres, exclusivamente pelo novo conteúdo; nenhum script foi acrescentado ao boot.
