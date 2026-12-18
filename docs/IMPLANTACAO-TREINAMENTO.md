@@ -169,3 +169,6 @@ Metas não são SLA comprovado. Se falhar, registre erro e evidência sem dados 
 Aplicar a migração SQL somente após ensaio e antes do frontend. Confirmar versão/cache, CI e acesso autenticado. Não confundir marcação humana com teste automatizado. Regra de documentação: atualizar treinamento, manual e ajuda contextual sempre que funcionalidade ou comportamento mudar.
 
 O limite de tamanho do módulo lazy foi ajustado de 275000 para 290000 caracteres, exclusivamente pelo novo conteúdo; nenhum script foi acrescentado ao boot.
+
+## Regra permanente de conteúdo universal
+O manual e o treinamento são destinados a qualquer empresa, segmento ou porte. Não inserir nomes de empresas usuárias, clientes, prospects, pessoas reais ou seus domínios como exemplos didáticos. Usar descrições genéricas e domínios reservados example.com/example.org. Nomes de ferramentas e provedores necessários às instruções de integração são referências técnicas, não exemplos de clientes. O seletor de empresa da central é dado operacional da sessão autorizada, não parte do texto do manual.
