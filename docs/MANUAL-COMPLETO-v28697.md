@@ -459,3 +459,7 @@ Configuração abre em Primeiros passos. A navegação agrupa administração, i
 
 ### Portal Finder — e-mail e histórico de mensagens
 Em Meu e-mail, Consulte caixas, cadastre Gmail/Workspace e senha de aplicativo, teste, habilite envio, escreva, confirme e sincronize. A caixa é do representante autenticado. O envio incerto não é repetido automaticamente. Em Meu WhatsApp, consulte mensagens dos números Meta atribuídos; em cada mensagem, escolha Vincular à carteira, busque a oportunidade correta e confirme. Na carteira, abra Histórico de e-mail e WhatsApp. Não compartilhe segredos nem envie campanhas antes da homologação externa.
+
+
+### Provisionamento automático LH
+Ao cadastrar uma nova empresa, o banco gera a ponte corporativa e um par de credenciais independente. Em Configuração → Acessos e conexões, ou Portal Finder → Gerenciar conexões, selecione LH, salve sem preencher credencial e use Copiar webhook. Cole a URL somente no LinkedHelper. A chave de leitura fica no servidor. Todas as SDRs do gestor reutilizam sua ponte; vendedores e Finders usam as próprias. A autorização dinâmica dispensa edição do Cloudflare a cada empresa depois da atualização única do Worker. Não modificar URLs ou chaves das campanhas legadas; aguardar teste externo antes de usar novas conexões.

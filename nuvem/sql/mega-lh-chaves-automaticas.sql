@@ -74,7 +74,7 @@ begin
   else perform vault.update_secret(sid,p_segredo);end if;
  end if;
  insert into iad_gestao_interno.conexoes(id,tenant_id,escopo,responsavel,canal,nome,configuracao,segredo_id,ativo,criado_por) values(newid,p_tenant,p_escopo,p_responsavel,p_canal,btrim(p_nome),p_config,sid,p_ativo,auth.uid())
- on conflict(id) do update set nome=excluded.nome,configuracao=excluded.configuracao,segredo_id=excluded.segredo_id,ativo=excluded.ativo,atualizado_em=now();
+ on conflict(id) do update set nome=excluded.nome,configuracao=excluded.configuracao,segredo_id=excluded.segredo_id,lh_escrita_id=coalesce(excluded.lh_escrita_id,conexoes.lh_escrita_id),lh_escrita_hash=coalesce(excluded.lh_escrita_hash,conexoes.lh_escrita_hash),lh_leitura_hash=coalesce(excluded.lh_leitura_hash,conexoes.lh_leitura_hash),ativo=excluded.ativo,atualizado_em=now();
  select segredo_id into sid from iad_gestao_interno.conexoes where id=newid;
  return jsonb_build_object('estado','ok','id',newid,'tem_segredo',sid is not null);
 end $f$;
