@@ -92,3 +92,41 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  return responder({revisao:oficial.revisao,conteudo:{titulo:str(r.json.titulo,300),texto:str(r.json.texto,40000),justificativa:str(r.json.justificativa,3000),pendencias:Array.isArray(r.json.pendencias)?r.json.pendencias.slice(0,20).map((x:unknown)=>str(x,500)):[],provedor:r.provedor,modelo:r.modelo}});
  }catch(e){return responder({erro:e instanceof Error?e.message:'Falha de processamento estratégico.'},502);}
 }
+
+type MonitorInput={req:Request;base:string;service:string;responder:Input['responder'];chamarIA:Input['chamarIA'];lerJSON:Input['lerJSON'];resolverFila:(usuario:string)=>Promise<Provider[]>};
+export async function atenderMonitor(d:MonitorInput):Promise<Response>{
+ const token=d.req.headers.get('x-iad-monitor')||'';
+ if(token.length<60||token.length>100||!d.service)return d.responder({erro:'Monitor não autorizado.'},403);
+ const headers={apikey:d.service,authorization:'Bearer '+d.service,'content-type':'application/json'};
+ const rpc=async(nome:string,body:unknown)=>{
+  const r=await fetch(d.base+'/rest/v1/rpc/'+nome,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw Error('RPC recusada ('+r.status+').');return r.json();
+ };
+ let j:any=null;
+ try{j=await rpc('iad_estrategia_monitor_claim',{p_token:token});}
+ catch{return d.responder({erro:'Monitor não autorizado ou indisponível.'},403);}
+ if(!j||!j.id)return d.responder({estado:'sem trabalho elegível'});
+ try{
+  const estrategia=contextoAprovado(j.conteudo);if(!temValidacao(estrategia))throw Error('Estratégia sem blocos validados.');
+  const fila=await d.resolverFila(j.gestor_id);if(!fila.length)throw Error('IA sem provedor configurado.');
+  let conteudo:any;
+  if(j.tipo==='mercado'){const termos=estrategia.radar.termos;conteudo={...await radar(termos,fila,d.lerJSON),termos,consultado_em:new Date().toISOString()};}
+  else if(j.tipo==='analise'){
+   const indicadores=await rpc('iad_estrategia_indicadores',{p_tenant:j.tenant_id,p_dias:90});
+   const r=await fetch(d.base+'/rest/v1/iad_estrategia_acoes?tenant_id=eq.'+encodeURIComponent(j.tenant_id)+'&tipo=eq.mercado&select=conteudo,criado_em&order=criado_em.desc&limit=3',{headers,signal:AbortSignal.timeout(10000)});
+   if(!r.ok)throw Error('Sinais externos indisponíveis.');
+   const entrada=JSON.stringify({estrategia,indicadores,sinais:await r.json()});if(entrada.length>180000)throw Error('Contexto estratégico excedeu o limite.');
+   const marca:{fila:Provider[];provedor?:string;modelo?:string}={fila};
+   const raw=await d.chamarIA(system+'Analise os indicadores internos e sinais externos separadamente. Não invente causa ou taxa sem denominador. Retorne {"texto":"","recomendacoes":[{"grupo":"mlv ou challenger","id":"01","mudanca":"","justificativa":"","evidencia":""}],"acoes":[{"titulo":"","canal":"","motivo":""}],"limites":[]}. Sugira alterações, não aprove.',entrada,4500,false,marca);
+   const x=d.lerJSON(raw);if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Resposta estratégica inválida.');
+   conteudo={texto:str(x.texto,10000),recomendacoes:Array.isArray(x.recomendacoes)?x.recomendacoes.filter((v:any)=>['mlv','challenger'].includes(v?.grupo)&&Object.hasOwn(estrategia[v.grupo],v.id)&&str(v.mudanca)).slice(0,20).map((v:any)=>({grupo:v.grupo,id:v.id,mudanca:str(v.mudanca,5000),justificativa:str(v.justificativa,1500),evidencia:str(v.evidencia,1000)})):[],acoes:Array.isArray(x.acoes)?x.acoes.slice(0,15).map((v:any)=>({titulo:str(v?.titulo,200),canal:str(v?.canal,100),motivo:str(v?.motivo,1000)})):[],indicadores,provedor:marca.provedor,modelo:marca.modelo};
+  }else throw Error('Tipo de execução inválido.');
+  const ok=await rpc('iad_estrategia_monitor_finish',{p_token:token,p_id:j.id,p_ok:true,p_conteudo:conteudo,p_erro:null});
+  return d.responder({estado:ok?'concluido':'cancelado'});
+ }catch(e){
+  // Não gravar erro bruto do provedor, prompt, token ou credenciais.
+  const msg=e instanceof Error&&/^(IA desativada|IA sem provedor|A IA configurada|Pesquisa de mercado recusada|A pesquisa web não foi concluída|Contexto estratégico excedeu|Estratégia sem blocos)/.test(e.message)?e.message.slice(0,240):'Falha de processamento; verifique a configuração de IA e os dados.';
+  try{await rpc('iad_estrategia_monitor_finish',{p_token:token,p_id:j.id,p_ok:false,p_conteudo:null,p_erro:msg});}catch{}
+  return d.responder({estado:'falha',erro:msg},502);
+ }
+}

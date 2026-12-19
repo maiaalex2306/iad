@@ -62,7 +62,7 @@ create function public.iad_estrategia_indicadores(p_tenant uuid, p_dias integer 
 returns jsonb language plpgsql stable security invoker set search_path='' as $ind$
 declare inicio date; resultado jsonb;
 begin
- if not exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id
+ if current_user<>'service_role' and not exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id
  where p.id=(select auth.uid()) and p.papel='gestor' and p.ativo is true and t.ativo is true and p.tenant_id=p_tenant) then
  raise exception 'Acesso restrito a gestor da empresa' using errcode='42501'; end if;
  inicio:=current_date-greatest(1,least(coalesce(p_dias,90),365));
@@ -84,7 +84,7 @@ begin
  return resultado;
 end $ind$;
 revoke all on function public.iad_estrategia_indicadores(uuid,integer) from public,anon;
-grant execute on function public.iad_estrategia_indicadores(uuid,integer) to authenticated;
+grant execute on function public.iad_estrategia_indicadores(uuid,integer) to authenticated,service_role;
 
 -- Uma ata pode ter mais de um original com o mesmo texto extraído. Preservar todos os binários.
 create table public.iad_estrategia_anexos(

@@ -19,20 +19,20 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const perfil=await nuvem.meuPerfil();if(!valido())return;
  if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
  if(!document.getElementById('iad-estrategia-css')){const link=e('link');link.id='iad-estrategia-css';link.rel='stylesheet';link.href=new URL('assets/estrategia.css',document.baseURI).href;document.head.append(link);}
- const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{}};
+ const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{}};
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
  const insert=(t,dados)=>nuvem.estrategiaDados('inserir',{tabela:t,dados});
  const ia=p=>nuvem.estrategiaIA(p);
  const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
  const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações não gravadas';};
  async function load(reset=true){
- const [docs,last,approved,history,actions]=await Promise.all([
+ const [docs,last,approved,history,actions,monitor]=await Promise.all([
  q('documentos',{select:'id,titulo,criado_em,hash_texto',order:'criado_em.desc',limit:100,offset:state.docOffset}),
  q('revisoes',{order:'revisao.desc',limit:1}),
  q('revisoes',{estado:'aprovado',order:'revisao.desc',limit:1}),
  q('revisoes',{select:'revisao,revisao_base,estado,documento_id,criado_em',order:'revisao.desc',limit:100,offset:state.historyOffset}),
- q('acoes',{order:'criado_em.desc',limit:50,offset:state.actOffset})]);
- check();state.docs=docs;state.latest=last[0]||null;state.oficial=approved[0]||null;state.history=history;state.actions=actions;
+ q('acoes',{order:'criado_em.desc',limit:50,offset:state.actOffset}),q('monitor',{order:'criado_em.desc',limit:20})]);
+ check();state.docs=docs;state.latest=last[0]||null;state.oficial=approved[0]||null;state.history=history;state.actions=actions;state.monitor=monitor;
  if(reset){state.working=normalizar(state.latest?.conteudo);state.baseRevision=state.latest?.revisao||0;state.docId=state.latest?.documento_id||null;state.termos=state.oficial?.conteudo?.radar?.termos||'';state.dirty=false;}
  }
  function show(msg){state.message=msg;const n=root.querySelector('[data-es-status]');if(n)n.textContent=msg;}
@@ -42,9 +42,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  async function save(estado){
  if(estado==='aprovado'&&!temValidacao(state.working))throw Error('Valide pelo menos um bloco antes de aprovar a versão.');
  const r=state.baseRevision+1;
- try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.baseRevision||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length)throw Error('Não houve confirmação de gravação.');}
+ try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.baseRevision||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length)throw Error('Não houve confirmação de gravação.');state.baseRevision=rows[0].revisao;state.latest=rows[0];state.working=normalizar(rows[0].conteudo);state.dirty=false;if(estado==='aprovado')state.oficial=rows[0];}
  catch(err){if(err.status===409||err.code==='23505')throw Error('Outro gestor criou uma revisão. Seu texto foi preservado nesta tela; copie ou compare com a revisão nova antes de reaplicar.');throw err;}
- await load(true);show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Rascunho gravado.');
+ await load(false);show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Rascunho gravado.');
  }
  async function gravarAta(){
  const texto=state.ataTexto.trim(),titulo=state.ataTitulo.trim(),file=state.file;
@@ -164,7 +164,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  add(c,field('Temas públicos a monitorar',input(state.working.radar.termos,x=>{state.working.radar.termos=x;mark();},'Setor, tecnologia, legislação…')),field('Solicitar monitoramento periódico após aprovação',cb),
  field('Pesquisa pontual (termos públicos)',input(state.termos,x=>state.termos=x)),
  btn('Pesquisar notícias agora',()=>run(()=>gerar('mercado',{termos:state.termos}))));
- root.append(c);state.actions.filter(a=>a.tipo==='mercado').forEach(a=>root.append(actionView(a)));
+ const monitor=card('Monitoramento em servidor',state.oficial?.conteudo?.radar?.automatico?'Ativado na versão oficial; notícias diárias e análise semanal, conforme disponibilidade da IA.':'Desativado. Configure temas públicos e aprove a estratégia para ativar.');for(const j of state.monitor)monitor.append(e('p',j.tipo+' · '+j.status+' · '+dataBR(j.criado_em)+(j.erro?' · '+j.erro:'')));root.append(c,monitor);state.actions.filter(a=>a.tipo==='mercado').forEach(a=>root.append(actionView(a)));
  }else if(state.tab==='analise'){
  const c=card('Prospecção e pipeline','Oportunidades registradas no período de 90 dias, agrupadas por campanha e etapa. Não equivale à taxa de resposta ou conversão.');
  add(c,btn('Consultar indicadores',()=>run(()=>gerar('indicadores'))),btn('Analisar e recomendar com IA',()=>run(()=>gerar('analise'))));

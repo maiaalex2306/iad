@@ -2886,7 +2886,7 @@
   }
   function estrategiaDados(op,params) {
     const ident=estrategiaIdentidade(),p=params||{},tenant=ident.tenant;
-    const tabelas={documentos:'iad_estrategia_documentos',revisoes:'iad_estrategia_revisoes',acoes:'iad_estrategia_acoes',anexos:'iad_estrategia_anexos'};
+    const tabelas={documentos:'iad_estrategia_documentos',revisoes:'iad_estrategia_revisoes',acoes:'iad_estrategia_acoes',anexos:'iad_estrategia_anexos',monitor:'iad_estrategia_monitor_execucoes'};
     const tabela=tabelas[p.tabela];if(!tabela)throw Error('Tabela estratégica inválida.');
     if(op==='listar'){
       const q=new URLSearchParams({tenant_id:'eq.'+tenant,select:p.select||'*',limit:String(Math.min(100,Math.max(1,Number(p.limit)||50)))});

@@ -2985,6 +2985,15 @@ function responder(corpo: unknown, status = 200): Response {
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return responder({ erro: 'metodo' }, 405);
+  if (req.headers.has('x-iad-monitor')) {
+    const { atenderMonitor }=await import('./estrategia.ts');
+    const service=segredo('IAD_CHAVE_SECRETA')||segredo('SUPABASE_SECRET_KEY')||segredo('SUPABASE_SERVICE_ROLE_KEY');
+    return atenderMonitor({req,base:URL_SUPABASE,service,responder,chamarIA,lerJSON,resolverFila:async (usuario:string)=>{
+      const c=await resolverIAEmpresa(URL_SUPABASE,usuario);
+      if(c.modo==='desativado')throw Error('IA desativada para a empresa.');
+      return c.modo==='byok'?[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}]:PROVEDORES;
+    }});
+  }
 
   /* Um 401 daqui tem quatro causas que não se parecem: falta o endereço do
      projeto, falta a chave pública, a chave é de formato ou de projeto errado,
