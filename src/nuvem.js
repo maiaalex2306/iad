@@ -2867,7 +2867,58 @@
   /* LH: reservas privadas por entrega, sem transportar PII ao journal. */
   function reservarImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_reservar',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
   function concluirImportacaoLH(tenant,token,grupos){return chamar('/rest/v1/rpc/iad_lh_concluir',{metodo:'POST',autenticado:true,corpo:{p_tenant:tenant,p_token:token,p_grupos:grupos}});}
+
+  // Estratégia: nunca usa a sincronização geral nem localStorage para atas/conteúdo.
+  function estrategiaIdentidade() {
+    const u=global.IADAuth.atual(),s=sessao(),c=config();
+    if(!u||u.papel!=='gestor'||!u.tenantId||!s||!s.user||s.user.id!==u.id||!s.access_token)throw Error('Sessão de gestor autorizada necessária.');
+    return {tenant:u.tenantId,user:u.id,url:c.url,key:c.chave,token:s.access_token};
+  }
+  async function estrategiaHttp(path,options) {
+    let ident=estrategiaIdentidade();
+    const assinatura=x=>[x.tenant,x.user,x.url,x.key].join('|'),esperado=assinatura(ident);
+    if(precisaRenovar()){await renovar();ident=estrategiaIdentidade();if(assinatura(ident)!==esperado)throw Error('Sessão alterada.');}
+    const o=options||{},headers={apikey:ident.key,authorization:'Bearer '+ident.token,...(o.headers||{})};
+    const resposta=await fetch(ident.url+path,{method:o.method||'GET',headers,body:o.body,cache:'no-store',signal:AbortSignal.timeout(o.timeout||30000)});
+    if(assinatura(estrategiaIdentidade())!==esperado)throw Error('Sessão alterada.');
+    if(!resposta.ok){let data;try{data=await resposta.json();}catch{}const e=Error(data?.erro||data?.message||data?.error||('Falha de acesso estratégico ('+resposta.status+').'));e.status=resposta.status;e.code=data?.code;throw e;}
+    return o.blob?resposta.blob():resposta.status===204?null:resposta.json();
+  }
+  function estrategiaDados(op,params) {
+    const ident=estrategiaIdentidade(),p=params||{},tenant=ident.tenant;
+    const tabelas={documentos:'iad_estrategia_documentos',revisoes:'iad_estrategia_revisoes',acoes:'iad_estrategia_acoes',anexos:'iad_estrategia_anexos'};
+    const tabela=tabelas[p.tabela];if(!tabela)throw Error('Tabela estratégica inválida.');
+    if(op==='listar'){
+      const q=new URLSearchParams({tenant_id:'eq.'+tenant,select:p.select||'*',limit:String(Math.min(100,Math.max(1,Number(p.limit)||50)))});
+      if(p.order)q.set('order',p.order);
+      if(p.offset)q.set('offset',String(Math.max(0,Number(p.offset)||0)));
+      for(const k of ['id','hash_texto','estado','tipo','revisao','documento_id'])if(p[k]!=null)q.set(k,'eq.'+String(p[k]));
+      return estrategiaHttp('/rest/v1/'+tabela+'?'+q);
+    }
+    if(op==='inserir'){
+      const dados={...p.dados,tenant_id:tenant};
+      return estrategiaHttp('/rest/v1/'+tabela,{method:'POST',headers:{'content-type':'application/json','Prefer':'return=representation'},body:JSON.stringify(dados)});
+    }
+    throw Error('Operação estratégica inválida.');
+  }
+  function estrategiaIA(pedido){
+    return estrategiaHttp('/functions/v1/estrategia-ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pedido,tipo:'estrategia'}),timeout:145000});
+  }
+  async function estrategiaArquivo(path,file,mime){
+    const x=estrategiaIdentidade();
+    if(!new RegExp('^'+x.tenant+'/[0-9a-f]{64}\\.(pdf|docx|txt|md|xlsx|pptx|csv|vtt|srt)$').test(path))throw Error('Caminho de arquivo inválido.');
+    const url='/storage/v1/object/iad-estrategia-privada/'+path;
+    if(!file)return estrategiaHttp('/storage/v1/object/authenticated/iad-estrategia-privada/'+path,{blob:true,timeout:120000});
+    try{return await estrategiaHttp(url,{method:'POST',headers:{'content-type':mime||'application/octet-stream','x-upsert':'false'},body:file,timeout:120000});}
+    catch(e){
+      // Upload imutável por hash: só aceitar duplicata após provar acesso ao objeto exato.
+      if(![400,409].includes(e.status))throw e;
+      await estrategiaHttp('/storage/v1/object/info/iad-estrategia-privada/'+path);
+      return {existente:true};
+    }
+  }
   global.IADNuvem = {
+    estrategiaDados, estrategiaIA, estrategiaArquivo,
     reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,

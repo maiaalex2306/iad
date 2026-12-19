@@ -1,13 +1,5 @@
 -- Estratégia comercial, fluxo de atas e histórico de ações (aditivo).
 -- Executar apenas depois da fundação 20261218.
-alter table public.iad_estrategia_documentos add column original_path text,
- add column original_nome text check (length(original_nome)<=300);
-alter table public.iad_estrategia_documentos add constraint iad_estrategia_original_caminho
- check ((original_path is null and original_nome is null) or
- (original_path is not null and original_nome is not null and
- original_path ~ ('^'||tenant_id::text||'/[0-9a-f]{64}[.](pdf|docx|txt|md|xlsx|pptx|csv|vtt|srt)$')));
-grant insert(original_path,original_nome) on public.iad_estrategia_documentos to authenticated;
-
 insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('iad-estrategia-privada','iad-estrategia-privada',false,20971520,
 array['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -89,3 +81,25 @@ begin
 end $ind$;
 revoke all on function public.iad_estrategia_indicadores(uuid,integer) from public,anon;
 grant execute on function public.iad_estrategia_indicadores(uuid,integer) to authenticated;
+
+-- Uma ata pode ter mais de um original com o mesmo texto extraído. Preservar todos os binários.
+create table public.iad_estrategia_anexos(
+ id uuid primary key default gen_random_uuid(),
+ tenant_id uuid not null references public.tenants(id) on delete restrict,
+ documento_id uuid not null,
+ caminho text not null check (caminho ~ ('^'||tenant_id::text||'/[0-9a-f]{64}[.](pdf|docx|txt|md|xlsx|pptx|csv|vtt|srt)$')),
+ nome text not null check(length(btrim(nome)) between 1 and 300),
+ tamanho integer not null check(tamanho between 1 and 20971520),
+ criado_por uuid not null default auth.uid(), criado_em timestamptz not null default now(),
+ foreign key(tenant_id,documento_id) references public.iad_estrategia_documentos(tenant_id,id) on delete restrict,
+ unique(tenant_id,documento_id,caminho)
+);
+alter table public.iad_estrategia_anexos enable row level security;
+revoke all on public.iad_estrategia_anexos from public,anon,authenticated;
+grant select on public.iad_estrategia_anexos to authenticated;
+grant insert(tenant_id,documento_id,caminho,nome,tamanho) on public.iad_estrategia_anexos to authenticated;
+create policy estrategia_anexos_leitura on public.iad_estrategia_anexos for select to authenticated
+using(exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id where p.id=(select auth.uid()) and p.papel='gestor' and p.ativo is true and t.ativo is true and p.tenant_id=iad_estrategia_anexos.tenant_id));
+create policy estrategia_anexos_escrita on public.iad_estrategia_anexos for insert to authenticated
+with check(criado_por=(select auth.uid()) and exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id where p.id=(select auth.uid()) and p.papel='gestor' and p.ativo is true and t.ativo is true and p.tenant_id=iad_estrategia_anexos.tenant_id)
+and exists(select 1 from storage.objects o where o.bucket_id='iad-estrategia-privada' and o.name=iad_estrategia_anexos.caminho));

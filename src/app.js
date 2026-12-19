@@ -70,6 +70,11 @@
   }
 
 
+  function escopoEstrategia() {
+    const u=A.atual(),n=global.IADNuvem,s=n&&n.sessao();
+    return u&&u.papel==='gestor'&&u.tenantId&&s&&s.user&&s.access_token&&s.user.id===u.id
+      ? JSON.stringify([s.user.id,u.tenantId,n.config().url]) : '';
+  }
   const ROTAS = [
     { hash: '#/hoje', ico: '⚡', nome: 'Hoje', render: V.hoje,
       ajuda: 'O que precisa de você agora, em ordem de urgência. Comece o dia por aqui.' },
@@ -77,6 +82,11 @@
       ajuda: 'A carteira em números e gráficos: quanto do pipeline tem decisão madura, por mês e por segmento.' },
     { hash: '#/pipeline', ico: '🗂️', nome: 'Pipeline', render: V.pipeline,
       ajuda: 'Todos os negócios abertos, em lista ou kanban, agrupados pela saúde da decisão.' },
+    ...(global.IAD_ESTRATEGIA_ENABLED === true ? [{
+      hash:'#/estrategia',ico:'🎯',nome:'Estratégia Comercial',
+      render:function(){return '<section class="card"><h1>Estratégia Comercial</h1><div id="iad-estrategia-root" aria-live="polite">Validando acesso do gestor...</div></section>';},
+      ajuda:'Atas, MLV, Challenger Sales, radar de mercado, análise de prospecção e criação comercial com IA. Exclusivo ao gestor da empresa.'
+    }] : []),
     ...(global.IAD_RI_ENABLED === true ? [{
       hash: '#/inteligencia', ico: '🧠', nome: 'Inteligência Comercial',
       render: function () {
@@ -512,6 +522,17 @@
       return;
     }
 
+    if (hash === '#/estrategia') {
+      const escopo=escopoEstrategia();
+      if(global.IAD_ESTRATEGIA_ENABLED!==true||!escopo){
+        conteudo.innerHTML=faixa+'<section class="card" role="alert"><h2>Acesso restrito</h2><p>Somente gestores autenticados da própria empresa.</p></section>';
+        return;
+      }
+      const atual=document.getElementById('iad-estrategia-root');
+      // Sincronizações de outras rotinas não repintam o rascunho privado do gestor.
+      if(atual&&atual.dataset.escopo===escopo&&atual.isConnected&&rolagemAnterior===hash)return;
+    }
+
     if (hash.indexOf('#/op/') === 0) {
       const id = hash.slice(5);
       const perf = global.IADPerformance;
@@ -575,7 +596,8 @@
       /* Duas telas se completam depois de desenhadas: Dados mede o espaço
          usado e busca os leads na ponte; Cadastros lista quem está no
          servidor. Nenhuma das duas pode segurar o render. */
-      if (rota.hash === '#/playbook') iniciarManualSobDemanda();
+      if (rota.hash === '#/estrategia') iniciarEstrategia();
+      else if (rota.hash === '#/playbook') iniciarManualSobDemanda();
       else if (rota.hash === '#/inteligencia') iniciarInteligenciaComercial();
       else if (rota.hash === '#/mercado') iniciarMercadoManual();
       else if (rota.hash === '#/linkedin-leads') iniciarLinkedInLeads();
@@ -626,6 +648,16 @@
   /* RI-01B: carregamento de módulo apenas ao abrir a rota, nunca no boot.
      A consulta é feita sobre Store.dados(), já limitado por perfil e RLS.
      Mudança de sessão, filtros, tenant ou revisão invalida carregamento tardio. */
+  let moduloEstrategia=null;
+  function iniciarEstrategia(){
+    const root=document.getElementById('iad-estrategia-root'),escopo=escopoEstrategia();
+    if(!root||!escopo)return;
+    root.dataset.escopo=escopo;
+    const valido=()=>root.isConnected&&location.hash==='#/estrategia'&&escopoEstrategia()===escopo;
+    const pendente=moduloEstrategia||(moduloEstrategia=import(new URL('src/estrategia-view.mjs',document.baseURI).href).catch(e=>{moduloEstrategia=null;throw e;}));
+    pendente.then(m=>{if(valido())return m.mountEstrategia({root,nuvem:global.IADNuvem,usuario:A.atual(),valido,lerDocumentos:()=>carregarOpcional('IADDocumentos','documentos.js')});})
+      .catch(()=>{if(valido())root.textContent='Não foi possível abrir a estratégia. Recarregue a página. Nenhuma carteira foi alterada.';});
+  }
   let moduloInteligencia = null;
   let geracaoInteligencia = 0;
   function assinaturaInteligencia() {
@@ -1465,10 +1497,10 @@
     const nav = document.querySelector('nav.tabs');
     if (!nav) return;
     const autorizado = A.ehGestor();
-    const assinatura = autorizado ? 'gestor-admin' : 'outros';
+    const assinatura = (autorizado ? 'gestor-admin' : 'outros')+'|'+(escopoEstrategia()?'estrategia':'sem-estrategia');
     if (assinatura === assinaturaMenuInteligencia) return;
     nav.innerHTML = ROTAS.filter(function (r) {
-      return !r.foraDasAbas && (autorizado || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
+      return !r.foraDasAbas && (r.hash!=='#/estrategia'||!!escopoEstrategia()) && (autorizado || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
     }).map(function (r) {
       return '<a href="' + r.hash + '"' + (r.ajuda ? ' data-ajuda-titulo="' + r.nome + '" data-ajuda="' + U.esc(r.ajuda) + '"' : '') +
         '><span class="ico">' + r.ico + '</span>' + r.nome + '</a>';

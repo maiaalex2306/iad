@@ -1,0 +1,165 @@
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica} from './estrategia-core.mjs';
+const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
+const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
+const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
+function e(tag,text='',cls=''){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
+function add(parent,...nodes){parent.append(...nodes.filter(Boolean));return parent;}
+function btn(t,fn,cls='btn'){const b=e('button',t,cls);b.type='button';b.addEventListener('click',fn);return b;}
+function field(t,control){const l=e('label',t,'es-label');l.append(control);return l;}
+function input(value,fn,placeholder=''){const n=e('input');n.type='text';n.value=value||'';n.placeholder=placeholder;n.addEventListener('input',()=>fn(n.value));return n;}
+function area(value,fn,rows=4){const n=e('textarea');n.rows=rows;n.value=value||'';n.addEventListener('input',()=>fn(n.value));return n;}
+function select(items,value,fn){const n=e('select');for(const [v,t] of items){const o=e('option',t);o.value=v;n.append(o);}n.value=value;n.addEventListener('change',()=>fn(n.value));return n;}
+const status={P:'Pendente',A:'Aprovado',AJ:'Aprovado com ajuste',N:'Não aplicável'};
+const tipo={fato:'Fato registrado',decisao:'Decisão registrada',hipotese:'Hipótese',pendencia:'Pendente'};
+function card(t,desc){const c=e('section','','es-card');if(t)c.append(e('h3',t));if(desc)c.append(e('p',desc,'small muted'));return c;}
+function dataBR(v){return v?new Date(v).toLocaleString('pt-BR'):'';}
+async function sha(buffer){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(v=>v.toString(16).padStart(2,'0')).join('');}
+export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos}){
+ if(!valido()||!podeAcessar(usuario,nuvem.sessao()))return;
+ const perfil=await nuvem.meuPerfil();if(!valido())return;
+ if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
+ if(!document.getElementById('iad-estrategia-css')){const link=e('link');link.id='iad-estrategia-css';link.rel='stylesheet';link.href=new URL('assets/estrategia.css',document.baseURI).href;document.head.append(link);}
+ const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',docOffset:0,actOffset:0,historyOffset:0};
+ const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
+ const insert=(t,dados)=>nuvem.estrategiaDados('inserir',{tabela:t,dados});
+ const ia=p=>nuvem.estrategiaIA(p);
+ const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
+ const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações não gravadas';};
+ async function load(reset=true){
+ const [docs,last,approved,history,actions]=await Promise.all([
+ q('documentos',{select:'id,titulo,criado_em,hash_texto',order:'criado_em.desc',limit:100,offset:state.docOffset}),
+ q('revisoes',{order:'revisao.desc',limit:1}),
+ q('revisoes',{estado:'aprovado',order:'revisao.desc',limit:1}),
+ q('revisoes',{select:'revisao,revisao_base,estado,documento_id,criado_em',order:'revisao.desc',limit:100,offset:state.historyOffset}),
+ q('acoes',{order:'criado_em.desc',limit:50,offset:state.actOffset})]);
+ check();state.docs=docs;state.latest=last[0]||null;state.oficial=approved[0]||null;state.history=history;state.actions=actions;
+ if(reset){state.working=normalizar(state.latest?.conteudo);state.docId=state.latest?.documento_id||null;state.termos=state.oficial?.conteudo?.radar?.termos||'';state.dirty=false;}
+ }
+ function show(msg){state.message=msg;const n=root.querySelector('[data-es-status]');if(n)n.textContent=msg;}
+ async function run(fn){if(state.busy||!valido())return;state.busy=true;root.querySelectorAll('button,input,textarea,select').forEach(n=>{n.disabled=true;});try{await fn();check();}
+ catch(err){if(valido())state.message=err?.message||'Falha na operação.';}
+ finally{state.busy=false;if(valido())render();}}
+ async function save(estado){
+ if(estado==='aprovado'&&!temValidacao(state.working))throw Error('Valide pelo menos um bloco antes de aprovar a versão.');
+ const r=(state.latest?.revisao||0)+1;
+ try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.latest?.revisao||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length)throw Error('Não houve confirmação de gravação.');}
+ catch(err){if(err.status===409||err.code==='23505')throw Error('Outro gestor criou uma revisão. Seu texto foi preservado nesta tela; copie ou compare com a revisão nova antes de reaplicar.');throw err;}
+ await load(true);show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Rascunho gravado.');
+ }
+ async function gravarAta(){
+ const texto=state.ataTexto.trim(),titulo=state.ataTitulo.trim(),file=state.file;
+ if(!titulo||!texto)throw Error('Informe o título e o texto da ata.');
+ if(new TextEncoder().encode(texto).length>2000000)throw Error('Texto excede 2 MB.');
+ const hash=await sha(new TextEncoder().encode(texto));let docs=await q('documentos',{hash_texto:hash,limit:1});
+ if(!docs.length){try{docs=await insert('documentos',{titulo,texto});}catch(err){if(err.status!==409&&err.code!=='23505')throw err;docs=await q('documentos',{hash_texto:hash,limit:1});}}
+ check();const doc=docs[0];if(!doc?.id)throw Error('Ata não confirmada pelo servidor.');state.docId=doc.id;
+ if(file){
+ const ext=file.name.split('.').pop().toLowerCase();if(!mime[ext]||file.size>20971520||!file.size)throw Error('Arquivo não suportado ou maior que 20 MB.');
+ const caminho=usuario.tenantId+'/'+await sha(await file.arrayBuffer())+'.'+ext;
+ const anexos=await q('anexos',{documento_id:doc.id,limit:100});
+ if(!anexos.some(a=>a.caminho===caminho)){
+ try{await nuvem.estrategiaArquivo(caminho,file,mime[ext]);check();await insert('anexos',{documento_id:doc.id,caminho,nome:file.name.slice(0,300),tamanho:file.size});}
+ catch(err){if(err.status!==409&&err.code!=='23505')throw Error('Texto registrado. Original ainda não confirmado; mantenha o arquivo e tente registrar novamente. '+err.message);}
+ }
+ }
+ state.ataTitulo='';state.ataTexto='';state.file=null;await load(false);show('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.');
+ }
+ async function analisarAta(id){
+ if(state.dirty)throw Error('Grave o rascunho atual antes de analisar outra ata.');
+ const docs=await q('documentos',{id,select:'id,texto,titulo',limit:1});check();if(!docs[0])throw Error('Ata indisponível.');
+ const texto=docs[0].texto,partes=divisaoTexto(texto);let working=normalizar(state.latest?.conteudo);
+ for(let i=0;i<partes.length;i++){check();show('IA: trecho '+(i+1)+' de '+partes.length+'…');const r=await ia({acao:'construir',documento_id:id,...partes[i],base:working});check();
+ if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');working=normalizar(r.conteudo);}
+ state.working=working;state.docId=id;mark();await save('rascunho');state.tab='mlv';show('Rascunho atualizado com IA. Revise os blocos pendentes e compare com a versão oficial.');
+ }
+ async function baixar(doc){
+ const files=await q('anexos',{documento_id:doc,limit:100});check();
+ if(!files.length)throw Error('Esta ata não possui original anexado.');
+ state.message='Originais disponíveis: '+files.length;
+ const out=root.querySelector('[data-es-arquivos]');if(!out)return;out.replaceChildren();
+ for(const f of files)out.append(btn(f.nome,()=>run(async()=>{const b=await nuvem.estrategiaArquivo(f.caminho);check();const u=URL.createObjectURL(b);const a=e('a');a.href=u;a.download=f.nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);show('Original recebido do armazenamento privado.');}),'btn ghost'));
+ // render posterior recupera a lista da memória, não do armazenamento local.
+ state.arquivos=files;
+ }
+ async function gerar(acao,extra={}){
+ if(!state.oficial)throw Error('Aprove uma estratégia antes de gerar ações.');
+ const r=await ia({acao,...extra});check();if(!r||r.erro||!r.conteudo)throw Error(r?.erro||'Resposta inválida.');
+ if(acao==='indicadores'){state.indicadores=r.conteudo.indicadores;show('Indicadores atualizados.');return;}
+ const tipoAcao=acao;
+ const rows=await insert('acoes',{revisao:r.revisao,tipo:tipoAcao,conteudo:r.conteudo});check();if(!rows?.length)throw Error('Resultado não confirmado.');
+ await load(false);state.selecionada=rows[0].id;show('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.');
+ }
+ function bloco(grupo,b){
+ const id=b[0],v=state.working[grupo][id],d=e('details','','es-block');d.append(e('summary',id+' · '+b[b.length-1]+' — '+status[v.estado]));
+ const official=state.oficial?.conteudo?.[grupo]?.[id];
+ if(official?.texto&&official.texto!==v.texto)d.append(e('p','Versão oficial: '+official.texto,'es-prev'));
+ add(d,field('Conteúdo',area(v.texto,x=>{v.texto=x;v.estado='P';mark();})),field('Natureza',select(TIPOS.map(t=>[t,tipo[t]]),v.tipo,x=>{v.tipo=x;v.estado='P';mark();})),
+ field('Validação do gestor',select(ESTADOS.map(t=>[t,status[t]]),v.estado,x=>{v.estado=x;mark();})),
+ field('Pendência / responsável / prazo',input(v.pendencia,x=>{v.pendencia=x;mark();})));
+ if(v.evidencias.length){const list=e('ul');for(const ev of v.evidencias)list.append(e('li',ev.trecho+' · ata '+ev.documento));d.append(e('strong','Evidências da ata'),list);}
+ return d;
+ }
+ function tese(t,i){
+ const d=e('details','','es-block');d.append(e('summary',(t.titulo||'Nova tese')+' — '+status[t.estado]));
+ for(const [k,label] of [['titulo','Título'],['oferta','Oferta'],['segmento','Segmento'],['persona','Persona'],['decisao','Mapa decisório / próximo compromisso']])d.append(field(label,input(t[k],x=>{t[k]=x;t.estado='P';mark();})));
+ d.append(e('h4','9 etapas da tese ACR'));TESE.forEach((k,j)=>d.append(field((j+1)+'. '+k,area(t.etapas[j],x=>{t.etapas[j]=x;t.estado='P';mark();},2))));
+ d.append(e('h4','6 movimentos da conversa'));COREOGRAFIA.forEach((k,j)=>d.append(field((j+1)+'. '+k,area(t.coreografia[j],x=>{t.coreografia[j]=x;t.estado='P';mark();},2))));
+ d.append(field('Validação',select(ESTADOS.map(x=>[x,status[x]]),t.estado,x=>{t.estado=x;mark();})));
+ d.append(btn('Remover do rascunho',()=>{state.working.teses.splice(i,1);mark();render();},'btn ghost'));return d;
+ }
+ function actionView(a){
+ const c=card((a.conteudo?.titulo||a.tipo)+' · '+(a.estado==='aprovado'?'Aprovado':'Rascunho'),dataBR(a.criado_em)+' · revisão '+(a.revisao||'—'));
+ if(Array.isArray(a.conteudo?.noticias)){for(const n of a.conteudo.noticias){const d=card(n.titulo,n.publicacao+' · '+(n.evento||'Data do evento não informada'));d.append(e('p',n.resumo),e('p','Oportunidade: '+n.oportunidade),e('p','Ação: '+n.acao));const u=urlPublica(n.url);if(u){const l=e('a','Fonte citada');l.href=u;l.target='_blank';l.rel='noopener noreferrer';d.append(l);}c.append(d);}
+ if(!a.conteudo.noticias.length)c.append(e('p','Nenhuma notícia com fonte e data elegíveis retornada.'));
+ }else{const txt=a.conteudo?.texto||JSON.stringify(a.conteudo,null,2);const editor=area(txt,x=>{editor.dataset.editado='1';},8);if(a.estado==='aprovado')editor.readOnly=true;c.append(editor);
+ c.append(btn('Copiar material',()=>run(async()=>{await navigator.clipboard.writeText(editor.value);show('Copiado.');}),'btn ghost'));
+ if(a.estado==='rascunho'&&ACOES.includes(a.tipo)&&!state.actions.some(x=>x.anterior_id===a.id))c.append(btn('Aprovar material editado',()=>run(async()=>{await insert('acoes',{tipo:a.tipo,revisao:a.revisao,estado:'aprovado',anterior_id:a.id,conteudo:{...a.conteudo,texto:editor.value}});await load(false);show('Material aprovado. Não foi disparado.');})));
+ }
+ return c;
+ }
+ function render(){
+ if(!valido())return;root.replaceChildren();const dirty=e('span',state.dirty?'Alterações não gravadas':'Rascunho sincronizado','small muted');dirty.dataset.esDirty='1';
+ const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')),dirty,btn('Gravar rascunho',()=>run(()=>save('rascunho'))),btn('Aprovar estratégia',()=>run(()=>save('aprovado'))));
+ root.append(controls);
+ const nav=e('nav','','es-tabs');for(const [id,t] of tabs){const b=btn(t,()=>{state.tab=id;render();},'btn '+(state.tab===id?'':'ghost'));b.setAttribute('aria-pressed',String(state.tab===id));nav.append(b);}root.append(nav);
+ const msg=e('p',state.message,'es-status');msg.dataset.esStatus='1';msg.setAttribute('role','status');root.append(msg);
+ if(state.tab==='visao'){
+ const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g,card('Como começar','Insira atas e documentos, analise com IA, valide os blocos do MLV e do Challenger e aprove uma versão. Use somente a estratégia aprovada para conteúdos e diagnóstico. A IA não envia mensagens.'));
+ }else if(state.tab==='atas'){
+ const c=card('Registrar ata','PDF textual, DOCX e demais formatos suportados. PDF digitalizado precisa de OCR externo ou texto conferido pelo gestor. Máximo de 20 MB por original. Confira o texto extraído antes de registrar.');
+ const fi=e('input');fi.type='file';fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.addEventListener('change',()=>{const f=fi.files?.[0];if(!f)return;run(async()=>{state.file=f;state.ataTitulo=f.name;state.ataTexto='';const leitor=await lerDocumentos();check();state.ataTexto=await leitor.ler(f);check();show('Texto extraído; confira antes de registrar.');});});
+ add(c,fi,state.file?e('p','Original selecionado: '+state.file.name):null,field('Título',input(state.ataTitulo,x=>state.ataTitulo=x)),field('Texto da ata',area(state.ataTexto,x=>state.ataTexto=x,8)),btn('Registrar ata e original',()=>run(gravarAta)));
+ root.append(c);const out=e('div');out.dataset.esArquivos='1';for(const f of state.arquivos||[])out.append(btn('Baixar '+f.nome,()=>run(async()=>{const b=await nuvem.estrategiaArquivo(f.caminho);check();const u=URL.createObjectURL(b),a=e('a');a.href=u;a.download=f.nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}),'btn ghost'));root.append(out);
+ for(const d of state.docs){const r=card(d.titulo,dataBR(d.criado_em));add(r,btn('Analisar com IA',()=>run(()=>analisarAta(d.id))),btn('Consultar texto',()=>run(async()=>{const a=await q('documentos',{id:d.id,limit:1});check();state.ataTitulo=a[0].titulo;state.ataTexto=a[0].texto;state.file=null;show('Texto carregado para consulta.');}),'btn ghost'),btn('Originais privados',()=>run(()=>baixar(d.id)),'btn ghost'));root.append(r);}
+ root.append(btn('Página anterior',()=>run(async()=>{state.docOffset=Math.max(0,state.docOffset-100);await load(false);}),'btn ghost'),btn('Mais atas',()=>run(async()=>{state.docOffset+=100;await load(false);}),'btn ghost'));
+ }else if(state.tab==='mlv'){
+ root.append(e('p','Cinco pilares · 13 blocos · Cada alteração é um rascunho até aprovação do gestor.'));
+ for(const p of ['Mercado','Dor','Valor','Aquisição','Economia']){const group=card(p);const grid=e('div','','es-grid');for(const b of MLV.filter(b=>b[1]===p))grid.append(bloco('mlv',b));group.append(grid);root.append(group);}
+ }else if(state.tab==='challenger'){
+ const c=card('Sete blocos de aplicação','Teach, Tailor, Take Control e tensão construtiva, com insight, reframe e CNA.');const g=e('div','','es-grid');CHALLENGER.forEach(b=>g.append(bloco('challenger',b)));c.append(g);root.append(c);
+ const ts=card('Biblioteca de teses','Arquitetura ACR de nove etapas e seis movimentos de conversa.');state.working.teses.forEach((t,i)=>ts.append(tese(t,i)));ts.append(btn('Nova tese',()=>{if(state.working.teses.length>=12){show('Limite de 12 teses por versão.');return;}state.working.teses.push({titulo:'Nova tese '+(state.working.teses.length+1),oferta:'',segmento:'',persona:'',etapas:TESE.map(()=>''),coreografia:COREOGRAFIA.map(()=>''),decisao:'',estado:'P'});mark();render();}));root.append(ts);
+ }else if(state.tab==='radar'){
+ const c=card('Radar de mercado','A pesquisa envia somente termos públicos ao provedor web. Notícias exigem URL citada e data recente.');const cb=e('input');cb.type='checkbox';cb.checked=state.working.radar.automatico;cb.addEventListener('change',()=>{state.working.radar.automatico=cb.checked;mark();});
+ add(c,field('Temas públicos a monitorar',input(state.working.radar.termos,x=>{state.working.radar.termos=x;mark();},'Setor, tecnologia, legislação…')),field('Solicitar monitoramento periódico após aprovação',cb),
+ field('Pesquisa pontual (termos públicos)',input(state.termos,x=>state.termos=x)),
+ btn('Pesquisar notícias agora',()=>run(()=>gerar('mercado',{termos:state.termos}))));
+ root.append(c);state.actions.filter(a=>a.tipo==='mercado').forEach(a=>root.append(actionView(a)));
+ }else if(state.tab==='analise'){
+ const c=card('Prospecção e pipeline','Oportunidades registradas no período de 90 dias, agrupadas por campanha e etapa. Não equivale à taxa de resposta ou conversão.');
+ add(c,btn('Consultar indicadores',()=>run(()=>gerar('indicadores'))),btn('Analisar e recomendar com IA',()=>run(()=>gerar('analise'))));
+ if(state.indicadores){const p=state.indicadores;c.append(e('p','Total: '+p.total+' · '+p.inicio+' a '+p.fim));for(const s of p.etapas||[])c.append(e('p',s.etapa+': '+s.total));for(const s of p.campanhas||[])c.append(e('p',s.campanha+': '+s.total+' oportunidades / '+s.contas+' contas'));}
+ root.append(c);state.actions.filter(a=>a.tipo==='analise').forEach(a=>root.append(actionView(a)));
+ }else if(state.tab==='criacao'){
+ const c=card('Central de criação e consultor IA','Utiliza a última estratégia oficial, sem publicar nem disparar.');
+ add(c,field('Tipo de material',select(ACOES.map(k=>[k,nomes[k]]),state.tipoAcao,x=>state.tipoAcao=x)),field('Objetivo e contexto',area(state.objetivo,x=>state.objetivo=x,5)),btn('Gerar com IA',()=>run(()=>gerar(state.tipoAcao,{objetivo:state.objetivo}))));
+ root.append(c);state.actions.filter(a=>ACOES.includes(a.tipo)).forEach(a=>root.append(actionView(a)));
+ }else if(state.tab==='historico'){
+ const c=card('Histórico de revisões','A versão oficial é a última aprovada. Abrir uma versão anterior cria um rascunho local; não sobrescreve histórico.');
+ for(const h of state.history){const r=e('div','','es-row');add(r,e('span','Versão '+h.revisao+' · '+h.estado+' · '+dataBR(h.criado_em)),btn('Abrir para comparar',()=>run(async()=>{if(state.dirty)throw Error('Grave o rascunho antes de abrir outra versão.');const a=await q('revisoes',{revisao:h.revisao,limit:1});check();if(!a.length)throw Error('Revisão não encontrada.');state.working=normalizar(a[0].conteudo);state.docId=a[0].documento_id;mark();state.tab='mlv';show('Versão histórica aberta como rascunho, sem alteração da oficial.');}),'btn ghost'));c.append(r);}
+ add(c,btn('Atualizar histórico',()=>run(async()=>{if(state.dirty)throw Error('Grave o rascunho primeiro.');await load(true);show('Histórico atualizado.');}),'btn ghost'),btn('Mais revisões',()=>run(async()=>{state.historyOffset+=100;await load(false);}),'btn ghost'));
+ root.append(c);
+ }
+ if(['radar','analise','criacao'].includes(state.tab))root.append(btn('Mais registros de ações',()=>run(async()=>{state.actOffset+=50;await load(false);}),'btn ghost'));
+ }
+ await load();check();render();
+}
