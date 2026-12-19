@@ -2893,7 +2893,7 @@ function formatoDaChave(k: string): string {
    frase falava da chave pública, que na maioria das vezes estava certa. Quem
    lê "o formato é nova (publicável)" seguido de "se não for nova (publicável),
    faça X" fica sem nada para fazer. */
-type Chamador = { ok: boolean; erro?: string; renove?: boolean; usuarioId?: string };
+type Chamador = { ok: boolean; erro?: string; renove?: boolean; usuarioId?: string; papel?: string; tenantId?: string };
 // Credenciais por requisição; nenhum estado mutável global nem fallback de BYOK.
 async function resolverIAEmpresa(base: string, usuario: string): Promise<{modo:string;provedor?:string;modelo?:string;modelo_rapido?:string;chave?:string}> {
  const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
@@ -2952,7 +2952,7 @@ async function conferirChamador(req: Request): Promise<Chamador> {
         if (perfil && perfil.id === u.id && perfil.ativo === true &&
           ['admin', 'gestor', 'usuario'].includes(perfil.papel) &&
           (perfil.papel === 'admin' || (perfil.tenant_id && perfil.tenants?.ativo === true))) {
-          return { ok: true, usuarioId: u.id };
+          return { ok: true, usuarioId: u.id, papel: perfil.papel, tenantId: perfil.tenant_id };
         }
       } catch { /* falha fechada: nunca consumir IA sem confirmar autorização */ }
       return { ok: false, erro: 'Seu perfil ou empresa não está autorizado a utilizar a IA.' };
@@ -3005,6 +3005,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const tipo = String(pedido.tipo || '');
+  if (tipo === 'estrategia' && (quem.papel !== 'gestor' || !quem.tenantId)) return responder({erro:'Acesso exclusivo ao gestor ativo da própria empresa.'},403);
   if(tipo==='teste_empresa'){
     const {testarEmpresa}=await import('./empresa-probe.ts');
     const service=segredo('IAD_CHAVE_SECRETA')||segredo('SUPABASE_SECRET_KEY')||segredo('SUPABASE_SERVICE_ROLE_KEY');
@@ -3018,6 +3019,10 @@ Deno.serve(async (req: Request) => {
     filaEmpresa=c.modo==='byok'?[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}]:PROVEDORES;
   }catch{return responder({erro:'Não foi possível confirmar a configuração de IA da empresa.'},503);}
   if(!filaEmpresa.length)return responder({erro:'Nenhum provedor configurado para esta empresa.'},503);
+  if (tipo === 'estrategia') {
+    const { atenderEstrategia } = await import('./estrategia.ts');
+    return atenderEstrategia({req,pedido,tenant:quem.tenantId!,base:URL_SUPABASE,anon:ANON,fila:filaEmpresa,responder,chamarIA,lerJSON});
+  }
 
   /* Quem responde, em que ordem, com que modelo — e NUNCA a chave.
 
