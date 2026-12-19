@@ -13,7 +13,7 @@ await p.evaluate(async()=>{
 const {mountEstrategia}=await import('/src/estrategia-view.mjs');const {normalizar}=await import('/src/estrategia-core.mjs');
 window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};
 const db=window.db;const u={id:'g',tenantId:'t',papel:'gestor'};
-const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaIA:async a=>{if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
+const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaIA:async a=>{if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
 await mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>({ler:async()=>''})});
 });
 await p.getByRole('button',{name:'Atas e conhecimento'}).click();
@@ -30,6 +30,7 @@ assert.equal(await p.locator('img').count(),0);
 await p.getByRole('button',{name:'Central de criação'}).click();
 await p.locator('label').filter({hasText:/^Objetivo e contexto$/}).locator('textarea').fill('Campanha');
 await p.getByRole('button',{name:'Gerar com IA'}).click();
+await p.getByText('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.').waitFor();
 await p.getByRole('button',{name:'Aprovar material editado'}).click();
 await p.getByText('Material aprovado. Não foi disparado.').waitFor();
 assert.equal(await p.evaluate(()=>db.revisoes.filter(r=>r.estado==='aprovado').length),1);

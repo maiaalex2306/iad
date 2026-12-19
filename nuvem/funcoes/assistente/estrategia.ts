@@ -29,10 +29,10 @@ async function radar(termos:string,fila:Provider[],parse:(s:string)=>any){
  const p=fila.find(v=>v.id==='openai'||v.id==='anthropic');
  if(!p)throw Error('A IA configurada para esta empresa não oferece pesquisa web nativa.');
  const open=p.id==='openai',url=open?'https://api.openai.com/v1/responses':'https://api.anthropic.com/v1/messages';
- const headers=open?{authorization:'Bearer '+p.chave,'content-type':'application/json'}:{'x-api-key':p.chave,'anthropic-version':'2023-06-01','content-type':'application/json'};
+ const headers:Record<string,string>=open?{authorization:'Bearer '+p.chave,'content-type':'application/json'}:{'x-api-key':p.chave,'anthropic-version':'2023-06-01','content-type':'application/json'};
  const body=open?{model:p.modelo,instructions:marketSystem,input:termos,tools:[{type:'web_search',search_context_size:'medium'}],tool_choice:'required',max_tool_calls:3,max_output_tokens:4000,store:false,...(/^gpt-[56](?:[.-]|$)/i.test(p.modelo)?{reasoning:{effort:'low'}}:{})}:
  {model:p.modelo,system:marketSystem,max_tokens:4000,messages:[{role:'user',content:termos}],tools:[{type:'web_search_20250305',name:'web_search',max_uses:3}]};
- const response=await fetch(url,{method:'POST',headers:headers as Record<string,string>,body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+ const response=await fetch(url,{method:'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
  if(!response.ok)throw Error('Pesquisa de mercado recusada pelo provedor ('+response.status+').');
  return noticiasValidadas(await response.json(),p.id,parse);
 }
@@ -82,7 +82,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  if(acao==='indicadores')return responder({revisao:oficial.revisao,conteudo:{indicadores}});
  const sinais=await get('iad_estrategia_acoes?tenant_id=eq.'+esc(tenant)+'&tipo=eq.mercado&select=conteudo,criado_em&order=criado_em.desc&limit=3');
  const r=await ai('Analise prospecção e pipeline a partir dos agregados internos, e sinais externos separadamente. Não calcule taxa de resposta/conversão sem denominador, nem atribua causas sem evidência. Retorne {"texto":"diagnóstico","recomendacoes":[{"grupo":"mlv ou challenger","id":"01","mudanca":"","justificativa":"","evidencia":""}],"acoes":[{"titulo":"","canal":"","motivo":""}],"limites":[]}.', {estrategia,indicadores,sinais},4500);
- const recomendacoes=Array.isArray(r.json.recomendacoes)?r.json.recomendacoes.filter((v:any)=>['mlv','challenger'].includes(v?.grupo)&&Object.hasOwn(estrategia[v.grupo],v.id)&&str(v.mudanca)).slice(0,20).map((v:any)=>({grupo:v.grupo,id:v.id,mudanca:str(v.mudanca,5000),justificativa:str(v.justificativa,1500),evidencia:str(v.evidencia,1000)})):[];
+ const recomendacoes=Array.isArray(r.json.recomendacoes)?r.json.recomendacoes.filter((v:any)=>['mlv','challenger'].includes(v?.grupo)&&Object.hasOwn(estrategia[v.grupo as 'mlv'|'challenger'],v.id)&&str(v.mudanca)).slice(0,20).map((v:any)=>({grupo:v.grupo,id:v.id,mudanca:str(v.mudanca,5000),justificativa:str(v.justificativa,1500),evidencia:str(v.evidencia,1000)})):[];
  return responder({revisao:oficial.revisao,conteudo:{texto:str(r.json.texto,10000),recomendacoes,acoes:Array.isArray(r.json.acoes)?r.json.acoes.slice(0,15).map((v:any)=>({titulo:str(v?.titulo,200),canal:str(v?.canal,100),motivo:str(v?.motivo,1000)})):[],limites:Array.isArray(r.json.limites)?r.json.limites.slice(0,12).map((v:any)=>str(v,500)):[],indicadores,provedor:r.provedor,modelo:r.modelo}});
  }
  if(!ACOES.includes(acao))return responder({erro:'Ação desconhecida.'},400);
@@ -119,7 +119,7 @@ export async function atenderMonitor(d:MonitorInput):Promise<Response>{
    const marca:{fila:Provider[];provedor?:string;modelo?:string}={fila};
    const raw=await d.chamarIA(system+'Analise os indicadores internos e sinais externos separadamente. Não invente causa ou taxa sem denominador. Retorne {"texto":"","recomendacoes":[{"grupo":"mlv ou challenger","id":"01","mudanca":"","justificativa":"","evidencia":""}],"acoes":[{"titulo":"","canal":"","motivo":""}],"limites":[]}. Sugira alterações, não aprove.',entrada,4500,false,marca);
    const x=d.lerJSON(raw);if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Resposta estratégica inválida.');
-   conteudo={texto:str(x.texto,10000),recomendacoes:Array.isArray(x.recomendacoes)?x.recomendacoes.filter((v:any)=>['mlv','challenger'].includes(v?.grupo)&&Object.hasOwn(estrategia[v.grupo],v.id)&&str(v.mudanca)).slice(0,20).map((v:any)=>({grupo:v.grupo,id:v.id,mudanca:str(v.mudanca,5000),justificativa:str(v.justificativa,1500),evidencia:str(v.evidencia,1000)})):[],acoes:Array.isArray(x.acoes)?x.acoes.slice(0,15).map((v:any)=>({titulo:str(v?.titulo,200),canal:str(v?.canal,100),motivo:str(v?.motivo,1000)})):[],indicadores,provedor:marca.provedor,modelo:marca.modelo};
+   conteudo={texto:str(x.texto,10000),recomendacoes:Array.isArray(x.recomendacoes)?x.recomendacoes.filter((v:any)=>['mlv','challenger'].includes(v?.grupo)&&Object.hasOwn(estrategia[v.grupo as 'mlv'|'challenger'],v.id)&&str(v.mudanca)).slice(0,20).map((v:any)=>({grupo:v.grupo,id:v.id,mudanca:str(v.mudanca,5000),justificativa:str(v.justificativa,1500),evidencia:str(v.evidencia,1000)})):[],acoes:Array.isArray(x.acoes)?x.acoes.slice(0,15).map((v:any)=>({titulo:str(v?.titulo,200),canal:str(v?.canal,100),motivo:str(v?.motivo,1000)})):[],indicadores,provedor:marca.provedor,modelo:marca.modelo};
   }else throw Error('Tipo de execução inválido.');
   const ok=await rpc('iad_estrategia_monitor_finish',{p_token:token,p_id:j.id,p_ok:true,p_conteudo:conteudo,p_erro:null});
   return d.responder({estado:ok?'concluido':'cancelado'});

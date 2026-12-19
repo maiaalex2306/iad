@@ -33,8 +33,8 @@
      ENCONTRAR ali, não o que a seção é. "Os quatro modos de registrar" serve;
      "fala sobre registro" não serve para nada. */
   const SECOES_DO_MANUAL = [
-    ['m-estrategia','Estratégia comercial — MLV e Challenger','Atas privadas, validação do gestor, radar, campanhas e histórico.'],
     ['m-implantacao','Capítulo 01 — Implantação e configuração operacional','18 etapas, roteiro por perfil e aceite persistente por empresa.'],
+    ['m-estrategia','Estratégia comercial — MLV e Challenger','Atas privadas, validação do gestor, radar, campanhas e histórico.'],
     ["m-nova-operacao","Nova metodologia: implantação por empresa","Disponibilidade, implantação e proteção das campanhas atuais."],
     ["m-admin-empresas","Administrador geral: empresas e usuários","Criar empresas, convidar pessoas, atribuir papéis e inserir dados."],
     ["m-finders-operacao","Finders: cadastro, portal e aprovação","Parceiros PF/PJ, reserva, envio e aceite."],
@@ -2651,7 +2651,7 @@
        mão, não a três cliques. */
     const v = global.IADVersao || {};
 
-    return '<section class="card" id="m-estrategia"><h2>Estratégia comercial — MLV e Challenger</h2><p>Exclusivo ao gestor ativo da própria empresa. Registre a ata, confira o texto extraído e analise com IA. Valide os 13 blocos MLV, sete blocos Challenger, teses e movimentos de conversa; aprove uma versão. PDFs digitalizados exigem OCR externo ou transcrição conferida. O original fica privado, até 20 MB. A criação usa a estratégia aprovada e não envia mensagens. No radar, informe temas públicos, habilite o monitoramento e aprove uma versão. Notícias diárias e análise semanal dependem da IA disponível. Consulte o histórico para auditar alterações e erros.</p></section>' + manualImplantacao() + manualDoTreinamento24h() +
+    return manualImplantacao() + manualDoTreinamento24h() + '<section class="card" id="m-estrategia"><h2>Estratégia comercial — MLV e Challenger</h2><p>Exclusivo ao gestor ativo da própria empresa. Registre a ata, confira o texto extraído e analise com IA. Valide os 13 blocos MLV, sete blocos Challenger, teses e movimentos de conversa; aprove uma versão. PDFs digitalizados exigem OCR externo ou transcrição conferida. O original fica privado, até 20 MB. A criação usa a estratégia aprovada e não envia mensagens. No radar, informe temas públicos, habilite o monitoramento e aprove uma versão. Notícias diárias e análise semanal dependem da IA disponível. Consulte o histórico para auditar alterações e erros.</p></section>' +
       '<div class="row" style="align-items:flex-start">' +
       '<div><h1 style="margin:0">Manual do IAD CRM</h1>' +
       /* Dizia "funciona offline: está tudo guardado no aparelho" — verdade até a
