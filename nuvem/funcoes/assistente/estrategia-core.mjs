@@ -15,15 +15,18 @@ const obj = x => x && typeof x==='object' && !Array.isArray(x) ? x : {};
 const str = (x,n=5000) => typeof x==='string'?x.trim().slice(0,n):'';
 export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
- return {texto:str(x.texto),tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
+ const texto=str(x.texto);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
 }
 export function normalizar(x){
  x=obj(x);const blocos=(lista,m)=>Object.fromEntries(lista.map(b=>[b[0],normalizarCampo(obj(m)[b[0]])]));
  return {mlv:blocos(MLV,x.mlv),challenger:blocos(CHALLENGER,x.challenger),
  teses:Array.isArray(x.teses)?x.teses.slice(0,12).map(t=>({titulo:str(t?.titulo,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
  etapas:TESE.map((_,i)=>str(t?.etapas?.[i],1500)),coreografia:COREOGRAFIA.map((_,i)=>str(t?.coreografia?.[i],1500)),
- decisao:str(t?.decisao,1500),estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
- radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true}};
+ decisao:str(t?.decisao,1500),mapa:Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,str(t?.mapa?.[k],300)])),
+ evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
+ estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
+ radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
+ processamento:{documento:str(x.processamento?.documento,80),fim:Math.max(0,Math.floor(Number(x.processamento?.fim)||0)),total:Math.max(0,Math.floor(Number(x.processamento?.total)||0)),completo:x.processamento?.completo===true}};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];
@@ -35,7 +38,15 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  novo.estado='P';out[grupo][id]=novo;alteracoes.push(grupo+':'+id);
  }
  // Uma tese existente aprovada não é substituída automaticamente. Sugestões novas ficam pendentes.
- for(const tese of p.teses){if(out.teses.length>=12)break;if(!out.teses.some(t=>t.titulo.toLowerCase()===tese.titulo.toLowerCase()))out.teses.push({...tese,estado:'P'});}
+ for(const tese of p.teses){
+  tese.evidencias=tese.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
+  const i=out.teses.findIndex(t=>t.titulo.toLowerCase()===tese.titulo.toLowerCase());
+  if(i<0){if(out.teses.length<12)out.teses.push({...tese,estado:'P'});continue;}
+  const old=out.teses[i],novo={...old};for(const k of ['oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
+  for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);
+  novo.mapa={...old.mapa};for(const k of Object.keys(novo.mapa))if(tese.mapa[k])novo.mapa[k]=tese.mapa[k];
+  if(JSON.stringify(novo)!==JSON.stringify(old)){novo.evidencias=[...old.evidencias,...tese.evidencias].slice(-12);novo.estado='P';out.teses[i]=novo;}
+ }
  return {conteudo:out,alteracoes};
 }
 export function contextoAprovado(x){
@@ -50,3 +61,10 @@ export function divisaoTexto(texto,max=36000){
 export function temValidacao(x){const s=normalizar(x);return ['mlv','challenger'].some(g=>Object.values(s[g]).some(v=>v.texto&&['A','AJ'].includes(v.estado)));}
 export function podeAcessar(u,s){return !!(u&&s&&s.user&&s.access_token&&u.id===s.user.id&&u.papel==='gestor'&&u.tenantId);}
 export function urlPublica(x){try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}}
+
+export function calcularCNA({volume=0,minutos=0,custoHora=0,percentual=0,investimento=0,mensalidade=0}={}){
+ const num=x=>Number.isFinite(Number(x))?Math.max(0,Number(x)):0;
+ const horas=num(volume)*num(minutos)/60,capacidade=horas*num(custoHora),economia=capacidade*Math.min(100,num(percentual))/100;
+ const liquido=economia-num(mensalidade),custoAnual=num(investimento)+12*num(mensalidade);
+ return {horas,capacidade,economia,liquido,payback:liquido>0?num(investimento)/liquido:null,roi:custoAnual>0?(12*economia-custoAnual)/custoAnual*100:null};
+}

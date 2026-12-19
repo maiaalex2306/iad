@@ -72,6 +72,10 @@ begin
  'etapas',coalesce((select jsonb_agg(to_jsonb(e) order by e.total desc) from
  (select coalesce(nullif(etapa,''),'Sem etapa') etapa,count(*) total from public.oportunidades
  where tenant_id=p_tenant and criado_em>=inicio group by 1)e),'[]'::jsonb),
+ 'origens',coalesce((select jsonb_agg(to_jsonb(x)) from (select coalesce(origem,'Sem origem') origem,count(*) total from public.oportunidades where tenant_id=p_tenant and criado_em>=inicio group by 1)x),'[]'::jsonb),
+ 'desfechos',coalesce((select jsonb_agg(to_jsonb(x)) from (select desfecho->>'tipo' tipo,coalesce(nullif(desfecho->>'motivoRotulo',''),'Sem motivo categorizado') motivo,count(*) total from public.oportunidades where tenant_id=p_tenant and criado_em>=inicio and desfecho->>'tipo' is not null group by 1,2 order by 3 desc limit 30)x),'[]'::jsonb),
+ 'sinais_intencao',coalesce((select jsonb_agg(to_jsonb(x)) from (select left(s->>'type',120) tipo,count(*) total from public.oportunidades o cross join lateral jsonb_array_elements(case when jsonb_typeof(o.eventos)='array' then o.eventos else '[]'::jsonb end) v cross join lateral jsonb_array_elements(case when jsonb_typeof(v->'sinaisDeIntencao')='array' then v->'sinaisDeIntencao' else '[]'::jsonb end) s where o.tenant_id=p_tenant and o.criado_em>=inicio and s->>'type' is not null group by 1 order by 2 desc limit 30)x),'[]'::jsonb),
+ 'motivos_nutricao',coalesce((select jsonb_agg(to_jsonb(x)) from (select left(v->>'motivo',120) motivo,count(*) total from public.oportunidades o cross join lateral jsonb_array_elements(case when jsonb_typeof(o.historico_nutricao)='array' then o.historico_nutricao else '[]'::jsonb end) v where o.tenant_id=p_tenant and o.criado_em>=inicio and v->>'motivo' is not null group by 1 order by 2 desc limit 30)x),'[]'::jsonb),
  'campanhas',coalesce((select jsonb_agg(to_jsonb(c) order by c.total desc) from
  (select coalesce(nullif(campanha,''),'Sem campanha') campanha,count(*) total,
  count(distinct conta_id) contas from public.oportunidades where tenant_id=p_tenant and criado_em>=inicio
@@ -103,3 +107,16 @@ using(exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenan
 create policy estrategia_anexos_escrita on public.iad_estrategia_anexos for insert to authenticated
 with check(criado_por=(select auth.uid()) and exists(select 1 from public.perfis p join public.tenants t on t.id=p.tenant_id where p.id=(select auth.uid()) and p.papel='gestor' and p.ativo is true and t.ativo is true and p.tenant_id=iad_estrategia_anexos.tenant_id)
 and exists(select 1 from storage.objects o where o.bucket_id='iad-estrategia-privada' and o.name=iad_estrategia_anexos.caminho));
+
+-- Aprovar uma ação não pode referenciar outro tipo, versão ou aprovação.
+create function public.iad_estrategia_validar_acao() returns trigger
+language plpgsql security invoker set search_path='' as $action$
+begin
+ if new.estado='aprovado' and not exists(
+ select 1 from public.iad_estrategia_acoes a where a.tenant_id=new.tenant_id and a.id=new.anterior_id
+ and a.estado='rascunho' and a.tipo=new.tipo and a.revisao is not distinct from new.revisao) then
+ raise exception 'Aprovação não corresponde ao rascunho' using errcode='23514';end if;
+ return new;
+end $action$;
+revoke all on function public.iad_estrategia_validar_acao() from public,anon,authenticated;
+create trigger iad_estrategia_acao_validar before insert on public.iad_estrategia_acoes for each row execute function public.iad_estrategia_validar_acao();
