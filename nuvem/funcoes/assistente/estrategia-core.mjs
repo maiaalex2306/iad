@@ -37,7 +37,12 @@ export function marcarProcessamento(x,id,fim,total){
 }
 // Uma recuperação limitada ao caso de resposta inválida. Recusas da API
 // continuam sendo informadas sem repetir nem trocar de chave/provedor.
-export async function obterJSONEstrategico(chamar,parse,validar=()=>true){
+/**
+ * @param {(recuperacao: boolean) => Promise<string>} chamar
+ * @param {(raw: string) => any} parse
+ * @param {(x: any) => boolean} [validar]
+ */
+export async function obterJSONEstrategico(chamar,parse,validar=(_x)=>true){
  for(let tentativa=0;tentativa<2;tentativa++){
   const raw=await chamar(tentativa===1);
   let json=null;try{json=parse(raw);}catch{}
