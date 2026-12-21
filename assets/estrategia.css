@@ -1,0 +1,11 @@
+#iad-estrategia-root .es-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.5rem 0}
+#iad-estrategia-root .es-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+#iad-estrategia-root .es-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:.75rem}
+#iad-estrategia-root .es-card,#iad-estrategia-root .es-block{border:1px solid var(--linha,#9ca3af70);border-radius:12px;padding:.9rem;margin:.5rem 0;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-block summary{font-weight:600;cursor:pointer}
+#iad-estrategia-root .es-label{display:block;margin:.6rem 0;font-weight:600}
+#iad-estrategia-root .es-label input:not([type=checkbox]),#iad-estrategia-root .es-label textarea,#iad-estrategia-root .es-label select,#iad-estrategia-root .es-card textarea{display:block;width:100%;box-sizing:border-box;font:inherit}
+#iad-estrategia-root .es-prev{border-left:3px solid #397bc1;padding-left:.6rem;white-space:pre-wrap}
+#iad-estrategia-root .es-metric{font-size:1.7rem;display:block}
+#iad-estrategia-root .es-status{min-height:1.4rem;font-weight:500;white-space:pre-wrap}
+#iad-estrategia-root .btn{margin:.2rem .2rem .2rem 0}
