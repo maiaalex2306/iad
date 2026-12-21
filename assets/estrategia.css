@@ -9,3 +9,12 @@
 #iad-estrategia-root .es-metric{font-size:1.7rem;display:block}
 #iad-estrategia-root .es-status{min-height:1.4rem;font-weight:500;white-space:pre-wrap}
 #iad-estrategia-root .btn{margin:.2rem .2rem .2rem 0}
+
+/* Usa a tipografia, os botões e as variáveis de tema do IaD. */
+#iad-estrategia-root .es-progress{box-sizing:border-box;width:min(92vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--linha,#ded5e7);border-radius:16px;padding:1.4rem;background:var(--card,#fff);color:inherit;font:inherit;box-shadow:0 18px 60px #25133a30}
+#iad-estrategia-root .es-progress::backdrop{background:#21102f65}
+#iad-estrategia-root .es-progress h3{margin:0 0 1rem;color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress progress{display:block;width:100%;height:12px;accent-color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress-stage{font-weight:600;color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress ul{overflow-wrap:anywhere}
+#iad-estrategia-root .es-label input[type=checkbox]{margin-left:.5rem}

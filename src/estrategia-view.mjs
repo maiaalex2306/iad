@@ -1,4 +1,4 @@
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento} from './estrategia-core.mjs';
 const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
 const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
 const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
@@ -19,7 +19,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const perfil=await nuvem.meuPerfil();if(!valido())return;
  if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
  if(!document.getElementById('iad-estrategia-css')){const link=e('link');link.id='iad-estrategia-css';link.rel='stylesheet';link.href=new URL('assets/estrategia.css',document.baseURI).href;document.head.append(link);}
- const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{},iaAtiva:false};
+ const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{},iaAtiva:false,imports:[],selectedDocs:new Set(),progress:null};
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
  const insert=(t,dados)=>nuvem.estrategiaDados('inserir',{tabela:t,dados});
  const atualizarIA=async()=>{try{const c=await nuvem.estrategiaStatusIA();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;}catch{state.iaAtiva=false;}};
@@ -47,39 +47,116 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  catch(err){if(err.status===409||err.code==='23505')throw Error('Outro gestor criou uma revisão. Seu texto foi preservado nesta tela; copie ou compare com a revisão nova antes de reaplicar.');throw err;}
  await load(false);show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Rascunho gravado.');
  }
- async function gravarAta(){
- const texto=state.ataTexto.trim(),titulo=state.ataTitulo.trim(),file=state.file;
+ function validarArquivo(file){
+ const ext=file.name.split('.').pop().toLowerCase();if(!mime[ext]||file.size>20971520||!file.size)throw Error('Arquivo não suportado, vazio ou maior que 20 MB.');return ext;
+ }
+ async function registrarDocumento({texto,titulo,file}){
+ texto=texto.trim();titulo=titulo.trim();
  if(!titulo||!texto)throw Error('Informe o título e o texto da ata.');
  if(new TextEncoder().encode(texto).length>2000000)throw Error('Texto excede 2 MB.');
+ if(texto.endsWith('[…cortado…]'))throw Error('O leitor atingiu o limite. Confira e complete o texto antes de registrar.');
+ const ext=file?validarArquivo(file):null;
  const hash=await sha(new TextEncoder().encode(texto));let docs=await q('documentos',{hash_texto:hash,limit:1});
  if(!docs.length){try{docs=await insert('documentos',{titulo,texto});}catch(err){if(err.status!==409&&err.code!=='23505')throw err;docs=await q('documentos',{hash_texto:hash,limit:1});}}
  check();const doc=docs[0];if(!doc?.id)throw Error('Ata não confirmada pelo servidor.');if(file){
- const ext=file.name.split('.').pop().toLowerCase();if(!mime[ext]||file.size>20971520||!file.size)throw Error('Arquivo não suportado ou maior que 20 MB.');
  const caminho=usuario.tenantId+'/'+await sha(await file.arrayBuffer())+'.'+ext;
  const anexos=await q('anexos',{documento_id:doc.id,limit:100});
  if(!anexos.some(a=>a.caminho===caminho)){
  try{await nuvem.estrategiaArquivo(caminho,file,mime[ext]);check();await insert('anexos',{documento_id:doc.id,caminho,nome:file.name.slice(0,300),tamanho:file.size});}
- catch(err){if(err.status!==409&&err.code!=='23505')throw Error('Texto registrado. Original ainda não confirmado; mantenha o arquivo e tente registrar novamente. '+err.message);}
+ catch(err){if(err.status!==409&&err.code!=='23505')throw Error('Texto registrado. Original ainda não confirmado; mantenha o arquivo e tente registrar novamente. '+err.message);
+ const confirmados=await q('anexos',{documento_id:doc.id,limit:100});if(!confirmados.some(a=>a.caminho===caminho))throw Error('Original ainda não confirmado. Tente registrar novamente.');}
  }
  }
- state.ataTitulo='';state.ataTexto='';state.file=null;await load(false);show('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.');
+ return doc;
  }
+ async function gravarAta(){
+ await registrarDocumento({texto:state.ataTexto,titulo:state.ataTitulo,file:state.file});
+ state.ataTitulo='';state.ataTexto='';state.file=null;state.docOffset=0;await load(false);show('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.');
+ }
+ async function selecionarArquivos(files){
+ if(files.length===1&&!state.imports.length){
+ const f=files[0];state.file=f;state.ataTitulo=f.name;state.ataTexto='';validarArquivo(f);
+ const leitor=await lerDocumentos();check();state.ataTexto=await leitor.ler(f);check();
+ if(!state.ataTexto||state.ataTexto.endsWith('[…cortado…]')){state.ataTexto='';throw Error('Texto não extraído integralmente. Cole a transcrição conferida (até 2 MB). O original continua selecionado.');}
+ show('Texto extraído; confira antes de registrar.');return;
+ }
+ const novos=[];for(const f of files){
+ if(state.imports.some(a=>a.file.name===f.name&&a.file.size===f.size&&a.file.lastModified===f.lastModified))continue;
+ const a={file:f,titulo:f.name,texto:'',erro:''};state.imports.push(a);novos.push(a);
+ }
+ const leitor=await lerDocumentos();check();
+ for(const a of novos){try{validarArquivo(a.file);a.texto=await leitor.ler(a.file);check();if(!a.texto||a.texto.endsWith('[…cortado…]')){a.texto='';throw Error('Texto não extraído integralmente. Cole o texto conferido.');}}catch(err){check();a.erro=err.message||'Não foi possível extrair o texto.';}}
+ show('Lote preparado: '+state.imports.length+' arquivo(s). Confira o texto de cada documento antes de registrar.');
+ }
+ async function gravarLote(){
+ let ok=0;const falhas=[];
+ for(const a of state.imports){check();try{const doc=await registrarDocumento(a);check();state.selectedDocs.add(doc.id);ok++;}
+ catch(err){check();a.erro=err.message||'Falha ao registrar.';falhas.push(a);}}
+ state.imports=falhas;state.docOffset=0;await load(false);
+ show('Lote de importação: '+ok+' documento(s) registrado(s), '+falhas.length+' pendente(s). Os documentos registrados foram selecionados para análise.');
+ }
+ function desenharProgresso(){
+ if(!valido()||!state.progress)return;const p=state.progress;
+ let dialog=root.querySelector('[data-es-progress]');
+ if(!dialog){dialog=e('dialog','','es-progress');dialog.dataset.esProgress='1';dialog.setAttribute('aria-labelledby','es-progress-title');dialog.addEventListener('cancel',ev=>{ev.preventDefault();if(!state.progress?.running){state.progress=null;dialog.close();dialog.remove();}});root.append(dialog);}
+ const h=e('h3',p.running?'Análise estratégica com IA':p.erros.length?'Análise finalizada com pendências':'Análise concluída');h.id='es-progress-title';
+ const total=e('p',p.finalizados+' de '+p.total+' documento(s) finalizado(s)','small muted');
+ const bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.finalizados;bar.setAttribute('aria-label','Documentos finalizados');
+ const etapa=e('p',p.etapa,'es-progress-stage');etapa.setAttribute('role','status');
+ const atual=e('p',p.titulo?'Documento: '+p.titulo:'Preparando documentos…','small muted');
+ const tempo=e('p','Tempo decorrido: '+Math.floor(((p.fim||Date.now())-p.inicio)/1000)+' s','small muted');tempo.dataset.esTempo='1';
+ const partes=e('progress');partes.max=Math.max(1,p.caracteres);partes.value=p.gravados;partes.setAttribute('aria-label','Caracteres com checkpoint confirmado do documento atual');
+ dialog.replaceChildren(h,total,bar,atual,etapa);
+ if(p.caracteres){dialog.append(e('p','Texto com checkpoint confirmado: '+p.gravados+' / '+p.caracteres+' caracteres','small muted'),partes);}
+ dialog.append(tempo);
+ if(p.erros.length){const l=e('ul');p.erros.forEach(x=>l.append(e('li',x)));dialog.append(l);}
+ if(!p.running){
+ const preenchidos=g=>Object.values(state.working[g]).filter(v=>v.texto).length;
+ dialog.append(e('p','Documentos concluídos: '+p.ok+' · MLV preenchidos: '+preenchidos('mlv')+'/13 · Challenger preenchidos: '+preenchidos('challenger')+'/7 · Teses: '+state.working.teses.length));
+ dialog.append(e('p','Resultados confirmados permanecem como rascunho. Nenhuma aprovação automática.'));
+ dialog.append(btn('Conferir resultados',()=>{state.progress=null;dialog.close();dialog.remove();}));
+ }
+ if(!dialog.open)dialog.showModal();
+ }
+ function progresso(patch){if(state.progress){Object.assign(state.progress,patch);desenharProgresso();}}
  async function analisarAta(id){
  if(state.dirty)throw Error('Grave o rascunho atual antes de analisar outra ata.');
+ progresso({etapa:'Consultando texto registrado…',gravados:0,caracteres:0});
  const docs=await q('documentos',{id,select:'id,texto,titulo',limit:1});check();if(!docs[0])throw Error('Ata indisponível.');
- const texto=docs[0].texto,partes=divisaoTexto(texto);
+ const texto=docs[0].texto;
  state.working=normalizar(state.latest?.conteudo);state.baseRevision=state.latest?.revisao||0;state.docId=id;
- const proc=state.working.processamento,cursor=proc.documento===id&&proc.total===texto.length?proc.fim:0;
- if(cursor===texto.length&&proc.completo){state.tab='mlv';show('Esta ata já foi analisada na revisão atual.');return;}
+ const proc=lerProcessamento(state.working.processamento,id,texto.length);
+ if(proc.completo){progresso({titulo:docs[0].titulo,etapa:'Documento já analisado.',gravados:texto.length,caracteres:texto.length});return;}
+ const cursor=proc.fim<texto.length?proc.fim:0;
+ const partes=divisaoTexto(texto.slice(cursor),16000).map(p=>({inicio:p.inicio+cursor,fim:p.fim+cursor}));
+ progresso({titulo:docs[0].titulo,gravados:cursor,caracteres:texto.length});
  for(let i=0;i<partes.length;i++){
-  if(partes[i].fim<=cursor)continue;
-  check();show('IA: trecho '+(i+1)+' de '+partes.length+'…');
+  check();const etapa='Analisando trecho '+(i+1)+' de '+partes.length+'…';show('IA: '+etapa);progresso({etapa});
   const r=await ia({acao:'construir',documento_id:id,...partes[i],base:state.working});check();
   if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');
-  state.working=normalizar(r.conteudo);state.working.processamento={documento:id,fim:partes[i].fim,total:texto.length,completo:partes[i].fim===texto.length};
-  state.docId=id;mark();await save('rascunho');
+  state.working=normalizar(r.conteudo);state.working.processamento=marcarProcessamento(state.working.processamento,id,partes[i].fim,texto.length);
+  state.docId=id;mark();progresso({etapa:'Gravando trecho '+(i+1)+' de '+partes.length+'…'});await save('rascunho');
+  progresso({gravados:partes[i].fim,etapa:'Trecho gravado.'});
  }
- state.tab='mlv';show('Rascunho atualizado com IA. Revise os blocos pendentes e compare com a versão oficial.');
+ }
+ async function analisarLote(ids){
+ const unicos=[...new Set(ids)];if(!unicos.length)throw Error('Selecione pelo menos um documento.');
+ const p={running:true,total:unicos.length,finalizados:0,ok:0,erros:[],titulo:'',etapa:'Preparando análise…',caracteres:0,gravados:0,inicio:Date.now()};
+ state.progress=p;desenharProgresso();
+ const timer=setInterval(()=>{if(!valido())return;const n=root.querySelector('[data-es-tempo]');if(n)n.textContent='Tempo decorrido: '+Math.floor((Date.now()-p.inicio)/1000)+' s';},1000);
+ try{
+ for(const id of unicos){
+  check();p.titulo=state.docs.find(d=>d.id===id)?.titulo||id;progresso({etapa:'Preparando documento…',gravados:0,caracteres:0});
+  try{await analisarAta(id);check();p.ok++;state.selectedDocs.delete(id);}
+  catch(err){check();p.erros.push(p.titulo+': '+(err.message||'Falha na análise.'));}
+  p.finalizados++;progresso({});
+  // Conflitos ou gravações não confirmadas não permitem sobrescrever o
+  // rascunho local. Pendências de IA em outros documentos são independentes.
+  if(state.dirty)break;
+ }
+ if(!p.erros.length&&p.ok===p.total){state.tab='mlv';show('Rascunho atualizado com IA. Revise os blocos pendentes e compare com a versão oficial.');}
+ else{state.tab='atas';show('Análise: '+p.ok+' concluído(s), '+p.erros.length+' com pendências, '+(p.total-p.finalizados)+' não iniciados. '+p.erros.join(' | '));}
+ }finally{clearInterval(timer);p.running=false;p.fim=Date.now();p.etapa=p.erros.length?'Confira as pendências. Retome os documentos selecionados sem reenviar os originais.':'Processamento finalizado.';if(valido())desenharProgresso();}
  }
  async function baixar(doc){
  const files=await q('anexos',{documento_id:doc,limit:100});check();
@@ -145,11 +222,21 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(state.tab==='visao'){
  const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g,card('Como começar','Insira atas e documentos, analise com IA, valide os blocos do MLV e do Challenger e aprove uma versão. Use somente a estratégia aprovada para conteúdos e diagnóstico. A IA não envia mensagens.'));
  }else if(state.tab==='atas'){
- const c=card('Registrar ata','PDF textual, DOCX e demais formatos suportados. PDF digitalizado precisa de OCR externo ou texto conferido pelo gestor. Máximo de 20 MB por original. Confira o texto extraído antes de registrar.');
- const fi=e('input');fi.type='file';fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.addEventListener('change',()=>{const f=fi.files?.[0];if(!f)return;run(async()=>{state.file=f;state.ataTitulo=f.name;state.ataTexto='';const leitor=await lerDocumentos();check();state.ataTexto=await leitor.ler(f);check();if(state.ataTexto.endsWith('[…cortado…]')){state.ataTexto='';throw Error('O leitor atingiu o limite de texto. Divida o documento ou cole a transcrição completa (até 2 MB). O original continua selecionado.');}show('Texto extraído; confira antes de registrar.');});});
+ const c=card('Registrar ata','PDF textual, DOCX e demais formatos suportados. Máximo de 20 MB por original. Selecione um ou vários arquivos e confira os textos antes de registrar.');
+ const fi=e('input');fi.type='file';fi.multiple=true;fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.addEventListener('change',()=>{const files=[...(fi.files||[])];if(files.length)run(()=>selecionarArquivos(files));});
  add(c,fi,state.file?e('p','Original selecionado: '+state.file.name):null,field('Título',input(state.ataTitulo,x=>state.ataTitulo=x)),field('Texto da ata',area(state.ataTexto,x=>state.ataTexto=x,8)),btn('Registrar ata e original',()=>run(gravarAta)));
+ if(state.imports.length){
+ const lote=card('Conferir lote — '+state.imports.length+' arquivo(s)','Cada documento será registrado separadamente. Corrija textos ou remova arquivos antes de confirmar.');
+ for(const a of state.imports){
+ const item=card(a.file.name,a.erro||'Texto extraído; confira antes de registrar.');
+ add(item,field('Título',input(a.titulo,x=>a.titulo=x)),field('Texto da ata',area(a.texto,x=>a.texto=x,5)),btn('Remover do lote',()=>{state.imports=state.imports.filter(x=>x!==a);render();},'btn ghost'));lote.append(item);}
+ lote.append(btn('Registrar documentos do lote',()=>run(gravarLote)));c.append(lote);}
  root.append(c);const out=e('div');out.dataset.esArquivos='1';for(const f of state.arquivos||[])out.append(btn('Baixar '+f.nome,()=>run(async()=>{const b=await nuvem.estrategiaArquivo(f.caminho);check();const u=URL.createObjectURL(b),a=e('a');a.href=u;a.download=f.nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}),'btn ghost'));root.append(out);
- for(const d of state.docs){const r=card(d.titulo,dataBR(d.criado_em));add(r,btn('Analisar com IA',()=>run(()=>analisarAta(d.id))),btn('Consultar texto',()=>run(async()=>{const a=await q('documentos',{id:d.id,limit:1});check();state.ataTitulo=a[0].titulo;state.ataTexto=a[0].texto;state.file=null;show('Texto carregado para consulta.');}),'btn ghost'),btn('Originais privados',()=>run(()=>baixar(d.id)),'btn ghost'));root.append(r);}
+ const selecionar=e('input');selecionar.type='checkbox';selecionar.checked=state.docs.length>0&&state.docs.every(d=>state.selectedDocs.has(d.id));
+ selecionar.addEventListener('change',()=>{for(const d of state.docs){if(selecionar.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);}render();});
+ const analisarSelecionados=btn('Analisar selecionados com IA ('+state.selectedDocs.size+')',()=>run(()=>analisarLote([...state.selectedDocs])));analisarSelecionados.disabled=!state.selectedDocs.size;
+ root.append(add(e('div','','es-row'),field('Selecionar documentos desta página',selecionar),analisarSelecionados));
+ for(const d of state.docs){const r=card(d.titulo,dataBR(d.criado_em));const cb=e('input');cb.type='checkbox';cb.checked=state.selectedDocs.has(d.id);cb.addEventListener('change',()=>{if(cb.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);render();});add(r,field('Selecionar '+d.titulo,cb),btn('Analisar com IA',()=>run(()=>analisarLote([d.id]))),btn('Consultar texto',()=>run(async()=>{const a=await q('documentos',{id:d.id,limit:1});check();state.ataTitulo=a[0].titulo;state.ataTexto=a[0].texto;state.file=null;show('Texto carregado para consulta.');}),'btn ghost'),btn('Originais privados',()=>run(()=>baixar(d.id)),'btn ghost'));root.append(r);}
  root.append(btn('Página anterior',()=>run(async()=>{state.docOffset=Math.max(0,state.docOffset-100);await load(false);}),'btn ghost'),btn('Mais atas',()=>run(async()=>{state.docOffset+=100;await load(false);}),'btn ghost'));
  }else if(state.tab==='mlv'){
  root.append(e('p','Cinco pilares · 13 blocos · Cada alteração é um rascunho até aprovação do gestor.'));
@@ -183,6 +270,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  root.append(c);
  }
  if(['radar','analise','criacao'].includes(state.tab))root.append(btn('Mais registros de ações',()=>run(async()=>{state.actOffset+=50;await load(false);}),'btn ghost'));
+ if(state.progress)desenharProgresso();
  }
  await Promise.all([load(),atualizarIA()]);check();render();
 }
