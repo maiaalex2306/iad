@@ -49,7 +49,7 @@
    erro, não aparece no diagnóstico — de lá sai o nome do provedor e o do
    modelo, que não abrem porta nenhuma. */
 
-import {NOME_TOOL_ESTRATEGIA,extrairPropostaClaude} from './estrategia-core.mjs';
+import {parametrosJSONClaude,extrairJSONClaude} from './estrategia-core.mjs';
 interface Provedor {
   id: string;
   nome: string;
@@ -1541,12 +1541,12 @@ async function chamarProvedor(
         max_tokens: teto,
         system: sistema,
         messages: [{ role: 'user', content: usuario }],
-        ...(schemaEstrategia?{tools:[{name:NOME_TOOL_ESTRATEGIA,description:'Registre somente a proposta extraída da fonte, com evidências literais e sem aprovar.',input_schema:schemaEstrategia,strict:true}],tool_choice:{type:'tool',name:NOME_TOOL_ESTRATEGIA,disable_parallel_tool_use:true}}:{})
+        ...parametrosJSONClaude(schemaEstrategia)
       })
     });
     if (!r.ok) throw new RecusaDaIA(await explicarRecusa(r, escolhido, prov), r.status, prov.id);
     const j = await r.json();
-    if(schemaEstrategia)return extrairPropostaClaude(j);
+    if(schemaEstrategia)return extrairJSONClaude(j);
     const texto = (j?.content || []).map((b: { text?: string }) => b.text || '').join('');
     /* O mesmo cuidado do outro caminho: 200 com texto vazio e stop_reason
        "max_tokens" é o teto acabando, não material vazio. */
