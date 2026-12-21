@@ -1,4 +1,4 @@
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente} from './estrategia-core.mjs';
 const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
 const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
 const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
@@ -127,27 +127,28 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  state.working=normalizar(state.latest?.conteudo);state.baseRevision=state.latest?.revisao||0;state.docId=id;
  const proc=lerProcessamento(state.working.processamento,id,texto.length);
  if(proc.completo&&!reprocessar&&avaliarDocumento(state.working,id,texto.length).ok){progresso({titulo:docs[0].titulo,etapa:'Documento já analisado.',gravados:texto.length,caracteres:texto.length});return;}
- const temCobertura=state.working.conhecimento[id]?.trechos?.some(t=>t.unidades?.length);
- if(!reprocessar&&temCobertura&&proc.fim===texto.length){const a=avaliarDocumento(state.working,id,texto.length);if(!a.ok)throw Error('O texto já foi examinado; revise as pendências ou use Reanalisar documento. '+a.pendencias.join(' | '));}
- const cursor=!reprocessar&&temCobertura&&proc.fim<texto.length?proc.fim:0;
- const partes=trechosEstrategicos(texto,cursor,texto.length,4000);
- progresso({titulo:docs[0].titulo,gravados:cursor,caracteres:texto.length});
+ const partes=planejarLeitura(state.working,id,texto,reprocessar);
+ let avaliacao=avaliarDocumento(state.working,id,texto.length);
+ progresso({titulo:docs[0].titulo,gravados:avaliacao.confirmados,caracteres:texto.length});
+ if(!partes.length&&!avaliacao.ok)throw Error('O texto já foi examinado; revise as pendências de consolidação. '+avaliacao.pendencias.join(' | '));
  for(let i=0;i<partes.length;i++){
-  check();const etapa='Analisando trecho '+(i+1)+' de '+partes.length+'…';show('IA: '+etapa);progresso({etapa});
+  check();const parte=partes[i],etapa='Analisando trecho '+(i+1)+' de '+partes.length+'…';show('IA: '+etapa);progresso({etapa});
   let r;
-  try{r=await ia({acao:'construir',documento_id:id,...partes[i],base:state.working});check();}
+  try{r=await ia({acao:'construir',documento_id:id,...parte,base:state.working});check();}
   catch(err){check();if(![CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA].includes(err.code))throw err;
-   const menores=subdividirTrechoEstrategico(texto,partes[i]);
-   if(!menores.length)throw Error('A extração não foi confirmada no trecho mínimo ('+partes[i].inicio+'–'+partes[i].fim+'). '+err.message+' Os resultados anteriores foram preservados.');
-   partes.splice(i,1,...menores);i--;progresso({etapa:'Resposta não confirmada. Dividindo trecho automaticamente, sem perder informação…'});continue;
+   const menores=subdividirTrechoEstrategico(texto,parte);
+   if(menores.length){partes.splice(i,1,...menores);i--;progresso({etapa:'Resposta não confirmada. Dividindo trecho automaticamente…'});continue;}
+   // Falha localizada no mínimo: persistir a pendência e avançar.
+   r={conteudo:registrarFaixaPendente(state.working,id,docs[0].titulo,texto,parte,err.code+': '+err.message),inicio:parte.inicio,fim:parte.fim};
   }
   if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');
-  if((r.inicio!=null&&r.inicio!==partes[i].inicio)||(r.fim!=null&&r.fim!==partes[i].fim))throw Error('A IA retornou uma faixa diferente da solicitada. Checkpoint preservado.');
-  state.working=normalizar(r.conteudo);const final=partes[i].fim===texto.length;const avaliacao=final?avaliarDocumento(state.working,id,texto.length):null;state.working.processamento=marcarProcessamento(state.working.processamento,id,partes[i].fim,texto.length,!avaliacao||avaliacao.ok);
+  if((r.inicio!=null&&r.inicio!==parte.inicio)||(r.fim!=null&&r.fim!==parte.fim))throw Error('A IA retornou uma faixa diferente da solicitada. Checkpoint preservado.');
+  state.working=normalizar(r.conteudo);avaliacao=avaliarDocumento(state.working,id,texto.length);
+  state.working.processamento=marcarProcessamento(state.working.processamento,id,avaliacao.caracteres,texto.length,avaliacao.ok);
   state.docId=id;mark();progresso({etapa:'Gravando trecho '+(i+1)+' de '+partes.length+'…'});await save('rascunho');
-  progresso({gravados:partes[i].fim,etapa:'Trecho gravado.'});
-  if(avaliacao&&!avaliacao.ok)throw Error('Leitura registrada, mas conhecimento não concluído: '+avaliacao.pendencias.join(' | '));
+  progresso({gravados:avaliacao.confirmados,etapa:avaliacao.confirmados<avaliacao.examinados?'Trecho gravado. Pendências isoladas; continuando a leitura.':'Trecho gravado.'});
  }
+ if(!avaliacao.ok)throw Error('Leitura examinada: '+avaliacao.examinados+' / '+texto.length+' caracteres; confirmados: '+avaliacao.confirmados+'. Pendências: '+avaliacao.pendencias.join(' | '));
  }
  async function analisarLote(ids,reprocessar=false){
  const unicos=[...new Set(ids)];if(!unicos.length)throw Error('Selecione pelo menos um documento.');
