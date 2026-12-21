@@ -53,7 +53,7 @@ export async function obterJSONEstrategico(chamar,parse,validar=(_x)=>true){
 // Contrato de extração com lista de blocos, sem chaves dinâmicas geradas pela IA.
 const schemaStr={type:'string'};
 const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-export const NOME_TOOL_ESTRATEGIA='registrar_proposta_estrategica';
+
 export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
  blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
  teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
@@ -166,12 +166,27 @@ export function textoCampanha(x){
  const linhas=[x.titulo,'Objetivo: '+x.objetivo,'Oferta: '+x.oferta,'Prioridade: '+x.prioridade,'ICP: '+x.icp,'Exclusões: '+x.exclusoes,'Personas A/B/C:',...['A','B','C'].map(k=>k+': '+x.personas[k]),'Pesquisas LinkedIn:',...x.pesquisas.map(p=>p.codigo+' | '+p.campo+' | '+p.expressao+' | '+p.filtros),'Tese ACR:',...TESE.map((k,i)=>k+': '+x.tese[i]),'Coreografia:',...COREOGRAFIA.map((k,i)=>k+': '+x.coreografia[i]),'Decision Map: '+x.mapa,'CNA: '+x.cna,'Diretrizes de mensagens (não textos prontos):',...MSG_IDS.map(id=>x.mensagens.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Temas de posts:',...POST_IDS.map(id=>x.posts.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Cadência: '+x.cadencia,'Indicadores: '+x.indicadores,'Pendências: '+x.pendencias.join('; ')];
  return linhas.join('\n\n');
 }
-/** Recebe o objeto do bloco tool_use nativo, não o texto livre do modelo. */
-export function extrairPropostaClaude(resp){
- if(resp?.stop_reason==='max_tokens')throw Error('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');
- const tools=Array.isArray(resp?.content)?resp.content.filter(b=>b?.type==='tool_use'&&b.name===NOME_TOOL_ESTRATEGIA):[];
- if(resp?.stop_reason!=='tool_use'||tools.length!==1||!tools[0].input||typeof tools[0].input!=='object'||Array.isArray(tools[0].input))throw Error('O Claude não concluiu a saída estruturada estratégica (motivo: '+String(resp?.stop_reason||'desconhecido').replace(/[^a-z_]/gi,'').slice(0,40)+').');
- return JSON.stringify(tools[0].input);
+// Claude Sonnet 5.5 rejeita tool_choice forçado, mesmo sem thinking.
+// JSON outputs é o contrato próprio da API para extração, sem ferramentas.
+// https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+/** @param {Record<string, unknown>} [schema] */
+export function parametrosJSONClaude(schema){
+ return schema?{output_config:{format:{type:'json_schema',schema}}}:{};
+}
+/** @param {any} resp */
+export function extrairJSONClaude(resp){
+ const motivo=String(resp?.stop_reason||'desconhecido').replace(/[^a-z_]/gi,'').slice(0,40);
+ if(motivo==='max_tokens')throw Error('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');
+ if(motivo!=='end_turn')throw Error('O Claude não concluiu a saída JSON estruturada (motivo: '+motivo+').');
+ const blocos=Array.isArray(resp?.content)?resp.content:[];
+ if(blocos.some(b=>b?.type==='tool_use'||b?.type==='server_tool_use'))throw Error('Resposta estratégica inesperada: ferramenta em vez de JSON.');
+ const raw=blocos.filter(b=>b?.type==='text'&&typeof b.text==='string').map(b=>b.text).join('').trim();
+ if(!raw)throw Error('O Claude não devolveu conteúdo JSON estruturado.');
+ // A validação de esquema semântico continua no conversor. Não extrair
+ // fragmentos de objetos nem misturar blocos de raciocínio com a resposta.
+ let parsed;try{parsed=JSON.parse(raw);}catch{throw Error('O Claude devolveu JSON estruturado sintaticamente inválido. Nenhum trecho foi confirmado.');}
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('O Claude devolveu uma resposta que não é um objeto JSON.');
+ return raw;
 }
 /** Converte a resposta de extração para o contrato persistido, sem confiar em IDs de fonte do modelo. */
 export function converterPropostaEstruturada(x,documento){
