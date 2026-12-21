@@ -8,6 +8,96 @@ export const MLV = [
 export const CHALLENGER = [['01','Commercial Insight'],['02','Teach'],['03','Reframe'],['04','CNA — Custo da não ação'],['05','Tailor'],['06','Constructive Tension'],['07','Take Control']];
 export const TESE = ['Fato conhecido','Paradoxo','Problema oculto','Consequência','Nova perspectiva','Evidência','Nova forma de trabalhar','Solução','Próxima ação'];
 export const COREOGRAFIA = ['Abertura contextualizada','Mudança de perspectiva','Demonstração racional','Impacto humano e empresarial','Nova forma de trabalhar','Apresentação da solução'];
+// Conhecimento metodológico permanente do IaD, independente da empresa,
+// nomenclatura do arquivo e estilo de redação. O MLV é a adaptação ACR,
+// não um Lean Canvas genérico; os sete blocos Challenger são a adaptação ACR.
+export const METODOLOGIA_ACR={
+ mlv:{
+ finalidade:'Método Lean de Vendas ACR: inteligência comercial viva em 13 blocos e cinco pilares. Define para quem vender, qual problema investigar, qual transformação oferecer, como adquirir clientes e como sustentar o resultado econômico. Cada hipótese deve ser testável.',
+ blocos:Object.fromEntries(MLV.map((b,i)=>[b[0],{pilar:b[1],nome:b[2],interpretacao:[
+ 'Mercado-alvo, setores, geografia, porte, tecnologia, perfil de conta elegível, critérios de inclusão e exclusão; diferenciar conta de persona.',
+ 'Problemas e causas potenciais do cliente, impacto, contexto e indicadores; não presumir que toda conta tenha a dor.',
+ 'Proposta única de valor: transformação relevante para o cliente, benefício e razão para escolher a oferta; não confundir com lista de funcionalidades.',
+ 'Produtos, serviços, aplicações, escopo, requisitos, limitações e disponibilidade comprovada que respondem aos problemas.',
+ 'Canais de aquisição, pesquisa, relacionamento, conteúdo, parceiros, conversão, cadência e responsáveis; não confundir canal com campanha.',
+ 'Modelo de receita, preços, recorrência, implantação, unidades, condições, ticket e valores pendentes; separar realizado, proposta e simulação.',
+ 'Custos diretos e indiretos, aquisição, entrega, operação, capacidade, margem e contribuição; não confundir reserva ou faturamento com lucro.',
+ 'Metas e indicadores de aquisição, pipeline, vendas, economia e aprendizado; registrar período, unidade, base, denominador e status.',
+ 'Vantagem difícil de reproduzir: combinação de competências, ativos, evidências, experiência e diferenciação comprovável; não declarar exclusividade sem prova.',
+ 'Alternativas do cliente: status quo, solução interna, concorrência, contratação, substitutos; critérios objetivos de comparação.',
+ 'Adotantes iniciais: contas com maior aderência, consciência ou gatilho de mudança; cases são evidência, não automaticamente novos prospects.',
+ 'Conceito de alto nível: síntese memorável do posicionamento e da transformação; não substitui PUV nem tese específica.',
+ 'Tendências do mercado e tecnologia, oportunidades, riscos e hipóteses a pesquisar; verificar atualidade antes de alegar fato externo.'
+ ][i]}]))
+ },
+ challenger:{
+ finalidade:'Challenger Sales na adaptação ACR: transformar o conhecimento do MLV em perspectivas que ensinam o comprador, dimensionam valor, adaptam a conversa e conduzem uma decisão informada. Não é pressão, pitch de funcionalidades ou simples sequência de mensagens.',
+ blocos:Object.fromEntries(CHALLENGER.map((b,i)=>[b[0],{nome:b[1],interpretacao:[
+ 'Commercial Insight: revelar uma perspectiva comercial relevante e pouco percebida, ligada a processo, causa e resultado do cliente.',
+ 'Teach: ensinar como o problema funciona e por que existe; usar evidências e exemplos pertinentes, não propaganda.',
+ 'Reframe: substituir uma premissa insuficiente por interpretação mais útil; formular contraste e pergunta respeitosa.',
+ 'CNA: custo da não ação; levantar volume, tempo ativo, espera, frequência, custo e perdas verificáveis. Separar capacidade recuperada de economia efetiva; não inventar valores nem duplicar benefícios.',
+ 'Tailor: adaptar insight, linguagem, indicadores e próxima ação à conta, persona, responsabilidade e nível de consciência; cargo não comprova autoridade.',
+ 'Constructive Tension: questionar a premissa com respeito, promover reflexão e escutar discordância; não constranger, criar medo ou pressionar.',
+ 'Take Control: acordar próximo compromisso proporcional à evidência, mapear decisão, diagnóstico, validação técnica/econômica e proposta; respeitar recusa e autonomia.'
+ ][i]}])),
+ tese:TESE.map((nome,i)=>({etapa:i+1,nome,interpretacao:[
+ 'Situação reconhecível e factual no contexto da conta ou segmento.',
+ 'Contraste entre a situação conhecida e uma limitação possível.',
+ 'Hipótese de causa pouco percebida; não afirmar dor não verificada.',
+ 'Impactos humanos, operacionais ou econômicos a mensurar.',
+ 'Nova interpretação que muda a compreensão do problema.',
+ 'Dados, evidências, indicadores e perguntas para confirmar a hipótese.',
+ 'Alternativa de processo e resultado, antes de apresentar produto.',
+ 'Oferta aderente, requisitos e limites confirmados.',
+ 'Compromisso concreto e proporcional ao estágio de decisão.'
+ ][i]})),
+ coreografia:COREOGRAFIA.map((nome,i)=>({movimento:i+1,nome,termo:['Warmer','Reframe','Rational Drowning','Emotional Impact','A New Way','Your Solution'][i],interpretacao:[
+ 'Abertura contextualizada com credibilidade e empatia.',
+ 'Introdução de outra perspectiva e investigação.',
+ 'Demonstração racional com dados e CNA.',
+ 'Relacionar impacto aos objetivos humanos e empresariais.',
+ 'Construir a alternativa com o comprador.',
+ 'Demonstrar aderência e acordar a próxima ação.'
+ ][i]}))
+ },
+ abas:{
+ visao:'Resumo de completude, validação e versão oficial; números preenchidos não certificam qualidade.',
+ atas:'Importar, interpretar, classificar, preservar fontes e cruzar documentos. Não publicar ou aprovar.',
+ mlv:'Consolidar a estratégia do negócio nos treze blocos; apresentar fatos, hipóteses e pendências com fontes.',
+ challenger:'Consolidar sete princípios de aplicação, teses específicas por oferta/campanha, seis movimentos, CNA e mapa decisório.',
+ radar:'Monitorar fatos externos atuais e sugerir oportunidades; não substituir decisões aprovadas.',
+ analise:'Relacionar resultados reais de prospecção e pipeline à estratégia, com evidências, recomendações e limites.',
+ criacao:'Converter estratégia aprovada e conhecimento validado em campanhas, parâmetros de pesquisa e briefings de conteúdo. Gerar textos finais somente quando solicitados e contextualizados.',
+ historico:'Preservar revisões, fontes, aprovações e decisões do gestor; nunca aprovar automaticamente.'
+ },
+ campanha:{
+ identidade:'Identificar oferta, objetivo, prioridade, justificativa, conta-alvo e restrições. Usar campanhas definidas na estratégia; quantidade é específica da empresa.',
+ pesquisa:'Conta antes do lead. ICP com localização, setores, porte, tecnologia, evidências, gatilhos, inclusão/exclusão; personas A/B/C por responsabilidade, influência e decisão. Preservar booleanas literais, campos, filtros e nomes de listas.',
+ valor:'Uma tese coerente de nove etapas por campanha, seis movimentos, CNA, Decision Map e indicadores.',
+ mensagens:'Sete diretrizes, não textos finais: MSG-CONECTA antes da conexão (contexto e convite sem pitch); MSG-01 após conexão (agradecimento, contexto e pergunta); MSG-02 Teach/Reframe; MSG-03 CNA/Rational Drowning; MSG-04 Tailor/Emotional Impact/A New Way; MSG-05 Take Control/Your Solution e compromisso ou encerramento; MSG-LIKE agradece interação com post específico, não presume interesse. Cada diretriz define intenção, etapa, argumento, orientação de escrita e CTA. Voz e estilo definidos pela empresa; quando feminina, concordância natural. Resposta interrompe cadência; recusa encerra; não fabricar interações.',
+ posts:'Cinco briefings distintos: POST-01 Commercial Insight/despertar; POST-02 Teach/Reframe; POST-03 CNA/quantificar; POST-04 Tailor/impacto; POST-05 A New Way/Your Solution. Tema, público, tese, direção editorial, evidência necessária, CTA e orientação visual. Não confundir briefing com publicação final.',
+ operacao:'Metas, regras de qualificação, score distinto da classe da persona, exclusões, deduplicação, cadência, responsáveis e limites do canal. Não afirmar que pesquisas foram executadas nem enviar mensagens.',
+ evidencias:'Preservar decisões, relatos não auditados, hipóteses, propostas, simulações e dados a confirmar; datas e fontes distinguem versões. Decisão mais recente explicitamente identificada pode prevalecer; divergências não resolvidas ficam pendentes.'
+ }
+};
+// Contexto compacto de documentos distintos e da estratégia vigente.
+// Serve para desambiguar conceitos, NÃO é evidência do trecho em análise.
+// Evita reprocessar originais e enviar todo o inventário em cada chamada.
+export function contextoInterdocumental(base,documento){
+ const s=normalizar(base),retirados=new Set(s.documentos_removidos),documentos=[],campanhas=new Map();
+ for(const [id,d] of Object.entries(s.conhecimento)){
+  if(id===documento||retirados.has(id))continue;
+  if(documentos.length<24)documentos.push({id,titulo:d.titulo,tipo:d.tipo,finalidade:str(d.finalidade,400),validado:d.validado});
+  for(const i of d.itens){if(!i.campanha)continue;const k=codigoCampanha(i.campanha);if(!k)continue;
+   const anterior=campanhas.get(k);if(anterior&&i.categoria!=='campanha')continue;
+   if(campanhas.size>=40&&!anterior)continue;
+   campanhas.set(k,{id:k,nome:i.campanha,referencia:str(i.texto,450),documento:id,tipo:i.tipo,validado:d.validado});
+  }
+ }
+ const blocos={};for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(s[g]))if(b.texto&&!b.evidencias.some(ev=>retirados.has(ev.documento)))blocos[g+':'+id]={texto:str(b.texto,700),tipo:b.tipo,estado:b.estado};
+ return {uso:'Somente contexto para desambiguar e relacionar documentos. Não usar como fonte literal do trecho nem declarar aprovado um rascunho.',documentos,campanhas:[...campanhas.values()],blocos};
+}
 export const TIPOS = ['fato','decisao','hipotese','pendencia'];
 export const ESTADOS = ['P','A','AJ','N'];
 export const ACOES = ['campanha','post','email','linkedin','whatsapp','consulta','reuniao'];
