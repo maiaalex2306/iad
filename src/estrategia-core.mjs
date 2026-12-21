@@ -186,7 +186,8 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   // Referência a MSG-01 no texto de uma regra não é cabeçalho de uma
   // mensagem específica. Não transformar menção em identificador obrigatório.
   const simples=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(codigo);
-  const candidato=(simples&&/^C\d{2,4}$/i.test(codigoCampanha(campanha))?codigoCampanha(campanha)+'-'+codigo:codigo).toUpperCase().replace(/^MASTER /,'MASTER-');
+  let candidato=(simples&&/^C\d{2,4}$/i.test(codigoCampanha(campanha))?codigoCampanha(campanha)+'-'+codigo:codigo).toUpperCase().replace(/^MASTER /,'MASTER-');
+  if(simples){const opcoes=esperado.filter(k=>k.endsWith('-'+codigo.toUpperCase())&&ancoras(k).some(id=>ids.includes(id)));if(opcoes.length===1)candidato=opcoes[0];}
   const especial=/^(?:C\d{2,4}-(?:MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)|MASTER-\d+)$/i.test(candidato);
   if(especial||simples){
    const vinculada=esperado.includes(candidato)&&ancoras(candidato).some(id=>ids.includes(id));
@@ -197,13 +198,18 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
     if(categoria!==cat||codigoCampanha(campanha)!==grupo)diagnostico('MARCADOR_NORMALIZADO',campo+'.codigo',ids,false);
     categoria=cat;campanha=grupo;
    }else{
-    referencias=[codigo];codigo='';
-    // Regra geral antes da primeira seção de campanha: a fonte, não o
-    // rótulo devolvido pelo modelo, determina seu escopo.
-    const pos=fonte.search(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/m);
-    const mencao=simples?fonte.toUpperCase().indexOf(referencias[0].toUpperCase()):-1;
-    if(categoria==='regra'&&!secaoAnterior&&mencao>=0&&(pos<0||mencao<pos))campanha='';
-    diagnostico('REFERENCIA_NAO_E_CABECALHO',campo+'.codigo',ids,false);
+    const original=codigo,refMensagem=candidato.match(/(?:^|-)MSG-(LIKE|CONECTA|0[1-5])$/i),literal=refMensagem?'MSG-'+refMensagem[1].toUpperCase():original.toUpperCase();
+    const mencoes=ids.flatMap(id=>{const u=porId.get(id),locais=[];let p=u.texto.toUpperCase().indexOf(literal);while(p>=0){locais.push(u.inicio+p);p=u.texto.toUpperCase().indexOf(literal,p+literal.length);}return locais;});
+    codigo='';
+    if(mencoes.length){
+     referencias=[literal];
+     // Regra geral antes da primeira seção de campanha: a fonte, não o
+     // rótulo devolvido pelo modelo, determina seu escopo.
+     const pos=fonte.search(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/m);
+     if(categoria==='regra'&&refMensagem&&!secaoAnterior&&mencoes.every(p=>pos<0||p<pos))campanha='';
+     diagnostico('REFERENCIA_NAO_E_CABECALHO',campo+'.codigo',ids,false);
+    }else diagnostico('CODIGO_SEM_FONTE',campo+'.codigo',ids);
+
    }
   }
   const it=normalizarItem({...i,categoria,tipo,campanha,codigo,referencias,destinos,evidencias:evidencia(ids)});
