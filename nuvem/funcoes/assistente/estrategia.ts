@@ -1,5 +1,5 @@
 // Entrada de IA exclusiva para o gestor. A autorização vem do perfil verificado pelo servidor.
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ACOES,normalizar,aplicarProposta,contextoAprovado,temValidacao,urlPublica} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ACOES,normalizar,aplicarProposta,contextoAprovado,temValidacao,urlPublica,obterJSONEstrategico,validarPropostaIA} from './estrategia-core.mjs';
 type Provider={id:string;nome:string;chave:string;modelo:string;modeloRapido:string};
 type Input={req:Request;pedido:Record<string,unknown>;tenant:string;base:string;anon:string;fila:Provider[];
  responder:(body:unknown,status?:number)=>Response;chamarIA:(s:string,u:string,t:number,r?:boolean,m?:any)=>Promise<string>;lerJSON:(s:string)=>any};
@@ -45,11 +45,12 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  };
  const esc=encodeURIComponent;
  const readApproved=async()=>{const a=await get('iad_estrategia_revisoes?tenant_id=eq.'+esc(tenant)+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');return Array.isArray(a)?a[0]:null;};
- const ai=async(s:string,data:unknown,teto=5000)=>{
+ const ai=async(s:string,data:unknown,teto=5000,validar?:(x:any)=>boolean)=>{
  const input=JSON.stringify(data);if(input.length>180000)throw Error('Contexto excede o limite. Divida a ata ou reduza os campos.');
  const marca:{provedor?:string;modelo?:string;fila:Provider[]}={fila};
- const raw=await chamarIA(system+s,input,teto,false,marca);const json=lerJSON(raw);
- if(!json||typeof json!=='object'||Array.isArray(json))throw Error('A IA não devolveu JSON válido. Nada foi aprovado.');
+ const json=await obterJSONEstrategico(
+  (recuperacao:boolean)=>chamarIA(system+s+(recuperacao?' A resposta anterior não pôde ser interpretada. Gere um único objeto JSON completo, sem Markdown, comentários ou texto externo. Escape aspas e quebras de linha. Seja conciso em cada campo, preserve os dados essenciais e finalize todas as chaves e listas. Não omita fatos relevantes.':''),input,teto,false,marca),
+  (raw:string)=>{const parsed=lerJSON(raw);if(!parsed||(validar&&!validar(parsed)))console.warn('estrategia_ia_json_invalido',{provedor:marca.provedor||'',modelo:marca.modelo||'',caracteres:typeof raw==='string'?raw.length:0});return parsed;},validar);
  return {json,provedor:marca.provedor||'',modelo:marca.modelo||''};
  };
  try{
@@ -63,7 +64,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const trecho=doc.texto.slice(ini,fim),anterior=normalizar(pedido.base);
  // Evitar enviar campos extensos já aprovados; não truncar o trecho novo.
  const contexto={mlv:Object.fromEntries(Object.entries(anterior.mlv).map(([k,v]:any)=>[k,v.texto.slice(0,700)])),challenger:Object.fromEntries(Object.entries(anterior.challenger).map(([k,v]:any)=>[k,v.texto.slice(0,700)])),teses:anterior.teses.map((t:any)=>t.titulo)};
- const r=await ai('Interprete a ATA e proponha APENAS mudanças sustentadas pelo trecho. MLV 13 blocos, Challenger 7 blocos, tese ACR 9 etapas e 6 movimentos. Retorne {"mlv":{"01":{"texto":"","tipo":"fato|decisao|hipotese|pendencia","estado":"P","evidencias":[{"documento":"id","trecho":"citação literal da ata"}],"pendencia":""}},"challenger":{...mesmo formato...},"teses":[{"titulo":"","oferta":"","segmento":"","persona":"","etapas":["9 textos"],"coreografia":["6 textos"],"decisao":"","mapa":{"dono":"","mobilizador":"","validador":"","patrocinador":"","decisor":"","bloqueador":""},"evidencias":[{"documento":"id","trecho":"citação literal"}],"estado":"P"}]}. Omita blocos sem mudança; nunca trate exemplo como fato. Use trechos literais e o ID fornecido. Diferencie decisão de sugestão; ensinar e ouvir antes da solução, não forçar venda. Proponha no máximo duas teses pertinentes por trecho.',{metodologia:schema,estrategia_anterior:contexto,documento:doc.id,ata:trecho},7000);
+ const r=await ai('Interprete a ATA e proponha APENAS mudanças sustentadas pelo trecho. MLV 13 blocos, Challenger 7 blocos, tese ACR 9 etapas e 6 movimentos. Retorne {"mlv":{"01":{"texto":"","tipo":"fato|decisao|hipotese|pendencia","estado":"P","evidencias":[{"documento":"id","trecho":"citação literal da ata"}],"pendencia":""}},"challenger":{...mesmo formato...},"teses":[{"titulo":"","oferta":"","segmento":"","persona":"","etapas":["9 textos"],"coreografia":["6 textos"],"decisao":"","mapa":{"dono":"","mobilizador":"","validador":"","patrocinador":"","decisor":"","bloqueador":""},"evidencias":[{"documento":"id","trecho":"citação literal"}],"estado":"P"}]}. Omita blocos sem mudança; nunca trate exemplo como fato. Use trechos literais e o ID fornecido. Diferencie decisão de sugestão; ensinar e ouvir antes da solução, não forçar venda. Proponha no máximo duas teses pertinentes por trecho.',{metodologia:schema,estrategia_anterior:contexto,documento:doc.id,ata:trecho},7000,validarPropostaIA);
  if(!('mlv'in r.json)&&!('challenger'in r.json)&&!('teses'in r.json))throw Error('Resposta estratégica sem estrutura.');
  const resultado=aplicarProposta(anterior,r.json,doc.id,trecho);
  return responder({...resultado,provedor:r.provedor,modelo:r.modelo,inicio:ini,fim});
