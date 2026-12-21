@@ -2901,6 +2901,12 @@
     }
     throw Error('Operação estratégica inválida.');
   }
+  function estrategiaStatusIA(){
+    return estrategiaHttp('/rest/v1/rpc/iad_ia_config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant})});
+  }
+  function estrategiaIndicadores(){
+    return estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant,p_dias:90})});
+  }
   function estrategiaIA(pedido){
     return estrategiaHttp('/functions/v1/estrategia-ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pedido,tipo:'estrategia'}),timeout:145000});
   }
@@ -2918,7 +2924,7 @@
     }
   }
   global.IADNuvem = {
-    estrategiaDados, estrategiaIA, estrategiaArquivo,
+    estrategiaDados, estrategiaIA, estrategiaArquivo, estrategiaStatusIA, estrategiaIndicadores,
     reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,

@@ -19,10 +19,11 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const perfil=await nuvem.meuPerfil();if(!valido())return;
  if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
  if(!document.getElementById('iad-estrategia-css')){const link=e('link');link.id='iad-estrategia-css';link.rel='stylesheet';link.href=new URL('assets/estrategia.css',document.baseURI).href;document.head.append(link);}
- const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{}};
+ const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{},iaAtiva:false};
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
  const insert=(t,dados)=>nuvem.estrategiaDados('inserir',{tabela:t,dados});
- const ia=p=>nuvem.estrategiaIA(p);
+ const atualizarIA=async()=>{try{const c=await nuvem.estrategiaStatusIA();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;}catch{state.iaAtiva=false;}};
+ const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');return nuvem.estrategiaIA(p);};
  const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
  const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações não gravadas';};
  async function load(reset=true){
@@ -90,9 +91,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  state.arquivos=files;
  }
  async function gerar(acao,extra={}){
+ if(acao==='indicadores'){state.indicadores=await nuvem.estrategiaIndicadores();check();show('Indicadores atualizados.');return;}
  if(!state.oficial)throw Error('Aprove uma estratégia antes de gerar ações.');
  const r=await ia({acao,...extra});check();if(!r||r.erro||!r.conteudo)throw Error(r?.erro||'Resposta inválida.');
- if(acao==='indicadores'){state.indicadores=r.conteudo.indicadores;show('Indicadores atualizados.');return;}
  const tipoAcao=acao;
  const rows=await insert('acoes',{revisao:r.revisao,tipo:tipoAcao,conteudo:r.conteudo});check();if(!rows?.length)throw Error('Resultado não confirmado.');
  await load(false);state.selecionada=rows[0].id;show('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.');
@@ -138,6 +139,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(!valido())return;root.replaceChildren();const dirty=e('span',state.dirty?'Alterações não gravadas':'Rascunho sincronizado','small muted');dirty.dataset.esDirty='1';
  const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')),dirty,btn('Gravar rascunho',()=>run(()=>save('rascunho'))),btn('Aprovar estratégia',()=>run(()=>save('aprovado'))));
  root.append(controls);
+ if(!state.iaAtiva)root.append(e('p','IA indisponível: configure a chave própria da empresa em Configuração → IA por empresa. Atas, MLV, Challenger, cálculos e histórico continuam disponíveis.','small muted'));
  const nav=e('nav','','es-tabs');for(const [id,t] of tabs){const b=btn(t,()=>{state.tab=id;render();},'btn '+(state.tab===id?'':'ghost'));b.setAttribute('aria-pressed',String(state.tab===id));nav.append(b);}root.append(nav);
  const msg=e('p',state.message,'es-status');msg.dataset.esStatus='1';msg.setAttribute('role','status');root.append(msg);
  if(state.tab==='visao'){
@@ -182,5 +184,5 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  }
  if(['radar','analise','criacao'].includes(state.tab))root.append(btn('Mais registros de ações',()=>run(async()=>{state.actOffset+=50;await load(false);}),'btn ghost'));
  }
- await load();check();render();
+ await Promise.all([load(),atualizarIA()]);check();render();
 }

@@ -29,9 +29,9 @@ const p=await b.newPage({acceptDownloads:true});const errors=[];p.on('pageerror'
 await p.addScriptTag({url:'/src/documentos.js'});
 await p.evaluate(async()=>{
 const {mountEstrategia}=await import('/src/estrategia-view.mjs');const {normalizar}=await import('/src/estrategia-core.mjs');
-window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};
+window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};window.byok=true;window.iaChamadas=0;
 const db=window.db;const originals=new Map();const u={id:'g',tenantId:'t',papel:'gestor'};
-const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='documentos'?{hash_texto:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.dados.texto))),b=>b.toString(16).padStart(2,'0')).join('')}:{}),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaArquivo:async(path,file)=>{if(file){originals.set(path,file);return {ok:true}}if(!originals.has(path))throw Error('Original inexistente');return originals.get(path)},estrategiaIA:async a=>{if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
+const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='documentos'?{hash_texto:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.dados.texto))),b=>b.toString(16).padStart(2,'0')).join('')}:{}),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaArquivo:async(path,file)=>{if(file){originals.set(path,file);return {ok:true}}if(!originals.has(path))throw Error('Original inexistente');return originals.get(path)},estrategiaStatusIA:async()=>({modo:window.byok?'byok':'desativado',tem_segredo:window.byok}),estrategiaIndicadores:async()=>({total:0,inicio:'2026-09-21',fim:'2026-12-21',etapas:[],campanhas:[]}),estrategiaIA:async a=>{window.iaChamadas++;if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
 window.remount=()=>mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>window.IADDocumentos});await window.remount();
 });
 await p.getByRole('button',{name:'Atas e conhecimento'}).click();
@@ -75,6 +75,20 @@ assert.equal(await p.evaluate(()=>db.documentos.length),3);
 await p.evaluate(()=>window.remount());
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 for(const f of files)await p.getByRole('heading',{name:f.name,exact:true}).waitFor();
+await p.evaluate(()=>{window.byok=false;window.iaChamadas=0;return window.remount()});
+await p.getByText('IA indisponível: configure a chave própria da empresa',{exact:false}).waitFor();
+await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+await p.getByRole('button',{name:'Analisar com IA',exact:true}).first().click();
+await p.getByText('Cadastre a chave de IA própria da empresa',{exact:false}).waitFor();
+assert.equal(await p.evaluate(()=>window.iaChamadas),0);
+await p.getByRole('button',{name:'Prospecção e pipeline',exact:true}).click();
+await p.getByRole('button',{name:'Consultar indicadores',exact:true}).click();
+await p.getByText('Indicadores atualizados.',{exact:true}).waitFor();
+await p.getByRole('button',{name:'MLV Canvas',exact:true}).click();
+await p.getByRole('button',{name:'Gravar rascunho',exact:true}).click();
+await p.getByText('Rascunho gravado.',{exact:true}).waitFor();
+assert.equal(await p.evaluate(()=>window.iaChamadas),0);
 assert.deepEqual(errors,[]);
+console.log('PASS: sem BYOK, zero chamadas de IA; atas, indicadores e rascunhos disponíveis.');
 console.log('PASS: Chromium real, serviços simulados; ata, MLV, aprovação, criação, proteção XSS.');
 }finally{await b?.close();if(dir)await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
