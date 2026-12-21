@@ -17,6 +17,40 @@ export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
  const texto=str(x.texto);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
 }
+// Mantém o cursor legado e checkpoints independentes por documento.
+function cursorValido(x){
+ x=obj(x);const total=Math.max(0,Math.floor(Number(x.total)||0)),fim=Math.min(total,Math.max(0,Math.floor(Number(x.fim)||0)));
+ return {fim,total,completo:total>0&&fim===total&&x.completo===true};
+}
+function normalizarProcessamento(x){
+ x=obj(x);const documento=str(x.documento,80),cursor=cursorValido(x),entradas=new Map();
+ for(const [id,v] of Object.entries(obj(x.documentos)).slice(-1000))if(/^[a-zA-Z0-9_-]{1,80}$/.test(id))entradas.set(id,cursorValido(v));
+ if(documento&&/^[a-zA-Z0-9_-]{1,80}$/.test(documento)){entradas.delete(documento);entradas.set(documento,cursor);}
+ return {documento,...cursor,documentos:Object.fromEntries([...entradas].slice(-1000))};
+}
+export function lerProcessamento(x,id,total){
+ const p=normalizarProcessamento(x),c=Object.hasOwn(p.documentos,id)?p.documentos[id]:null;
+ return c&&c.total===total?c:{fim:0,total,completo:false};
+}
+export function marcarProcessamento(x,id,fim,total){
+ const p=normalizarProcessamento(x);return normalizarProcessamento({...p,documento:id,fim,total,completo:fim===total});
+}
+// Uma recuperação limitada ao caso de resposta inválida. Recusas da API
+// continuam sendo informadas sem repetir nem trocar de chave/provedor.
+export async function obterJSONEstrategico(chamar,parse,validar=()=>true){
+ for(let tentativa=0;tentativa<2;tentativa++){
+  const raw=await chamar(tentativa===1);
+  let json=null;try{json=parse(raw);}catch{}
+  if(json&&typeof json==='object'&&!Array.isArray(json)&&validar(json))return json;
+ }
+ throw Error('A IA não devolveu JSON estratégico válido após uma nova tentativa. Os resultados já gravados permanecem; tente analisar novamente. Nada foi aprovado.');
+}
+export function validarPropostaIA(x){
+ const grupos=['mlv','challenger'];
+ if(!grupos.some(g=>Object.hasOwn(x,g))&&!Object.hasOwn(x,'teses'))return false;
+ for(const g of grupos)if(Object.hasOwn(x,g)&&(x[g]===null||typeof x[g]!=='object'||Array.isArray(x[g])||Object.entries(x[g]).some(([id,v])=>!(g==='mlv'?MLV:CHALLENGER).some(b=>b[0]===id)||!v||typeof v!=='object'||Array.isArray(v)||typeof v.texto!=='string')))return false;
+ return !Object.hasOwn(x,'teses')||(Array.isArray(x.teses)&&x.teses.every(t=>t&&typeof t==='object'&&!Array.isArray(t)&&typeof t.titulo==='string'&&t.titulo.trim()));
+}
 export function normalizar(x){
  x=obj(x);const blocos=(lista,m)=>Object.fromEntries(lista.map(b=>[b[0],normalizarCampo(obj(m)[b[0]])]));
  return {mlv:blocos(MLV,x.mlv),challenger:blocos(CHALLENGER,x.challenger),
@@ -26,7 +60,7 @@ export function normalizar(x){
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:{documento:str(x.processamento?.documento,80),fim:Math.max(0,Math.floor(Number(x.processamento?.fim)||0)),total:Math.max(0,Math.floor(Number(x.processamento?.total)||0)),completo:x.processamento?.completo===true}};
+ processamento:normalizarProcessamento(x.processamento)};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];
