@@ -146,6 +146,44 @@ export const CODIGO_COBERTURA='IA_COBERTURA_INCOMPLETA';
 const schemaStr={type:'string'};
 const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 
+// Consolidação interdocumental com referências do inventário.
+export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr}})}});
+export function prepararConsolidacao(base,destinos){
+ const s=normalizar(base),retirados=new Set(s.documentos_removidos),blocos=[],fontes={};
+ for(const destino of [...new Set(Array.isArray(destinos)?destinos:[])]){
+  if(!DESTINOS.includes(destino))continue;
+  const [g,id]=destino.split(':'),antigo=s[g][id];
+  if(antigo.estado!=='P'||(antigo.texto&&!antigo.evidencias.length))continue;
+  const itens=[];
+  for(const [doc,k] of Object.entries(s.conhecimento)){
+   if(retirados.has(doc))continue;
+   for(let i=0;i<k.itens.length;i++){
+    const it=k.itens[i];if(!it.destinos.includes(destino)||!textoInformativo(it.texto)||!it.evidencias.some(ev=>ev.documento===doc))continue;
+    const chave=doc+':'+i;itens.push({id:chave,documento:k.titulo,tipo_documento:k.tipo,tema:it.tema,campanha:it.campanha,categoria:it.categoria,natureza:it.tipo,texto:it.texto});
+    fontes[chave]={tipo:it.tipo,evidencias:it.evidencias.filter(ev=>ev.documento===doc)};
+   }
+  }
+  if(itens.length)blocos.push({destino,atual:antigo.texto,pendencia_atual:antigo.pendencia,itens});
+ }
+ return {blocos,fontes};
+}
+export function aplicarConsolidacao(base,preparado,resposta){
+ const s=normalizar(base),confirmados=[],pendencias=[];
+ if(!Array.isArray(resposta?.blocos))return {conteudo:s,confirmados,pendencias:['Resposta de consolidação inválida.']};
+ for(const p of preparado.blocos){
+  const [g,id]=p.destino.split(':'),b=s[g][id];
+  if(b.estado!=='P'||(b.texto&&!b.evidencias.length))continue;
+  const matches=resposta.blocos.filter(r=>r?.destino===p.destino),r=matches[0];
+  const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]);
+  if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>20000||!TIPOS.includes(r.tipo)||[...esperados].some(k=>!ids.has(k))||[...ids].some(k=>!esperados.has(k))){
+   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes; conteúdo anterior preservado.');continue;
+  }
+  const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
+  const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
+  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:[b.pendencia,r.pendencia].filter(Boolean).join(' | '),evidencias:[...ev.values()]});confirmados.push(p.destino);
+ }
+ return {conteudo:s,confirmados,pendencias};
+}
 export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
  blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
  teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
@@ -175,7 +213,7 @@ export const SCHEMA_LEITURA_DOCUMENTAL=schemaObj({
  classificacao:schemaObj({tipo:{type:'string',enum:TIPOS_DOCUMENTO},finalidade:schemaStr,grupos_completos:{type:'array',items:{type:'string',enum:['mlv','challenger']}}}),
  cobertura:{type:'array',items:schemaObj({id:schemaStr,estado:{type:'string',enum:estadosUnidade},justificativa:schemaStr})},
  itens:{type:'array',items:schemaObj({categoria:{type:'string',enum:CATEGORIAS_CONHECIMENTO},tema:schemaStr,campanha:schemaStr,codigo:schemaStr,texto:schemaStr,tipo:{type:'string',enum:TIPOS},origens:{type:'array',items:schemaStr},destinos:{type:'array',items:{type:'string',enum:DESTINOS}}})},
- teses:{type:'array',items:schemaObj({...Object.fromEntries(Object.entries(SCHEMA_PROPOSTA_ESTRATEGICA.properties.teses.items.properties).filter(([k])=>k!=='evidencias')),origens:{type:'array',items:schemaStr}})}
+ teses:{type:'array',items:schemaObj({...Object.fromEntries(Object.entries(SCHEMA_PROPOSTA_ESTRATEGICA.properties.teses.items.properties).filter(([k])=>k!=='evidencias')),campanha:schemaStr,origens:{type:'array',items:schemaStr}})}
 });
 export function unidadesLeitura(fonte){
  if(typeof fonte!=='string'||!fonte.length)return [];
@@ -310,7 +348,9 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   if(!t||!ids.length||!evidencia(ids).length||!textoInformativo(t.titulo)){diagnostico('TESE_SEM_TITULO_OU_FONTE',campo,ids);continue;}
   if(!Array.isArray(t.origens)||t.origens.some(id=>!porId.has(id)))diagnostico('ORIGEM_INVALIDA',campo+'.origens',ids);
   const etapas=Array.isArray(t.etapas)?t.etapas:[],coreografia=Array.isArray(t.coreografia)?t.coreografia:[];
-  const tese=normalizar({teses:[{...t,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
+  const literal=evidencia(ids).map(e=>e.trecho).join('\n'),candidato=codigoCampanha(t.campanha||t.titulo),codigo=/^C\d{2,4}$/.test(candidato)?candidato:'';
+  const campanha=codigo&&(new RegExp('\\b'+codigo+'\\b','i').test(literal)||codigoCampanha(secaoAnterior)===codigo)?codigo:'';
+  const tese=normalizar({teses:[{...t,campanha,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
   if(!tese){diagnostico('TESE_INVALIDA',campo,ids);continue;}
   // Ausência de etapas não é erro de leitura. A tese permanece rascunho;
   // o material original é preservado no inventário até a consolidação.
@@ -318,7 +358,7 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   if(etapas.length>9||coreografia.length>6||[...etapas,...coreografia].some(s=>typeof s!=='string'))diagnostico('TESE_ETAPAS_AMBIGUAS',campo,ids);
   teses.push(tese);ids.forEach(id=>usados.add(id));
   const resumo=[t.titulo,...etapas.filter(s=>typeof s==='string'&&s.trim()),...coreografia.filter(s=>typeof s==='string'&&s.trim())].join(' | ');
-  itens.push(normalizarItem({categoria:'tese',tema:t.titulo,campanha:'',codigo:'',texto:resumo.length<=12000?resumo:t.titulo,tipo:'hipotese',destinos:[],evidencias:evidencia(ids)}));
+  itens.push(normalizarItem({categoria:'tese',tema:t.titulo,campanha:tese.campanha,codigo:'',texto:resumo.length<=12000?resumo:t.titulo,tipo:'hipotese',destinos:[],evidencias:evidencia(ids)}));
   if(resumo.length>12000)diagnostico('TESE_RESUMO_EXTENSO',campo,ids);
  }
  // Pesquisas explicitamente escritas são preservadas de forma determinística.
@@ -496,7 +536,7 @@ export function textoCampanha(x){
 /** @param {Record<string, unknown>} [schema] @param {string} [modelo] */
 export function parametrosJSONClaude(schema,modelo=''){
  if(!schema)return {};
- const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
+ const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL||schema===SCHEMA_CONSOLIDACAO)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
  return {output_config:{format:{type:'json_schema',schema},...(leitura?{effort:'high'}:{})},...(leitura?{thinking:{type:'between_tools'}}:{})};
 }
 export class LimiteSaidaEstrategica extends Error{
@@ -569,7 +609,7 @@ export function validarPropostaIA(x){
 export function normalizar(x){
  x=obj(x);const blocos=(lista,m)=>Object.fromEntries(lista.map(b=>[b[0],normalizarCampo(obj(m)[b[0]])]));
  return {mlv:blocos(MLV,x.mlv),challenger:blocos(CHALLENGER,x.challenger),
- teses:Array.isArray(x.teses)?x.teses.map(t=>({titulo:str(t?.titulo,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
+ teses:Array.isArray(x.teses)?x.teses.map(t=>({titulo:str(t?.titulo,200),campanha:str(t?.campanha,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
  etapas:TESE.map((_,i)=>str(t?.etapas?.[i],1500)),coreografia:COREOGRAFIA.map((_,i)=>str(t?.coreografia?.[i],1500)),
  decisao:str(t?.decisao,1500),mapa:Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,str(t?.mapa?.[k],300)])),
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
@@ -595,9 +635,9 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  // Uma tese existente aprovada não é substituída automaticamente. Sugestões novas ficam pendentes.
  for(const tese of p.teses){
   tese.evidencias=tese.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
-  const i=out.teses.findIndex(t=>t.titulo.toLowerCase()===tese.titulo.toLowerCase());
+  const i=out.teses.findIndex(t=>tese.campanha&&t.campanha?tese.campanha===t.campanha:t.titulo.toLowerCase()===tese.titulo.toLowerCase());
   if(i<0){out.teses.push({...tese,estado:'P'});continue;}
-  const old=out.teses[i],novo={...old};for(const k of ['oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
+  const old=out.teses[i],novo={...old};for(const k of ['campanha','oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
   for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);
   novo.mapa={...old.mapa};for(const k of Object.keys(novo.mapa))if(tese.mapa[k])novo.mapa[k]=tese.mapa[k];
   if(JSON.stringify(novo)!==JSON.stringify(old)){novo.evidencias=[...old.evidencias,...tese.evidencias].slice(-12);novo.estado='P';out.teses[i]=novo;}
