@@ -32,8 +32,8 @@ export function lerProcessamento(x,id,total){
  const p=normalizarProcessamento(x),c=Object.hasOwn(p.documentos,id)?p.documentos[id]:null;
  return c&&c.total===total?c:{fim:0,total,completo:false};
 }
-export function marcarProcessamento(x,id,fim,total){
- const p=normalizarProcessamento(x);return normalizarProcessamento({...p,documento:id,fim,total,completo:fim===total});
+export function marcarProcessamento(x,id,fim,total,confirmado=true){
+ const p=normalizarProcessamento(x);return normalizarProcessamento({...p,documento:id,fim,total,completo:fim===total&&confirmado});
 }
 // Uma recuperação limitada ao caso de resposta inválida. Recusas da API
 // continuam sendo informadas sem repetir nem trocar de chave/provedor.
@@ -48,8 +48,10 @@ export async function obterJSONEstrategico(chamar,parse,validar=(_x)=>true){
   let json=null;try{json=parse(raw);}catch{}
   if(json&&typeof json==='object'&&!Array.isArray(json)&&validar(json))return json;
  }
- throw Error('A IA não devolveu JSON estratégico válido após uma nova tentativa. Os resultados já gravados permanecem; tente analisar novamente. Nada foi aprovado.');
+ throw new RespostaEstrategicaInvalida();
 }
+export class RespostaEstrategicaInvalida extends Error{constructor(){super('A IA não devolveu JSON estratégico válido após uma nova tentativa. Os resultados já gravados permanecem; tente analisar novamente. Nada foi aprovado.');this.name='RespostaEstrategicaInvalida';}}
+export const CODIGO_COBERTURA='IA_COBERTURA_INCOMPLETA';
 // Contrato de extração com lista de blocos, sem chaves dinâmicas geradas pela IA.
 const schemaStr={type:'string'};
 const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
@@ -68,11 +70,87 @@ export const SCHEMA_CONHECIMENTO=schemaObj({
  itens:{type:'array',items:schemaObj({categoria:{type:'string',enum:CATEGORIAS_CONHECIMENTO},tema:schemaStr,campanha:schemaStr,codigo:schemaStr,texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr}})},
  sem_informacao:schemaStr
 });
+// Leitura semântica universal: a fonte é uma sequência de unidades numeradas
+// pelo servidor. A IA classifica e relaciona cada informação, sem precisar
+// reproduzir o texto original ou conhecer o formato de redação do cliente.
+const DESTINOS=[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])];
+const destinosValidos=x=>Array.isArray(x)&&x.every(d=>DESTINOS.includes(d));
+const estadosUnidade=['extraida','sem_relevancia','pendente'];
+const gruposCompletos=x=>Array.isArray(x)?[...new Set(x.filter(g=>['mlv','challenger'].includes(g)))]:[];
+const canonTexto=s=>String(s||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g,' ').trim();
+export function textoInformativo(s){
+ return typeof s==='string'&&!!canonTexto(s)&&! /^(?:generico|generica|informacao nao especificada|informacao|texto|tema|orientacao|conteudo|sem dados|nao informado|nao se aplica|a definir|a confirmar|pendente|n a|nd|xxx|teste|placeholder|tbd)$/.test(canonTexto(s));
+}
+export const SCHEMA_LEITURA_DOCUMENTAL=schemaObj({
+ classificacao:schemaObj({tipo:{type:'string',enum:TIPOS_DOCUMENTO},finalidade:schemaStr,grupos_completos:{type:'array',items:{type:'string',enum:['mlv','challenger']}}}),
+ cobertura:{type:'array',items:schemaObj({id:schemaStr,estado:{type:'string',enum:estadosUnidade},justificativa:schemaStr})},
+ itens:{type:'array',items:schemaObj({categoria:{type:'string',enum:CATEGORIAS_CONHECIMENTO},tema:schemaStr,campanha:schemaStr,codigo:schemaStr,texto:schemaStr,tipo:{type:'string',enum:TIPOS},origens:{type:'array',items:schemaStr},destinos:{type:'array',items:{type:'string',enum:DESTINOS}}})},
+ teses:{type:'array',items:schemaObj({...Object.fromEntries(Object.entries(SCHEMA_PROPOSTA_ESTRATEGICA.properties.teses.items.properties).filter(([k])=>k!=='evidencias')),origens:{type:'array',items:schemaStr}})}
+});
+export function unidadesLeitura(fonte){
+ if(typeof fonte!=='string'||!fonte.length)return [];
+ const out=[];for(let p=0;p<fonte.length;){
+ let q=Math.min(p+700,fonte.length);
+ if(q<fonte.length){const nl=fonte.lastIndexOf('\n',q-1);if(nl>=p+300)q=nl+1;else{const corte=fonte.lastIndexOf(' ',q-1);if(corte>=p+350)q=corte+1;}if(/[\uD800-\uDBFF]/.test(fonte[q-1]))q--;}
+ out.push({id:'u'+(out.length+1),inicio:p,fim:q,texto:fonte.slice(p,q)});p=q;
+ }return out;
+}
+function normalizarUnidades(x){
+ return Array.isArray(x)?x.filter(u=>Number.isInteger(u?.inicio)&&Number.isInteger(u?.fim)&&u.inicio>=0&&u.fim>u.inicio&&estadosUnidade.includes(u.estado)).map(u=>({inicio:u.inicio,fim:u.fim,estado:u.estado,justificativa:str(u.justificativa,800)})):[];
+}
+/** @param {any} x @param {string} documento @param {string} fonte @param {string} [secaoAnterior] */
+export function converterLeituraDocumental(x,documento,fonte,secaoAnterior=''){
+ const cls=x?.classificacao;
+ if(!cls||!TIPOS_DOCUMENTO.includes(cls.tipo)||!textoInformativo(cls.finalidade)||!Array.isArray(cls.grupos_completos)||cls.grupos_completos.some(g=>!['mlv','challenger'].includes(g))||!Array.isArray(x.cobertura)||!Array.isArray(x.itens)||!Array.isArray(x.teses))return null;
+ const unidades=unidadesLeitura(fonte),porId=new Map(unidades.map(u=>[u.id,u])),cobertura=new Map(),usados=new Set();
+ for(const u of x.cobertura){if(!u||!porId.has(u.id)||cobertura.has(u.id)||!estadosUnidade.includes(u.estado)||typeof u.justificativa!=='string'||(u.estado!=='extraida'&&!textoInformativo(u.justificativa)))return null;cobertura.set(u.id,u);}
+ if(cobertura.size!==unidades.length)return null;
+ const fontes=ids=>Array.isArray(ids)&&ids.length>0&&new Set(ids).size===ids.length&&ids.every(id=>porId.has(id))?ids.map(id=>porId.get(id)):null;
+ const cita=us=>us.map(u=>u.texto.trim()).filter(Boolean);
+ const itens=[],blocos=new Map(),codigos=new Map();
+ for(const i of x.itens){
+ const us=fontes(i?.origens);
+ if(!i||!us||!CATEGORIAS_CONHECIMENTO.includes(i.categoria)||!TIPOS.includes(i.tipo)||!['tema','campanha','codigo','texto'].every(k=>typeof i[k]==='string')||!textoInformativo(i.texto)||i.texto.length>12000||!destinosValidos(i.destinos)||!cita(us).length)return null;
+ const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^C\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
+ const id=String(codigo).trim().toUpperCase(),marcador=/^(C\d{2,4})-(MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)$/.exec(id);
+ if(marcador){const cat=marcador[2].startsWith('MSG-')?'mensagem':/^P0/.test(marcador[2])?'post':'pesquisa';if(i.categoria!==cat||codigoCampanha(i.campanha)!==marcador[1])return null;}
+ if(id&&marcadoresFonte(fonte,secaoAnterior).includes(id)){
+  const ancorado=us.some(u=>marcadoresFonte(u.texto,secaoDocumento(fonte.slice(0,u.inicio))||secaoAnterior).includes(id)||u.texto.toUpperCase().includes(id));
+  if(!ancorado)return null;
+  const chave=canonTexto(i.texto);if([...codigos].some(([k,val])=>k!==id&&val===chave))return null;codigos.set(id,chave);
+ }
+ const it={...i,codigo,evidencias:cita(us),destinos:[...new Set(i.destinos)]};itens.push(it);i.origens.forEach(id=>usados.add(id));
+ for(const d of it.destinos){const a=blocos.get(d)||[];a.push(it);blocos.set(d,a);}
+ }
+ const teses=[];
+ for(const t of x.teses){const us=fontes(t?.origens);if(!us||!cita(us).length||!textoInformativo(t.titulo))return null;const {origens,...tese}=t;teses.push({...tese,evidencias:cita(us)});origens.forEach(id=>usados.add(id));}
+ // Um trecho só é declarado extraído se existe conhecimento associado.
+ // "Sem relevância" não pode ocultar uma origem usada em outra saída.
+ for(const u of unidades){const s=cobertura.get(u.id);if((s.estado==='extraida')!==usados.has(u.id)&&s.estado!=='pendente')return null;}
+ const propostas=[...blocos].map(([d,a])=>{const [grupo,id]=d.split(':');return {grupo,id,texto:[...new Set(a.map(i=>i.texto))].join('\n\n'),tipo:a.every(i=>i.tipo===a[0].tipo)?a[0].tipo:'hipotese',pendencia:a.filter(i=>i.tipo==='pendencia').map(i=>i.texto).join('; ').slice(0,1000),evidencias:[...new Set(a.flatMap(i=>i.evidencias))]};});
+ const antigo={classificacao:cls,blocos:propostas,teses,itens,sem_informacao:itens.length?'':x.cobertura.map(u=>u.justificativa).filter(Boolean).join('; ')||'Teses extraídas'};
+ const p=converterConhecimento(antigo,documento,fonte,secaoAnterior);if(!p)return null;
+ return {...p,extracao:{...p.extracao,grupos_completos:gruposCompletos(cls.grupos_completos),unidades:unidades.map(u=>({...cobertura.get(u.id),inicio:u.inicio,fim:u.fim}))}};
+}
+// Cobertura de leitura não significa completude estratégica. Um documento
+// complementar pode preencher um único bloco. Somente o escopo integral
+// expressamente identificado exige todos os blocos daquele método.
+export function avaliarDocumento(base,id,total){
+ const d=normalizar(base).conhecimento[id],pendencias=[];
+ if(!d)return {ok:false,pendencias:['Inventário documental ausente.'],caracteres:0};
+ let cursor=0;const unidades=d.trechos.flatMap(t=>t.unidades||[]).sort((a,b)=>a.inicio-b.inicio);
+ for(const u of unidades){if(u.inicio!==cursor||u.fim>total){pendencias.push('Cobertura de leitura descontínua.');break;}cursor=u.fim;if(u.estado==='pendente')pendencias.push('Passagem '+u.inicio+'–'+u.fim+': '+u.justificativa);}
+ if(cursor!==total)pendencias.push('Leitura conferida de '+cursor+' / '+total+' caracteres.');
+ if(!d.itens.length)pendencias.push('Nenhum conhecimento estratégico extraído; revisar relevância do documento.');
+ const destinos=new Set(d.itens.filter(i=>textoInformativo(i.texto)).flatMap(i=>i.destinos||[]));
+ for(const g of d.grupos_completos||[]){const faltam=(g==='mlv'?MLV:CHALLENGER).filter(b=>!destinos.has(g+':'+b[0])).map(b=>b[0]+' '+b[b.length-1]);if(faltam.length)pendencias.push('Escopo integral '+g.toUpperCase()+' incompleto: '+faltam.join(', '));}
+ return {ok:pendencias.length===0,pendencias,caracteres:cursor};
+}
 function normalizarItem(x){
- x=obj(x);return {categoria:CATEGORIAS_CONHECIMENTO.includes(x.categoria)?x.categoria:'outro',tema:str(x.tema,300),campanha:str(x.campanha,200),codigo:str(x.codigo,100),expressao:str(x.expressao,12000),texto:str(x.texto,12000),tipo:TIPOS.includes(x.tipo)?x.tipo:'hipotese',evidencias:normalizarCampo({evidencias:x.evidencias}).evidencias};
+ x=obj(x);return {categoria:CATEGORIAS_CONHECIMENTO.includes(x.categoria)?x.categoria:'outro',tema:str(x.tema,300),campanha:str(x.campanha,200),codigo:str(x.codigo,100),expressao:str(x.expressao,12000),texto:str(x.texto,12000),destinos:destinosValidos(x.destinos)?[...new Set(x.destinos)]:[],tipo:TIPOS.includes(x.tipo)?x.tipo:'hipotese',evidencias:normalizarCampo({evidencias:x.evidencias}).evidencias};
 }
 function normalizarConhecimento(x){
- return Object.fromEntries(Object.entries(obj(x)).filter(([id,d])=>/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&d&&typeof d==='object').map(([id,d])=>[id,{titulo:str(d.titulo,300),tipo:TIPOS_DOCUMENTO.includes(d.tipo)?d.tipo:'outro',finalidade:str(d.finalidade,2000),validado:d.validado===true,itens:Array.isArray(d.itens)?d.itens.map(normalizarItem).filter(i=>i.texto):[],trechos:Array.isArray(d.trechos)?d.trechos.filter(p=>Number.isInteger(p.inicio)&&Number.isInteger(p.fim)&&p.inicio>=0&&p.fim>p.inicio).map(p=>({inicio:p.inicio,fim:p.fim,sem_informacao:str(p.sem_informacao,1000)})):[]}]));
+ return Object.fromEntries(Object.entries(obj(x)).filter(([id,d])=>/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&d&&typeof d==='object').map(([id,d])=>[id,{titulo:str(d.titulo,300),tipo:TIPOS_DOCUMENTO.includes(d.tipo)?d.tipo:'outro',finalidade:str(d.finalidade,2000),grupos_completos:gruposCompletos(d.grupos_completos),validado:d.validado===true,itens:Array.isArray(d.itens)?d.itens.map(normalizarItem).filter(i=>i.texto):[],trechos:Array.isArray(d.trechos)?d.trechos.filter(p=>Number.isInteger(p.inicio)&&Number.isInteger(p.fim)&&p.inicio>=0&&p.fim>p.inicio).map(p=>({inicio:p.inicio,fim:p.fim,sem_informacao:str(p.sem_informacao,1000),unidades:normalizarUnidades(p.unidades)})):[]}]));
 }
 /** @param {any} x @param {string} documento @param {string} fonte @param {string} [secaoAnterior] */
 export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
@@ -98,11 +176,11 @@ export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
 }
 export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim){
  const out=normalizar(base),old=out.conhecimento[documento]||{itens:[],trechos:[],validado:false};
- const key=i=>JSON.stringify([i.categoria,i.campanha,i.codigo,i.tema,i.texto,i.tipo]);
+ const key=i=>JSON.stringify([i.categoria,i.campanha,i.codigo,i.tema,i.texto,i.tipo,i.destinos||[]]);
  const items=new Map(old.itens.map(i=>[key(i),i]));
  for(const i of extracao.itens){const k=key(i),prior=items.get(k);if(prior){const ev=new Map([...prior.evidencias,...i.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));items.set(k,{...prior,evidencias:[...ev.values()]});}else items.set(k,i);}
- const trechos=old.trechos.filter(p=>p.inicio!==inicio||p.fim!==fim);
- out.conhecimento[documento]={titulo,tipo:extracao.tipo,finalidade:extracao.finalidade,validado:false,itens:[...items.values()],trechos:[...trechos,{inicio,fim,sem_informacao:extracao.sem_informacao}].sort((a,b)=>a.inicio-b.inicio)};
+ const trechos=old.trechos.filter(p=>p.fim<=inicio||p.inicio>=fim);
+ out.conhecimento[documento]={titulo,tipo:extracao.tipo,finalidade:extracao.finalidade,grupos_completos:gruposCompletos([...(old.grupos_completos||[]),...(extracao.grupos_completos||[])]),validado:false,itens:[...items.values()],trechos:[...trechos,{inicio,fim,sem_informacao:extracao.sem_informacao,unidades:(extracao.unidades||[]).map(u=>({...u,inicio:u.inicio+inicio,fim:u.fim+inicio}))}].sort((a,b)=>a.inicio-b.inicio)};
  return normalizar(out);
 }
 export function documentosValidados(x){return Object.fromEntries(Object.entries(normalizar(x).conhecimento).filter(([,d])=>d.validado));}
@@ -147,9 +225,9 @@ export const POST_IDS=['POST-01','POST-02','POST-03','POST-04','POST-05'];
 const entradaCampanha=ids=>({type:'array',items:schemaObj({id:{type:'string',enum:ids},tema:schemaStr,objetivo:schemaStr,orientacao:schemaStr,cta:schemaStr})});
 export const SCHEMA_CAMPANHA=schemaObj({titulo:schemaStr,objetivo:schemaStr,oferta:schemaStr,prioridade:schemaStr,icp:schemaStr,exclusoes:schemaStr,personas:schemaObj({A:schemaStr,B:schemaStr,C:schemaStr}),pesquisas:{type:'array',items:schemaObj({codigo:schemaStr,campo:schemaStr,expressao:schemaStr,filtros:schemaStr})},tese:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},mapa:schemaStr,cna:schemaStr,mensagens:entradaCampanha(MSG_IDS),posts:entradaCampanha(POST_IDS),cadencia:schemaStr,indicadores:schemaStr,pendencias:{type:'array',items:schemaStr}});
 export function validarCampanha(x){
- const texto=v=>typeof v==='string'&&v.trim().length>0;
- const seq=(a,ids)=>Array.isArray(a)&&a.length===ids.length&&ids.every(id=>a.filter(v=>v?.id===id&&['tema','objetivo','orientacao','cta'].every(k=>texto(v[k]))).length===1);
- return !!(x&&['titulo','objetivo','oferta','prioridade','icp','exclusoes','mapa','cna','cadencia','indicadores'].every(k=>texto(x[k]))&&['A','B','C'].every(k=>texto(x.personas?.[k]))&&Array.isArray(x.pesquisas)&&x.pesquisas.length&&x.pesquisas.every(p=>['codigo','campo','expressao','filtros'].every(k=>texto(p?.[k])))&&new Set(x.pesquisas.map(p=>p.codigo.trim().toUpperCase())).size===x.pesquisas.length&&Array.isArray(x.tese)&&x.tese.length===9&&x.tese.every(texto)&&Array.isArray(x.coreografia)&&x.coreografia.length===6&&x.coreografia.every(texto)&&seq(x.mensagens,MSG_IDS)&&seq(x.posts,POST_IDS)&&Array.isArray(x.pendencias)&&x.pendencias.every(v=>typeof v==='string'));
+ const texto=textoInformativo,distintos=a=>new Set(a.map(canonTexto)).size===a.length;
+ const seq=(a,ids)=>Array.isArray(a)&&a.length===ids.length&&ids.every(id=>a.filter(v=>v?.id===id&&['tema','objetivo','orientacao','cta'].every(k=>texto(v[k]))).length===1)&&distintos(a.map(v=>v.tema))&&distintos(a.map(v=>v.orientacao));
+ return !!(x&&['titulo','objetivo','oferta','prioridade','icp','exclusoes','mapa','cna','cadencia','indicadores'].every(k=>texto(x[k]))&&['A','B','C'].every(k=>texto(x.personas?.[k]))&&Array.isArray(x.pesquisas)&&x.pesquisas.length&&x.pesquisas.every(p=>['codigo','campo','expressao','filtros'].every(k=>texto(p?.[k])))&&new Set(x.pesquisas.map(p=>p.codigo.trim().toUpperCase())).size===x.pesquisas.length&&Array.isArray(x.tese)&&x.tese.length===9&&x.tese.every(texto)&&distintos(x.tese)&&Array.isArray(x.coreografia)&&x.coreografia.length===6&&x.coreografia.every(texto)&&distintos(x.coreografia)&&seq(x.mensagens,MSG_IDS)&&seq(x.posts,POST_IDS)&&Array.isArray(x.pendencias)&&x.pendencias.every(v=>typeof v==='string'));
 }
 // Preserva os identificadores e as expressões documentais verificáveis.
 export function preservarPesquisasCampanha(x,fontes){
@@ -176,7 +254,7 @@ export function textoCampanha(x){
 /** @param {Record<string, unknown>} [schema] @param {string} [modelo] */
 export function parametrosJSONClaude(schema,modelo=''){
  if(!schema)return {};
- const leitura=schema===SCHEMA_CONHECIMENTO&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
+ const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
  return {output_config:{format:{type:'json_schema',schema},...(leitura?{effort:'high'}:{})},...(leitura?{thinking:{type:'between_tools'}}:{})};
 }
 export class LimiteSaidaEstrategica extends Error{
@@ -234,7 +312,6 @@ export function converterPropostaEstruturada(x,documento){
   if(!b||!['mlv','challenger'].includes(b.grupo)||!(b.grupo==='mlv'?MLV:CHALLENGER).some(k=>k[0]===b.id)||typeof b.texto!=='string'||!TIPOS.includes(b.tipo)||typeof b.pendencia!=='string'||!ev(b.evidencias)||Object.hasOwn(out[b.grupo],b.id))return null;
   if(b.texto.trim())out[b.grupo][b.id]={texto:b.texto,tipo:b.tipo,estado:'P',pendencia:b.pendencia,evidencias:ev(b.evidencias)};
  }
- if(x.teses.length>6)return null;
  for(const t of x.teses){
   if(!t||!['titulo','oferta','segmento','persona','decisao'].every(k=>typeof t[k]==='string')||!t.titulo.trim()||!Array.isArray(t.etapas)||t.etapas.length!==9||!t.etapas.every(v=>typeof v==='string')||!Array.isArray(t.coreografia)||t.coreografia.length!==6||!t.coreografia.every(v=>typeof v==='string')||!t.mapa||!['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].every(k=>typeof t.mapa[k]==='string')||!ev(t.evidencias))return null;
   out.teses.push({...t,estado:'P',evidencias:ev(t.evidencias)});
@@ -250,7 +327,7 @@ export function validarPropostaIA(x){
 export function normalizar(x){
  x=obj(x);const blocos=(lista,m)=>Object.fromEntries(lista.map(b=>[b[0],normalizarCampo(obj(m)[b[0]])]));
  return {mlv:blocos(MLV,x.mlv),challenger:blocos(CHALLENGER,x.challenger),
- teses:Array.isArray(x.teses)?x.teses.slice(0,12).map(t=>({titulo:str(t?.titulo,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
+ teses:Array.isArray(x.teses)?x.teses.map(t=>({titulo:str(t?.titulo,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
  etapas:TESE.map((_,i)=>str(t?.etapas?.[i],1500)),coreografia:COREOGRAFIA.map((_,i)=>str(t?.coreografia?.[i],1500)),
  decisao:str(t?.decisao,1500),mapa:Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,str(t?.mapa?.[k],300)])),
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
@@ -277,7 +354,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  for(const tese of p.teses){
   tese.evidencias=tese.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
   const i=out.teses.findIndex(t=>t.titulo.toLowerCase()===tese.titulo.toLowerCase());
-  if(i<0){if(out.teses.length<12)out.teses.push({...tese,estado:'P'});continue;}
+  if(i<0){out.teses.push({...tese,estado:'P'});continue;}
   const old=out.teses[i],novo={...old};for(const k of ['oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
   for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);
   novo.mapa={...old.mapa};for(const k of Object.keys(novo.mapa))if(tese.mapa[k])novo.mapa[k]=tese.mapa[k];
