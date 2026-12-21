@@ -84,6 +84,7 @@ export function converterConhecimento(x,documento,fonte){
   itens.push(normalizarItem({...i,evidencias:i.evidencias.map(trecho=>({documento,trecho}))}));
  }
  if(!itens.length&&!x.sem_informacao.trim())return null;
+ if(coberturaFonte(fonte,itens).ausentes.length)return null;
  return {...p,extracao:{...x.classificacao,itens,sem_informacao:x.sem_informacao}};
 }
 export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim){
@@ -96,6 +97,29 @@ export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim
  return normalizar(out);
 }
 export function documentosValidados(x){return Object.fromEntries(Object.entries(normalizar(x).conhecimento).filter(([,d])=>d.validado));}
+// Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
+// à campanha sem depender de similaridade de nomes ou da posição no documento.
+export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^(C\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
+export function listarCampanhas(x){
+ const m=new Map();for(const d of Object.values(documentosValidados(x)))for(const i of d.itens){if(i.campanha){const k=codigoCampanha(i.campanha);if(!m.has(k)||i.categoria==='campanha')m.set(k,i.campanha.length>k.length?i.campanha:k);}}
+ return [...m].map(([id,titulo])=>({id,titulo})).sort((a,b)=>a.id.localeCompare(b.id));
+}
+export function selecionarFontesCampanha(x,alvo){
+ const id=codigoCampanha(alvo);
+ return Object.values(documentosValidados(x)).map(d=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.filter(i=>!i.campanha||codigoCampanha(i.campanha)===id)}));
+}
+// Os marcadores são um controle determinístico de cobertura, não um
+// julgamento semântico. Contabiliza cabeçalhos, não simples menções no texto.
+export function marcadoresFonte(texto){
+ const out=new Set();for(const line of String(texto||'').split(/\r?\n/)){
+ const m=line.trim().match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
+ if(m)out.add(m[1].toUpperCase().replace(/^MASTER /,'MASTER-'));
+ }return [...out];
+}
+export function coberturaFonte(texto,itens){
+ const esperados=marcadoresFonte(texto),registrados=new Set(itens.map(i=>String(i.codigo||'').trim().toUpperCase().replace(/^MASTER /,'MASTER-')));
+ return {esperados,ausentes:esperados.filter(k=>!registrados.has(k))};
+}
 export const MSG_IDS=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'];
 export const POST_IDS=['POST-01','POST-02','POST-03','POST-04','POST-05'];
 const entradaCampanha=ids=>({type:'array',items:schemaObj({id:{type:'string',enum:ids},tema:schemaStr,objetivo:schemaStr,orientacao:schemaStr,cta:schemaStr})});
