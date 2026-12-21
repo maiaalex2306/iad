@@ -1,20 +1,38 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { resolve, join } from 'node:path';
 import assert from 'node:assert/strict';
 const root=process.cwd();
+let dir;
+const sha=b=>createHash('sha256').update(b).digest('hex');
+async function fixtures(){
+ dir=await mkdtemp(join(tmpdir(),'iadqa-'));const pdf=join(dir,'ata-qa.pdf'),docx=join(dir,'ata-qa.docx'),d=join(dir,'word');
+ const stream='BT /F1 12 Tf 50 740 Td (ATA QA PDF. Decidimos atender industrias B2B. Problema: retrabalho no cadastro. Oferta: automacao de cadastro.) Tj ET\n';
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'endstream'];
+ let s='%PDF-1.4\n',off=[];objs.forEach((x,i)=>{off.push(Buffer.byteLength(s));s+=(i+1)+' 0 obj\n'+x+'\nendobj\n';});const pos=Buffer.byteLength(s);s+='xref\n0 6\n0000000000 65535 f \n'+off.map(x=>String(x).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pos+'\n%%EOF\n';await writeFile(pdf,s);
+ await mkdir(join(d,'word'),{recursive:true});await mkdir(join(d,'_rels'),{recursive:true});
+ await writeFile(join(d,'[Content_Types].xml'),'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+ await writeFile(join(d,'_rels','.rels'),'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+ await writeFile(join(d,'word','document.xml'),'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>ATA QA WORD. Decidimos priorizar gerentes de operacoes. Hipotese: reduzir retrabalho. Validar custo da nao acao com cliente.</w:t></w:r></w:p></w:body></w:document>');
+ execFileSync('zip',['-q','-r',docx,'[Content_Types].xml','_rels','word'],{cwd:d});return [{path:pdf,name:'ata-qa.pdf',text:'ATA QA PDF'},{path:docx,name:'ata-qa.docx',text:'ATA QA WORD'}];
+}
+
 const server=createServer(async(req,res)=>{try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html><html><head></head><body><main id="root"></main></body></html>');}const f=resolve(root,'.'+url.pathname);if(!f.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',f.endsWith('.css')?'text/css':'text/javascript');res.end(await readFile(f));}catch{res.writeHead(404);res.end();}});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let b;
 try{
 b=await chromium.launch({headless:true});
-const p=await b.newPage();const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:'+server.address().port);
+const p=await b.newPage({acceptDownloads:true});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:'+server.address().port);
+await p.addScriptTag({url:'/src/documentos.js'});
 await p.evaluate(async()=>{
 const {mountEstrategia}=await import('/src/estrategia-view.mjs');const {normalizar}=await import('/src/estrategia-core.mjs');
 window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};
-const db=window.db;const u={id:'g',tenantId:'t',papel:'gestor'};
-const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaIA:async a=>{if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
-await mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>({ler:async()=>''})});
+const db=window.db;const originals=new Map();const u={id:'g',tenantId:'t',papel:'gestor'};
+const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='documentos'?{hash_texto:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.dados.texto))),b=>b.toString(16).padStart(2,'0')).join('')}:{}),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaArquivo:async(path,file)=>{if(file){originals.set(path,file);return {ok:true}}if(!originals.has(path))throw Error('Original inexistente');return originals.get(path)},estrategiaIA:async a=>{if(a.acao==='construir'){const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
+window.remount=()=>mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>window.IADDocumentos});await window.remount();
 });
 await p.getByRole('button',{name:'Atas e conhecimento'}).click();
 await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Ata de teste');
@@ -35,6 +53,28 @@ await p.getByRole('button',{name:'Aprovar material editado'}).click();
 await p.getByText('Material aprovado. Não foi disparado.').waitFor();
 assert.equal(await p.evaluate(()=>db.revisoes.filter(r=>r.estado==='aprovado').length),1);
 assert.equal(await p.evaluate(()=>db.acoes.length),2);
+// Real PDF/DOCX parsers and browser upload/download; storage adapter is simulated.
+const files=await fixtures();
+for(const f of files){
+ await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+ await p.locator('input[type=file]').setInputFiles(f.path);
+ await p.getByText('Texto extraído; confira antes de registrar.').waitFor({timeout:15000});
+ assert.ok((await p.locator('textarea').first().inputValue()).includes(f.text),'Extração: '+f.name);
+ await p.getByRole('button',{name:'Registrar ata e original'}).click();
+ await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+ const card=p.locator('section.es-card').filter({has:p.getByRole('heading',{name:f.name,exact:true})});
+ await card.getByRole('button',{name:'Originais privados'}).click();
+ const down=p.getByRole('button',{name:'Baixar '+f.name,exact:true});await down.waitFor();
+ const pending=p.waitForEvent('download');await down.click();const d=await pending;
+ assert.equal(sha(await readFile(await d.path())),sha(await readFile(f.path)),f.name);
+ await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+ console.log('PASS: arquivo binário real '+f.name+'; extração e SHA-256 no download (adaptador Storage simulado).');
+}
+assert.equal(await p.evaluate(()=>db.anexos.length),2);
+assert.equal(await p.evaluate(()=>db.documentos.length),3);
+await p.evaluate(()=>window.remount());
+await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+for(const f of files)await p.getByRole('heading',{name:f.name,exact:true}).waitFor();
 assert.deepEqual(errors,[]);
 console.log('PASS: Chromium real, serviços simulados; ata, MLV, aprovação, criação, proteção XSS.');
-}finally{await b?.close();await new Promise(r=>server.close(r));}
+}finally{await b?.close();if(dir)await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
