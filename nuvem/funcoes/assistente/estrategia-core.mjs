@@ -74,17 +74,26 @@ function normalizarItem(x){
 function normalizarConhecimento(x){
  return Object.fromEntries(Object.entries(obj(x)).filter(([id,d])=>/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&d&&typeof d==='object').map(([id,d])=>[id,{titulo:str(d.titulo,300),tipo:TIPOS_DOCUMENTO.includes(d.tipo)?d.tipo:'outro',finalidade:str(d.finalidade,2000),validado:d.validado===true,itens:Array.isArray(d.itens)?d.itens.map(normalizarItem).filter(i=>i.texto):[],trechos:Array.isArray(d.trechos)?d.trechos.filter(p=>Number.isInteger(p.inicio)&&Number.isInteger(p.fim)&&p.inicio>=0&&p.fim>p.inicio).map(p=>({inicio:p.inicio,fim:p.fim,sem_informacao:str(p.sem_informacao,1000)})):[]}]));
 }
-/** @param {any} x @param {string} documento @param {string} fonte */
-export function converterConhecimento(x,documento,fonte){
+/** @param {any} x @param {string} documento @param {string} fonte @param {string} [secaoAnterior] */
+export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
  const p=converterPropostaEstruturada(x,documento);
  if(!p||!TIPOS_DOCUMENTO.includes(x.classificacao?.tipo)||typeof x.classificacao.finalidade!=='string'||!x.classificacao.finalidade.trim()||!Array.isArray(x.itens)||typeof x.sem_informacao!=='string')return null;
  const itens=[];
  for(const i of x.itens){
   if(!i||!CATEGORIAS_CONHECIMENTO.includes(i.categoria)||!TIPOS.includes(i.tipo)||!['tema','campanha','codigo','texto'].every(k=>typeof i[k]==='string')||!i.texto.trim()||i.texto.length>12000||!Array.isArray(i.evidencias)||!i.evidencias.length||!i.evidencias.every(s=>typeof s==='string'&&s.trim()&&s.length<=800&&fonte.includes(s)))return null;
-  itens.push(normalizarItem({...i,evidencias:i.evidencias.map(trecho=>({documento,trecho}))}));
+  const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^C\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
+  itens.push(normalizarItem({...i,codigo,evidencias:i.evidencias.map(trecho=>({documento,trecho}))}));
+ }
+ // Expressões explícitas são copiadas literalmente do documento, nunca
+ // reconstruídas pelo modelo. Complementam a interpretação sem outra chamada.
+ for(const p of pesquisasLiterais(fonte)){
+  const existente=itens.find(i=>i.codigo.toUpperCase()===p.codigo);
+  if(existente){if(!existente.texto.includes(p.expressao)){if(existente.texto.length+p.expressao.length+30>12000)return null;existente.texto+='\nExpressão original: '+p.expressao;}
+   if(!existente.evidencias.some(e=>e.trecho===p.expressao.slice(0,800)))existente.evidencias.push({documento,trecho:p.expressao.slice(0,800)});}
+  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:codigoCampanha(p.codigo).startsWith('C')?codigoCampanha(p.codigo):'',codigo:p.codigo,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
  }
  if(!itens.length&&!x.sem_informacao.trim())return null;
- if(coberturaFonte(fonte,itens).ausentes.length)return null;
+ if(coberturaFonte(fonte,itens,secaoAnterior).ausentes.length)return null;
  return {...p,extracao:{...x.classificacao,itens,sem_informacao:x.sem_informacao}};
 }
 export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim){
@@ -110,14 +119,27 @@ export function selecionarFontesCampanha(x,alvo){
 }
 // Os marcadores são um controle determinístico de cobertura, não um
 // julgamento semântico. Contabiliza cabeçalhos, não simples menções no texto.
-export function marcadoresFonte(texto){
- const out=new Set();for(const line of String(texto||'').split(/\r?\n/)){
- const m=line.trim().match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
+export function secaoDocumento(texto){
+ let secao='';for(const line of String(texto||'').split(/\r?\n/)){if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(line.trim()))secao=line.trim();else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(line.trim()))secao='';}return secao;
+}
+export function marcadoresFonte(texto,secaoAnterior=''){
+ const out=new Set();let secao=secaoAnterior;
+ for(const line of String(texto||'').split(/\r?\n/)){
+ const s=line.trim();if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(s))secao=s;else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(s))secao='';
+ const m=s.match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
  if(m)out.add(m[1].toUpperCase().replace(/^MASTER /,'MASTER-'));
+ const msg=s.match(/^MSG-(LIKE|CONECTA|0[1-5])$/i);if(msg&&/^C\d{2,4}\s*\/\s*04\b/i.test(secao))out.add(codigoCampanha(secao)+'-MSG-'+msg[1].toUpperCase());
  }return [...out];
 }
-export function coberturaFonte(texto,itens){
- const esperados=marcadoresFonte(texto),registrados=new Set(itens.map(i=>String(i.codigo||'').trim().toUpperCase().replace(/^MASTER /,'MASTER-')));
+export function pesquisasLiterais(texto){
+ const linhas=String(texto||'').split(/\r?\n/),out=[];for(let j=0;j<linhas.length-1;j++){
+ const m=linhas[j].trim().match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|\s*(.+)$/i);if(!m)continue;
+ const expressao=linhas[j+1].trim();if(!expressao.startsWith('(')||!expressao.includes('"')||expressao.length>12000)continue;
+ out.push({codigo:m[1].toUpperCase().replace(/^MASTER /,'MASTER-'),tema:m[2],expressao});
+ }return out;
+}
+export function coberturaFonte(texto,itens,secaoAnterior=''){
+ const esperados=marcadoresFonte(texto,secaoAnterior),registrados=new Set(itens.map(i=>String(i.codigo||'').trim().toUpperCase().replace(/^MASTER /,'MASTER-')));
  return {esperados,ausentes:esperados.filter(k=>!registrados.has(k))};
 }
 export const MSG_IDS=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'];
