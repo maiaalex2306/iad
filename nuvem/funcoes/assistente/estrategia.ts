@@ -76,7 +76,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  if(diagnosticos.length)console.info('estrategia_ia_validacao_incremental',{inicio:ini,fim,diagnosticos:diagnosticos.map((d:any)=>({codigo:d.codigo,campo:d.campo,unidades:d.unidades,pendente:d.pendente}))});
  const resultado=aplicarProposta(anterior,r.json,doc.id,trecho);
  resultado.conteudo=incorporarConhecimento(resultado.conteudo,r.json.extracao,doc.id,doc.titulo,ini,fim);
- return responder({...resultado,provedor:r.provedor,modelo:r.modelo,inicio:ini,fim});
+ return responder({...resultado,provedor:r.provedor,modelo:r.modelo,inicio:ini,fim,diagnosticos:diagnosticos.map((d:any)=>({codigo:d.codigo,campo:d.campo,unidades:d.unidades,pendente:d.pendente}))});
  }
  const oficial=await readApproved();
  if(!oficial||!temValidacao(oficial.conteudo))return responder({erro:'Aprove pelo menos um bloco estratégico antes desta ação.'},409);

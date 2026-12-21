@@ -47,9 +47,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  }
  function textoLog(){
  const linhas=['IaD CRM — Log de Estratégia Comercial','Empresa: '+(perfil.tenants?.nome||'autorizada'),'Versão: '+(globalThis.IADVersao?.numero||'não informada'),'Exportado: '+new Date().toISOString(),'Revisão gravada: '+state.baseRevision,'Rascunho: '+(state.dirty?'alterações não gravadas':'sincronizado'),'','EVENTOS DA SESSÃO (até 500; não inclui logs internos do provedor)'];
- for(const a of state.logs)linhas.push([a.hora,a.evento,a.documento||'',a.inicio!=null?'faixa '+a.inicio+'–'+a.fim:'',a.detalhe].filter(Boolean).join(' | '));
+ for(const a of state.logs)linhas.push([a.hora,a.evento,a.documento||'',a.inicio!=null?'faixa '+a.inicio+'–'+a.fim:'',a.revisao!=null?'revisão '+a.revisao:'',a.codigo?'código '+a.codigo:'',a.status?'HTTP '+a.status:'',a.detalhe].filter(Boolean).join(' | '));
  linhas.push('','ESTADO DOCUMENTAL DO RASCUNHO');
- for(const [id,k] of Object.entries(state.working.conhecimento)){const proc=state.working.processamento.documentos[id];linhas.push(k.titulo+' | '+k.tipo+' | '+k.itens.length+' informações | '+(state.working.documentos_removidos.includes(id)?'retirado da lista ativa':'ativo'));if(proc){const a=avaliarDocumento(state.working,id,proc.total);linhas.push('Examinados: '+a.examinados+'/'+proc.total+' | Confirmados: '+a.confirmados+' | Completo: '+a.ok);for(const p of a.pendencias)linhas.push('Pendência: '+p);}linhas.push('');}
+ for(const [id,k] of Object.entries(state.working.conhecimento)){const proc=state.working.processamento.documentos[id];linhas.push(k.titulo+' | '+k.tipo+' | '+k.itens.length+' informações | '+(state.working.documentos_removidos.includes(id)?'retirado da lista ativa':'ativo'));linhas.push('Finalidade identificada: '+k.finalidade);if(proc){const a=avaliarDocumento(state.working,id,proc.total);linhas.push('Examinados: '+a.examinados+'/'+proc.total+' | Confirmados: '+a.confirmados+' | Completo: '+a.ok);for(const p of a.pendencias)linhas.push('Pendência: '+p);}linhas.push('');}
  linhas.push('REVISÕES DISPONÍVEIS (página carregada)');for(const h of state.history)linhas.push('Revisão '+h.revisao+' | '+h.estado+' | '+h.criado_em+' | Documento '+(h.documento_id||'—'));
  return linhas.join('\n');
  }
@@ -176,6 +176,8 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   }
   if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');
   if((r.inicio!=null&&r.inicio!==parte.inicio)||(r.fim!=null&&r.fim!==parte.fim))throw Error('A IA retornou uma faixa diferente da solicitada. Checkpoint preservado.');
+  if(r.provedor||r.modelo)log('Resposta da IA',String(r.provedor||'')+' · '+String(r.modelo||''),{documento:docs[0].titulo,...parte});
+  if(Array.isArray(r.diagnosticos))for(const d of r.diagnosticos)log(d.pendente?'Pendência de validação':'Normalização aplicada',String(d.campo||'')+' · unidades '+(Array.isArray(d.unidades)?d.unidades.join(', '):''),{documento:docs[0].titulo,...parte,codigo:String(d.codigo||'')});
   state.working=normalizar(r.conteudo);avaliacao=avaliarDocumento(state.working,id,texto.length);
   state.working.processamento=marcarProcessamento(state.working.processamento,id,avaliacao.caracteres,texto.length,avaliacao.ok);
   state.docId=id;mark();progresso({etapa:'Gravando trecho '+(i+1)+' de '+partes.length+'…'});await save('rascunho');
