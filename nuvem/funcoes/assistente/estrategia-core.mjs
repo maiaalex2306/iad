@@ -69,7 +69,7 @@ export const SCHEMA_CONHECIMENTO=schemaObj({
  sem_informacao:schemaStr
 });
 function normalizarItem(x){
- x=obj(x);return {categoria:CATEGORIAS_CONHECIMENTO.includes(x.categoria)?x.categoria:'outro',tema:str(x.tema,300),campanha:str(x.campanha,200),codigo:str(x.codigo,100),texto:str(x.texto,12000),tipo:TIPOS.includes(x.tipo)?x.tipo:'hipotese',evidencias:normalizarCampo({evidencias:x.evidencias}).evidencias};
+ x=obj(x);return {categoria:CATEGORIAS_CONHECIMENTO.includes(x.categoria)?x.categoria:'outro',tema:str(x.tema,300),campanha:str(x.campanha,200),codigo:str(x.codigo,100),expressao:str(x.expressao,12000),texto:str(x.texto,12000),tipo:TIPOS.includes(x.tipo)?x.tipo:'hipotese',evidencias:normalizarCampo({evidencias:x.evidencias}).evidencias};
 }
 function normalizarConhecimento(x){
  return Object.fromEntries(Object.entries(obj(x)).filter(([id,d])=>/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&d&&typeof d==='object').map(([id,d])=>[id,{titulo:str(d.titulo,300),tipo:TIPOS_DOCUMENTO.includes(d.tipo)?d.tipo:'outro',finalidade:str(d.finalidade,2000),validado:d.validado===true,itens:Array.isArray(d.itens)?d.itens.map(normalizarItem).filter(i=>i.texto):[],trechos:Array.isArray(d.trechos)?d.trechos.filter(p=>Number.isInteger(p.inicio)&&Number.isInteger(p.fim)&&p.inicio>=0&&p.fim>p.inicio).map(p=>({inicio:p.inicio,fim:p.fim,sem_informacao:str(p.sem_informacao,1000)})):[]}]));
@@ -88,9 +88,9 @@ export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
  // reconstruídas pelo modelo. Complementam a interpretação sem outra chamada.
  for(const p of pesquisasLiterais(fonte)){
   const existente=itens.find(i=>i.codigo.toUpperCase()===p.codigo);
-  if(existente){if(!existente.texto.includes(p.expressao)){if(existente.texto.length+p.expressao.length+30>12000)return null;existente.texto+='\nExpressão original: '+p.expressao;}
+  if(existente){existente.expressao=p.expressao;if(!existente.texto.includes(p.expressao)){if(existente.texto.length+p.expressao.length+30>12000)return null;existente.texto+='\nExpressão original: '+p.expressao;}
    if(!existente.evidencias.some(e=>e.trecho===p.expressao.slice(0,800)))existente.evidencias.push({documento,trecho:p.expressao.slice(0,800)});}
-  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:codigoCampanha(p.codigo).startsWith('C')?codigoCampanha(p.codigo):'',codigo:p.codigo,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
+  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:codigoCampanha(p.codigo).startsWith('C')?codigoCampanha(p.codigo):'',codigo:p.codigo,expressao:p.expressao,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
  }
  if(!itens.length&&!x.sem_informacao.trim())return null;
  if(coberturaFonte(fonte,itens,secaoAnterior).ausentes.length)return null;
@@ -145,14 +145,25 @@ export function coberturaFonte(texto,itens,secaoAnterior=''){
 export const MSG_IDS=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'];
 export const POST_IDS=['POST-01','POST-02','POST-03','POST-04','POST-05'];
 const entradaCampanha=ids=>({type:'array',items:schemaObj({id:{type:'string',enum:ids},tema:schemaStr,objetivo:schemaStr,orientacao:schemaStr,cta:schemaStr})});
-export const SCHEMA_CAMPANHA=schemaObj({titulo:schemaStr,objetivo:schemaStr,oferta:schemaStr,prioridade:schemaStr,icp:schemaStr,exclusoes:schemaStr,personas:schemaObj({A:schemaStr,B:schemaStr,C:schemaStr}),pesquisas:{type:'array',items:schemaObj({campo:schemaStr,expressao:schemaStr,filtros:schemaStr})},tese:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},mapa:schemaStr,cna:schemaStr,mensagens:entradaCampanha(MSG_IDS),posts:entradaCampanha(POST_IDS),cadencia:schemaStr,indicadores:schemaStr,pendencias:{type:'array',items:schemaStr}});
+export const SCHEMA_CAMPANHA=schemaObj({titulo:schemaStr,objetivo:schemaStr,oferta:schemaStr,prioridade:schemaStr,icp:schemaStr,exclusoes:schemaStr,personas:schemaObj({A:schemaStr,B:schemaStr,C:schemaStr}),pesquisas:{type:'array',items:schemaObj({codigo:schemaStr,campo:schemaStr,expressao:schemaStr,filtros:schemaStr})},tese:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},mapa:schemaStr,cna:schemaStr,mensagens:entradaCampanha(MSG_IDS),posts:entradaCampanha(POST_IDS),cadencia:schemaStr,indicadores:schemaStr,pendencias:{type:'array',items:schemaStr}});
 export function validarCampanha(x){
  const texto=v=>typeof v==='string'&&v.trim().length>0;
  const seq=(a,ids)=>Array.isArray(a)&&a.length===ids.length&&ids.every(id=>a.filter(v=>v?.id===id&&['tema','objetivo','orientacao','cta'].every(k=>texto(v[k]))).length===1);
- return !!(x&&['titulo','objetivo','oferta','prioridade','icp','exclusoes','mapa','cna','cadencia','indicadores'].every(k=>texto(x[k]))&&['A','B','C'].every(k=>texto(x.personas?.[k]))&&Array.isArray(x.pesquisas)&&x.pesquisas.length&&x.pesquisas.every(p=>['campo','expressao','filtros'].every(k=>texto(p?.[k])))&&Array.isArray(x.tese)&&x.tese.length===9&&x.tese.every(texto)&&Array.isArray(x.coreografia)&&x.coreografia.length===6&&x.coreografia.every(texto)&&seq(x.mensagens,MSG_IDS)&&seq(x.posts,POST_IDS)&&Array.isArray(x.pendencias)&&x.pendencias.every(v=>typeof v==='string'));
+ return !!(x&&['titulo','objetivo','oferta','prioridade','icp','exclusoes','mapa','cna','cadencia','indicadores'].every(k=>texto(x[k]))&&['A','B','C'].every(k=>texto(x.personas?.[k]))&&Array.isArray(x.pesquisas)&&x.pesquisas.length&&x.pesquisas.every(p=>['codigo','campo','expressao','filtros'].every(k=>texto(p?.[k])))&&new Set(x.pesquisas.map(p=>p.codigo.trim().toUpperCase())).size===x.pesquisas.length&&Array.isArray(x.tese)&&x.tese.length===9&&x.tese.every(texto)&&Array.isArray(x.coreografia)&&x.coreografia.length===6&&x.coreografia.every(texto)&&seq(x.mensagens,MSG_IDS)&&seq(x.posts,POST_IDS)&&Array.isArray(x.pendencias)&&x.pendencias.every(v=>typeof v==='string'));
+}
+// Preserva os identificadores e as expressões documentais verificáveis.
+export function preservarPesquisasCampanha(x,fontes){
+ if(!x||!Array.isArray(x.pesquisas))return null;
+ const literais=new Map();
+ for(const d of fontes)for(const i of d.itens||[])if(i.categoria==='pesquisa'&&i.codigo&&i.expressao){
+  const k=i.codigo.toUpperCase();if(literais.has(k)&&literais.get(k)!==i.expressao)return null;literais.set(k,i.expressao);
+ }
+ const pesquisas=x.pesquisas.map(p=>({...p,codigo:String(p.codigo||'').trim().toUpperCase()}));
+ for(const [codigo,expressao] of literais){const p=pesquisas.find(p=>p.codigo===codigo);if(!p)return null;p.expressao=expressao;}
+ return {...x,pesquisas};
 }
 export function textoCampanha(x){
- const linhas=[x.titulo,'Objetivo: '+x.objetivo,'Oferta: '+x.oferta,'Prioridade: '+x.prioridade,'ICP: '+x.icp,'Exclusões: '+x.exclusoes,'Personas A/B/C:',...['A','B','C'].map(k=>k+': '+x.personas[k]),'Pesquisas LinkedIn:',...x.pesquisas.map(p=>p.campo+' | '+p.expressao+' | '+p.filtros),'Tese ACR:',...TESE.map((k,i)=>k+': '+x.tese[i]),'Coreografia:',...COREOGRAFIA.map((k,i)=>k+': '+x.coreografia[i]),'Decision Map: '+x.mapa,'CNA: '+x.cna,'Diretrizes de mensagens (não textos prontos):',...MSG_IDS.map(id=>x.mensagens.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Temas de posts:',...POST_IDS.map(id=>x.posts.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Cadência: '+x.cadencia,'Indicadores: '+x.indicadores,'Pendências: '+x.pendencias.join('; ')];
+ const linhas=[x.titulo,'Objetivo: '+x.objetivo,'Oferta: '+x.oferta,'Prioridade: '+x.prioridade,'ICP: '+x.icp,'Exclusões: '+x.exclusoes,'Personas A/B/C:',...['A','B','C'].map(k=>k+': '+x.personas[k]),'Pesquisas LinkedIn:',...x.pesquisas.map(p=>p.codigo+' | '+p.campo+' | '+p.expressao+' | '+p.filtros),'Tese ACR:',...TESE.map((k,i)=>k+': '+x.tese[i]),'Coreografia:',...COREOGRAFIA.map((k,i)=>k+': '+x.coreografia[i]),'Decision Map: '+x.mapa,'CNA: '+x.cna,'Diretrizes de mensagens (não textos prontos):',...MSG_IDS.map(id=>x.mensagens.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Temas de posts:',...POST_IDS.map(id=>x.posts.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Cadência: '+x.cadencia,'Indicadores: '+x.indicadores,'Pendências: '+x.pendencias.join('; ')];
  return linhas.join('\n\n');
 }
 /** Recebe o objeto do bloco tool_use nativo, não o texto livre do modelo. */
