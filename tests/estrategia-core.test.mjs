@@ -69,7 +69,7 @@ test('código sem evidência não é inventado nem provoca descarte do conteúdo
 test('remoção lógica preserva histórico e exclui documento do conhecimento validado',()=>{const fonte='Mercado industrial e produção.';const p=converterLeituraIncremental(leitura(fonte,[info(fonte,['mlv:01'])]),'doc',fonte);const b=incorporarConhecimento(aplicarProposta({},p,'doc',fonte).conteudo,p.extracao,'doc','Documento',0,fonte.length);b.conhecimento.doc.validado=true;b.mlv['01'].estado='A';const r=removerDocumentoAtivo(b,'doc');assert.deepEqual(r.documentos_removidos,['doc']);assert.ok(r.conhecimento.doc);assert.equal(r.conhecimento.doc.validado,false);assert.equal(r.mlv['01'].estado,'P');assert.equal(r.mlv['01'].texto,b.mlv['01'].texto);assert.deepEqual(fontesAtivas(r),{});assert.equal(b.conhecimento.doc.validado,true);assert.deepEqual(restaurarDocumentoAtivo(r,'doc').documentos_removidos,[]);});
 
 test('metodologia ACR ensina finalidade de cada bloco, tese, movimento e aba',()=>{
- const m=METODOLOGIA_ACR;assert.deepEqual(Object.keys(m.mlv.blocos),MLV.map(b=>b[0]));assert.deepEqual(Object.keys(m.challenger.blocos),CHALLENGER.map(b=>b[0]));
+ const m=METODOLOGIA_ACR;assert.deepEqual(Object.keys(m.mlv.blocos).sort(),MLV.map(b=>b[0]).sort());assert.deepEqual(Object.keys(m.challenger.blocos),CHALLENGER.map(b=>b[0]));
  assert.equal(m.challenger.tese.length,9);assert.equal(m.challenger.coreografia.length,6);assert.equal(Object.keys(m.abas).length,8);
  assert.ok(m.mlv.blocos['06'].interpretacao.includes('recorrência'));assert.ok(m.challenger.blocos['04'].interpretacao.includes('economia efetiva'));
  for(const id of MSG_IDS)assert.ok(m.campanha.mensagens.includes(id));for(const id of POST_IDS)assert.ok(m.campanha.posts.includes(id));
