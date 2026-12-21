@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao} from '../src/estrategia-core.mjs';
 import assert from 'node:assert/strict';
 import {MLV,CHALLENGER,TESE,COREOGRAFIA,normalizar,aplicarProposta,contextoAprovado,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,SCHEMA_CONHECIMENTO,SCHEMA_CAMPANHA,parametrosJSONClaude,extrairJSONClaude,LimiteSaidaEstrategica,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,converterPropostaEstruturada,converterConhecimento,incorporarConhecimento,documentosValidados,validarCampanha,textoCampanha,MSG_IDS,POST_IDS,codigoCampanha,listarCampanhas,selecionarFontesCampanha,coberturaFonte,secaoDocumento,pesquisasLiterais,preservarPesquisasCampanha,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,unidadesLeitura,avaliarDocumento,textoInformativo,RespostaEstrategicaInvalida,converterLeituraIncremental,planejarLeitura,registrarFaixaPendente} from '../src/estrategia-core.mjs';
 test('estrutura metodológica universal',()=>{assert.deepEqual([MLV.length,CHALLENGER.length,TESE.length,COREOGRAFIA.length],[13,7,9,6]);assert.equal(Object.keys(normalizar(null).mlv).length,13);});
@@ -64,3 +65,36 @@ test('reanalisar unidade intermediária preserva vizinhas da mesma faixa',()=>{c
 test('referência MSG pré-prefixada não transforma regra geral em mensagem da campanha',()=>{const fonte='Após conexão: MSG-01. Parar quando houver resposta.\nC01 / 01 — ICP E PERSONAS\nCustos industriais';const r=leitura(fonte,[info('Após conexão, enviar MSG-01; parar na resposta.',[],{categoria:'regra',campanha:'C01',codigo:'C01-MSG-01'})]);const p=converterLeituraIncremental(r,'doc',fonte);assert.ok(p);assert.equal(p.extracao.itens[0].campanha,'');assert.deepEqual(p.extracao.itens[0].referencias,['MSG-01']);assert.equal(p.extracao.unidades[0].estado,'extraida');});
 test('cabeçalho real MSG permite recuperar deterministicamente a campanha omitida',()=>{const fonte='MSG-01\nAgradecer conexão e investigar custos industriais.';const r=leitura(fonte,[info('Agradecer conexão e investigar custos industriais',[],{categoria:'mensagem',campanha:'',codigo:'MSG-01'})]);const p=converterLeituraIncremental(r,'doc',fonte,'C01 / 04 — CONVERSAS');assert.ok(p);assert.equal(p.extracao.itens[0].codigo,'C01-MSG-01');assert.equal(p.extracao.itens[0].campanha,'C01');assert.equal(p.extracao.unidades[0].estado,'extraida');});
 test('código sem evidência não é inventado nem provoca descarte do conteúdo sustentado',()=>{const fonte='A indústria quer revisar seu fechamento de custos.';const r=leitura(fonte,[info('Revisar fechamento de custos',['mlv:02'],{categoria:'regra',campanha:'C01',codigo:'MSG-04'})]);const p=converterLeituraIncremental(r,'doc',fonte);assert.ok(p);assert.equal(p.extracao.itens[0].codigo,'');assert.deepEqual(p.extracao.itens[0].referencias,[]);assert.equal(p.extracao.unidades[0].estado,'pendente');assert.equal(p.mlv['02'].texto,'Revisar fechamento de custos');});
+
+test('remoção lógica preserva histórico e exclui documento do conhecimento validado',()=>{const fonte='Mercado industrial e produção.';const p=converterLeituraIncremental(leitura(fonte,[info(fonte,['mlv:01'])]),'doc',fonte);const b=incorporarConhecimento(aplicarProposta({},p,'doc',fonte).conteudo,p.extracao,'doc','Documento',0,fonte.length);b.conhecimento.doc.validado=true;b.mlv['01'].estado='A';const r=removerDocumentoAtivo(b,'doc');assert.deepEqual(r.documentos_removidos,['doc']);assert.ok(r.conhecimento.doc);assert.equal(r.conhecimento.doc.validado,false);assert.equal(r.mlv['01'].estado,'P');assert.equal(r.mlv['01'].texto,b.mlv['01'].texto);assert.deepEqual(fontesAtivas(r),{});assert.equal(b.conhecimento.doc.validado,true);assert.deepEqual(restaurarDocumentoAtivo(r,'doc').documentos_removidos,[]);});
+
+test('metodologia ACR ensina finalidade de cada bloco, tese, movimento e aba',()=>{
+ const m=METODOLOGIA_ACR;assert.deepEqual(Object.keys(m.mlv.blocos).sort(),MLV.map(b=>b[0]).sort());assert.deepEqual(Object.keys(m.challenger.blocos),CHALLENGER.map(b=>b[0]));
+ assert.equal(m.challenger.tese.length,9);assert.equal(m.challenger.coreografia.length,6);assert.equal(Object.keys(m.abas).length,8);
+ assert.ok(m.mlv.blocos['06'].interpretacao.includes('recorrência'));assert.ok(m.challenger.blocos['04'].interpretacao.includes('economia efetiva'));
+ for(const id of MSG_IDS)assert.ok(m.campanha.mensagens.includes(id));for(const id of POST_IDS)assert.ok(m.campanha.posts.includes(id));
+ assert.ok(!JSON.stringify(m).includes('GASS'));assert.ok(m.campanha.pesquisa.includes('Conta antes do lead'));
+});
+test('contexto interdocumental distingue fontes, rascunho e documentos removidos',()=>{
+ const fonte='Uma empresa fabrica peças e prioriza melhorar seus custos.';
+ const p=converterLeituraIncremental(leitura(fonte,[info(fonte,['mlv:01'],{categoria:'campanha',campanha:'Projeto de custos'})]),'mlv-doc',fonte);
+ const b=incorporarConhecimento(aplicarProposta({},p,'mlv-doc',fonte).conteudo,p.extracao,'mlv-doc','Modelo comercial',0,fonte.length);
+ const x=contextoInterdocumental(b,'challenger-doc');assert.equal(x.documentos[0].id,'mlv-doc');assert.equal(x.documentos[0].validado,false);assert.equal(x.campanhas.length,1);assert.ok(x.blocos['mlv:01'].texto);
+ assert.equal(contextoInterdocumental(b,'mlv-doc').documentos.length,0);assert.equal(contextoInterdocumental(b,'mlv-doc').campanhas.length,0);
+ const r=contextoInterdocumental(removerDocumentoAtivo(b,'mlv-doc'),'challenger-doc');assert.equal(r.documentos.length,0);assert.equal(r.campanhas.length,0);assert.equal(Object.keys(r.blocos).length,0);
+});
+
+test('consolidar inventário de documentos distintos mantém dados e fontes e não aprova',()=>{
+ const item=(doc,txt,tipo)=>({categoria:'fato',tema:'Mercado',texto:txt,tipo,destinos:['mlv:01'],evidencias:[{documento:doc,trecho:txt}]});
+ const base=normalizar({mlv:{'01':{texto:'Rascunho anterior',evidencias:[{documento:'a',trecho:'Indústria paulista'}]}},conhecimento:{a:{titulo:'MLV',itens:[item('a','Indústria paulista','decisao')]},b:{titulo:'Challenger',itens:[item('b','Produção e logística','hipotese')]},c:{titulo:'Excluído',itens:[item('c','Mercado retirado','fato')]}},documentos_removidos:['c']});
+ const p=prepararConsolidacao(base,['mlv:01']);assert.equal(p.blocos[0].itens.length,2);
+ const r=aplicarConsolidacao(base,p,{blocos:[{destino:'mlv:01',texto:'Indústrias paulistas; investigar produção e logística.',tipo:'decisao',pendencia:'Validar perfil operacional.',origens:['a:0','b:0']}]});
+ assert.deepEqual(r.confirmados,['mlv:01']);assert.equal(r.conteudo.mlv['01'].estado,'P');assert.equal(r.conteudo.mlv['01'].tipo,'hipotese');assert.equal(r.conteudo.mlv['01'].evidencias.length,2);assert.deepEqual(r.conteudo.conhecimento,base.conhecimento);
+ const falha=aplicarConsolidacao(base,p,{blocos:[{destino:'mlv:01',texto:'Texto sem todas as fontes',tipo:'fato',origens:['a:0']}]});assert.equal(falha.confirmados.length,0);assert.equal(falha.conteudo.mlv['01'].texto,'Rascunho anterior');
+ base.mlv['01'].estado='A';assert.equal(prepararConsolidacao(base,['mlv:01']).blocos.length,0);
+});
+test('mesma campanha complementa tese ainda que título mude',()=>{
+ const a=normalizar({teses:[{campanha:'C01',titulo:'Custos',etapas:['Fato inicial']}]});
+ const b=aplicarProposta(a,{teses:[{campanha:'C01',titulo:'Custo industrial',etapas:['','Paradoxo']}],extracao:{}},'doc','texto').conteudo;
+ assert.equal(b.teses.length,1);assert.equal(b.teses[0].etapas[0],'Fato inicial');assert.equal(b.teses[0].etapas[1],'Paradoxo');
+});

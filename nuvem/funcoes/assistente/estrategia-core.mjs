@@ -8,6 +8,96 @@ export const MLV = [
 export const CHALLENGER = [['01','Commercial Insight'],['02','Teach'],['03','Reframe'],['04','CNA — Custo da não ação'],['05','Tailor'],['06','Constructive Tension'],['07','Take Control']];
 export const TESE = ['Fato conhecido','Paradoxo','Problema oculto','Consequência','Nova perspectiva','Evidência','Nova forma de trabalhar','Solução','Próxima ação'];
 export const COREOGRAFIA = ['Abertura contextualizada','Mudança de perspectiva','Demonstração racional','Impacto humano e empresarial','Nova forma de trabalhar','Apresentação da solução'];
+// Conhecimento metodológico permanente do IaD, independente da empresa,
+// nomenclatura do arquivo e estilo de redação. O MLV é a adaptação ACR,
+// não um Lean Canvas genérico; os sete blocos Challenger são a adaptação ACR.
+export const METODOLOGIA_ACR={
+ mlv:{
+ finalidade:'Método Lean de Vendas ACR: inteligência comercial viva em 13 blocos e cinco pilares. Define para quem vender, qual problema investigar, qual transformação oferecer, como adquirir clientes e como sustentar o resultado econômico. Cada hipótese deve ser testável.',
+ blocos:Object.fromEntries(MLV.map((b,i)=>[b[0],{pilar:b[1],nome:b[2],interpretacao:[
+ 'Mercado-alvo, setores, geografia, porte, tecnologia, perfil de conta elegível, critérios de inclusão e exclusão; diferenciar conta de persona.',
+ 'Problemas e causas potenciais do cliente, impacto, contexto e indicadores; não presumir que toda conta tenha a dor.',
+ 'Proposta única de valor: transformação relevante para o cliente, benefício e razão para escolher a oferta; não confundir com lista de funcionalidades.',
+ 'Produtos, serviços, aplicações, escopo, requisitos, limitações e disponibilidade comprovada que respondem aos problemas.',
+ 'Canais de aquisição, pesquisa, relacionamento, conteúdo, parceiros, conversão, cadência e responsáveis; não confundir canal com campanha.',
+ 'Modelo de receita, preços, recorrência, implantação, unidades, condições, ticket e valores pendentes; separar realizado, proposta e simulação.',
+ 'Custos diretos e indiretos, aquisição, entrega, operação, capacidade, margem e contribuição; não confundir reserva ou faturamento com lucro.',
+ 'Metas e indicadores de aquisição, pipeline, vendas, economia e aprendizado; registrar período, unidade, base, denominador e status.',
+ 'Vantagem difícil de reproduzir: combinação de competências, ativos, evidências, experiência e diferenciação comprovável; não declarar exclusividade sem prova.',
+ 'Alternativas do cliente: status quo, solução interna, concorrência, contratação, substitutos; critérios objetivos de comparação.',
+ 'Adotantes iniciais: contas com maior aderência, consciência ou gatilho de mudança; cases são evidência, não automaticamente novos prospects.',
+ 'Conceito de alto nível: síntese memorável do posicionamento e da transformação; não substitui PUV nem tese específica.',
+ 'Tendências do mercado e tecnologia, oportunidades, riscos e hipóteses a pesquisar; verificar atualidade antes de alegar fato externo.'
+ ][i]}]))
+ },
+ challenger:{
+ finalidade:'Challenger Sales na adaptação ACR: transformar o conhecimento do MLV em perspectivas que ensinam o comprador, dimensionam valor, adaptam a conversa e conduzem uma decisão informada. Não é pressão, pitch de funcionalidades ou simples sequência de mensagens.',
+ blocos:Object.fromEntries(CHALLENGER.map((b,i)=>[b[0],{nome:b[1],interpretacao:[
+ 'Commercial Insight: revelar uma perspectiva comercial relevante e pouco percebida, ligada a processo, causa e resultado do cliente.',
+ 'Teach: ensinar como o problema funciona e por que existe; usar evidências e exemplos pertinentes, não propaganda.',
+ 'Reframe: substituir uma premissa insuficiente por interpretação mais útil; formular contraste e pergunta respeitosa.',
+ 'CNA: custo da não ação; levantar volume, tempo ativo, espera, frequência, custo e perdas verificáveis. Separar capacidade recuperada de economia efetiva; não inventar valores nem duplicar benefícios.',
+ 'Tailor: adaptar insight, linguagem, indicadores e próxima ação à conta, persona, responsabilidade e nível de consciência; cargo não comprova autoridade.',
+ 'Constructive Tension: questionar a premissa com respeito, promover reflexão e escutar discordância; não constranger, criar medo ou pressionar.',
+ 'Take Control: acordar próximo compromisso proporcional à evidência, mapear decisão, diagnóstico, validação técnica/econômica e proposta; respeitar recusa e autonomia.'
+ ][i]}])),
+ tese:TESE.map((nome,i)=>({etapa:i+1,nome,interpretacao:[
+ 'Situação reconhecível e factual no contexto da conta ou segmento.',
+ 'Contraste entre a situação conhecida e uma limitação possível.',
+ 'Hipótese de causa pouco percebida; não afirmar dor não verificada.',
+ 'Impactos humanos, operacionais ou econômicos a mensurar.',
+ 'Nova interpretação que muda a compreensão do problema.',
+ 'Dados, evidências, indicadores e perguntas para confirmar a hipótese.',
+ 'Alternativa de processo e resultado, antes de apresentar produto.',
+ 'Oferta aderente, requisitos e limites confirmados.',
+ 'Compromisso concreto e proporcional ao estágio de decisão.'
+ ][i]})),
+ coreografia:COREOGRAFIA.map((nome,i)=>({movimento:i+1,nome,termo:['Warmer','Reframe','Rational Drowning','Emotional Impact','A New Way','Your Solution'][i],interpretacao:[
+ 'Abertura contextualizada com credibilidade e empatia.',
+ 'Introdução de outra perspectiva e investigação.',
+ 'Demonstração racional com dados e CNA.',
+ 'Relacionar impacto aos objetivos humanos e empresariais.',
+ 'Construir a alternativa com o comprador.',
+ 'Demonstrar aderência e acordar a próxima ação.'
+ ][i]}))
+ },
+ abas:{
+ visao:'Resumo de completude, validação e versão oficial; números preenchidos não certificam qualidade.',
+ atas:'Importar, interpretar, classificar, preservar fontes e cruzar documentos. Não publicar ou aprovar.',
+ mlv:'Consolidar a estratégia do negócio nos treze blocos; apresentar fatos, hipóteses e pendências com fontes.',
+ challenger:'Consolidar sete princípios de aplicação, teses específicas por oferta/campanha, seis movimentos, CNA e mapa decisório.',
+ radar:'Monitorar fatos externos atuais e sugerir oportunidades; não substituir decisões aprovadas.',
+ analise:'Relacionar resultados reais de prospecção e pipeline à estratégia, com evidências, recomendações e limites.',
+ criacao:'Converter estratégia aprovada e conhecimento validado em campanhas, parâmetros de pesquisa e briefings de conteúdo. Gerar textos finais somente quando solicitados e contextualizados.',
+ historico:'Preservar revisões, fontes, aprovações e decisões do gestor; nunca aprovar automaticamente.'
+ },
+ campanha:{
+ identidade:'Identificar oferta, objetivo, prioridade, justificativa, conta-alvo e restrições. Usar campanhas definidas na estratégia; quantidade é específica da empresa.',
+ pesquisa:'Conta antes do lead. ICP com localização, setores, porte, tecnologia, evidências, gatilhos, inclusão/exclusão; personas A/B/C por responsabilidade, influência e decisão. Preservar booleanas literais, campos, filtros e nomes de listas.',
+ valor:'Uma tese coerente de nove etapas por campanha, seis movimentos, CNA, Decision Map e indicadores.',
+ mensagens:'Sete diretrizes, não textos finais: MSG-CONECTA antes da conexão (contexto e convite sem pitch); MSG-01 após conexão (agradecimento, contexto e pergunta); MSG-02 Teach/Reframe; MSG-03 CNA/Rational Drowning; MSG-04 Tailor/Emotional Impact/A New Way; MSG-05 Take Control/Your Solution e compromisso ou encerramento; MSG-LIKE agradece interação com post específico, não presume interesse. Cada diretriz define intenção, etapa, argumento, orientação de escrita e CTA. Voz e estilo definidos pela empresa; quando feminina, concordância natural. Resposta interrompe cadência; recusa encerra; não fabricar interações.',
+ posts:'Cinco briefings distintos: POST-01 Commercial Insight/despertar; POST-02 Teach/Reframe; POST-03 CNA/quantificar; POST-04 Tailor/impacto; POST-05 A New Way/Your Solution. Tema, público, tese, direção editorial, evidência necessária, CTA e orientação visual. Não confundir briefing com publicação final.',
+ operacao:'Metas, regras de qualificação, score distinto da classe da persona, exclusões, deduplicação, cadência, responsáveis e limites do canal. Não afirmar que pesquisas foram executadas nem enviar mensagens.',
+ evidencias:'Preservar decisões, relatos não auditados, hipóteses, propostas, simulações e dados a confirmar; datas e fontes distinguem versões. Decisão mais recente explicitamente identificada pode prevalecer; divergências não resolvidas ficam pendentes.'
+ }
+};
+// Contexto compacto de documentos distintos e da estratégia vigente.
+// Serve para desambiguar conceitos, NÃO é evidência do trecho em análise.
+// Evita reprocessar originais e enviar todo o inventário em cada chamada.
+export function contextoInterdocumental(base,documento){
+ const s=normalizar(base),retirados=new Set(s.documentos_removidos),documentos=[],campanhas=new Map();
+ for(const [id,d] of Object.entries(s.conhecimento)){
+  if(id===documento||retirados.has(id))continue;
+  if(documentos.length<24)documentos.push({id,titulo:d.titulo,tipo:d.tipo,finalidade:str(d.finalidade,400),validado:d.validado});
+  for(const i of d.itens){if(!i.campanha)continue;const k=codigoCampanha(i.campanha);if(!k)continue;
+   const anterior=campanhas.get(k);if(anterior&&i.categoria!=='campanha')continue;
+   if(campanhas.size>=40&&!anterior)continue;
+   campanhas.set(k,{id:k,nome:i.campanha,referencia:str(i.texto,450),documento:id,tipo:i.tipo,validado:d.validado});
+  }
+ }
+ const blocos={};for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(s[g]))if(b.texto&&!b.evidencias.some(ev=>retirados.has(ev.documento)))blocos[g+':'+id]={texto:str(b.texto,700),tipo:b.tipo,estado:b.estado};
+ return {uso:'Somente contexto para desambiguar e relacionar documentos. Não usar como fonte literal do trecho nem declarar aprovado um rascunho.',documentos,campanhas:[...campanhas.values()],blocos};
+}
 export const TIPOS = ['fato','decisao','hipotese','pendencia'];
 export const ESTADOS = ['P','A','AJ','N'];
 export const ACOES = ['campanha','post','email','linkedin','whatsapp','consulta','reuniao'];
@@ -56,6 +146,44 @@ export const CODIGO_COBERTURA='IA_COBERTURA_INCOMPLETA';
 const schemaStr={type:'string'};
 const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 
+// Consolidação interdocumental com referências do inventário.
+export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr}})}});
+export function prepararConsolidacao(base,destinos){
+ const s=normalizar(base),retirados=new Set(s.documentos_removidos),blocos=[],fontes={};
+ for(const destino of [...new Set(Array.isArray(destinos)?destinos:[])]){
+  if(!DESTINOS.includes(destino))continue;
+  const [g,id]=destino.split(':'),antigo=s[g][id];
+  if(antigo.estado!=='P'||(antigo.texto&&!antigo.evidencias.length))continue;
+  const itens=[];
+  for(const [doc,k] of Object.entries(s.conhecimento)){
+   if(retirados.has(doc))continue;
+   for(let i=0;i<k.itens.length;i++){
+    const it=k.itens[i];if(!it.destinos.includes(destino)||!textoInformativo(it.texto)||!it.evidencias.some(ev=>ev.documento===doc))continue;
+    const chave=doc+':'+i;itens.push({id:chave,documento:k.titulo,tipo_documento:k.tipo,tema:it.tema,campanha:it.campanha,categoria:it.categoria,natureza:it.tipo,texto:it.texto});
+    fontes[chave]={tipo:it.tipo,evidencias:it.evidencias.filter(ev=>ev.documento===doc)};
+   }
+  }
+  if(itens.length)blocos.push({destino,atual:antigo.texto,pendencia_atual:antigo.pendencia,itens});
+ }
+ return {blocos,fontes};
+}
+export function aplicarConsolidacao(base,preparado,resposta){
+ const s=normalizar(base),confirmados=[],pendencias=[];
+ if(!Array.isArray(resposta?.blocos))return {conteudo:s,confirmados,pendencias:['Resposta de consolidação inválida.']};
+ for(const p of preparado.blocos){
+  const [g,id]=p.destino.split(':'),b=s[g][id];
+  if(b.estado!=='P'||(b.texto&&!b.evidencias.length))continue;
+  const matches=resposta.blocos.filter(r=>r?.destino===p.destino),r=matches[0];
+  const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]);
+  if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>20000||!TIPOS.includes(r.tipo)||[...esperados].some(k=>!ids.has(k))||[...ids].some(k=>!esperados.has(k))){
+   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes; conteúdo anterior preservado.');continue;
+  }
+  const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
+  const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
+  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:[b.pendencia,r.pendencia].filter(Boolean).join(' | '),evidencias:[...ev.values()]});confirmados.push(p.destino);
+ }
+ return {conteudo:s,confirmados,pendencias};
+}
 export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
  blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
  teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
@@ -85,7 +213,7 @@ export const SCHEMA_LEITURA_DOCUMENTAL=schemaObj({
  classificacao:schemaObj({tipo:{type:'string',enum:TIPOS_DOCUMENTO},finalidade:schemaStr,grupos_completos:{type:'array',items:{type:'string',enum:['mlv','challenger']}}}),
  cobertura:{type:'array',items:schemaObj({id:schemaStr,estado:{type:'string',enum:estadosUnidade},justificativa:schemaStr})},
  itens:{type:'array',items:schemaObj({categoria:{type:'string',enum:CATEGORIAS_CONHECIMENTO},tema:schemaStr,campanha:schemaStr,codigo:schemaStr,texto:schemaStr,tipo:{type:'string',enum:TIPOS},origens:{type:'array',items:schemaStr},destinos:{type:'array',items:{type:'string',enum:DESTINOS}}})},
- teses:{type:'array',items:schemaObj({...Object.fromEntries(Object.entries(SCHEMA_PROPOSTA_ESTRATEGICA.properties.teses.items.properties).filter(([k])=>k!=='evidencias')),origens:{type:'array',items:schemaStr}})}
+ teses:{type:'array',items:schemaObj({...Object.fromEntries(Object.entries(SCHEMA_PROPOSTA_ESTRATEGICA.properties.teses.items.properties).filter(([k])=>k!=='evidencias')),campanha:schemaStr,origens:{type:'array',items:schemaStr}})}
 });
 export function unidadesLeitura(fonte){
  if(typeof fonte!=='string'||!fonte.length)return [];
@@ -220,7 +348,9 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   if(!t||!ids.length||!evidencia(ids).length||!textoInformativo(t.titulo)){diagnostico('TESE_SEM_TITULO_OU_FONTE',campo,ids);continue;}
   if(!Array.isArray(t.origens)||t.origens.some(id=>!porId.has(id)))diagnostico('ORIGEM_INVALIDA',campo+'.origens',ids);
   const etapas=Array.isArray(t.etapas)?t.etapas:[],coreografia=Array.isArray(t.coreografia)?t.coreografia:[];
-  const tese=normalizar({teses:[{...t,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
+  const literal=evidencia(ids).map(e=>e.trecho).join('\n'),candidato=codigoCampanha(t.campanha||t.titulo),codigo=/^C\d{2,4}$/.test(candidato)?candidato:'';
+  const campanha=codigo&&(new RegExp('\\b'+codigo+'\\b','i').test(literal)||codigoCampanha(secaoAnterior)===codigo)?codigo:'';
+  const tese=normalizar({teses:[{...t,campanha,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
   if(!tese){diagnostico('TESE_INVALIDA',campo,ids);continue;}
   // Ausência de etapas não é erro de leitura. A tese permanece rascunho;
   // o material original é preservado no inventário até a consolidação.
@@ -228,7 +358,7 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   if(etapas.length>9||coreografia.length>6||[...etapas,...coreografia].some(s=>typeof s!=='string'))diagnostico('TESE_ETAPAS_AMBIGUAS',campo,ids);
   teses.push(tese);ids.forEach(id=>usados.add(id));
   const resumo=[t.titulo,...etapas.filter(s=>typeof s==='string'&&s.trim()),...coreografia.filter(s=>typeof s==='string'&&s.trim())].join(' | ');
-  itens.push(normalizarItem({categoria:'tese',tema:t.titulo,campanha:'',codigo:'',texto:resumo.length<=12000?resumo:t.titulo,tipo:'hipotese',destinos:[],evidencias:evidencia(ids)}));
+  itens.push(normalizarItem({categoria:'tese',tema:t.titulo,campanha:tese.campanha,codigo:'',texto:resumo.length<=12000?resumo:t.titulo,tipo:'hipotese',destinos:[],evidencias:evidencia(ids)}));
   if(resumo.length>12000)diagnostico('TESE_RESUMO_EXTENSO',campo,ids);
  }
  // Pesquisas explicitamente escritas são preservadas de forma determinística.
@@ -317,7 +447,25 @@ export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim
  out.conhecimento[documento]={titulo,tipo:extracao.tipo,finalidade:extracao.finalidade,grupos_completos:gruposCompletos([...(old.grupos_completos||[]),...(extracao.grupos_completos||[])]),validado:false,itens:[...items.values()],trechos:[...trechos,{inicio,fim,sem_informacao:extracao.sem_informacao,unidades:(extracao.unidades||[]).map(u=>({...u,inicio:u.inicio+inicio,fim:u.fim+inicio}))}].sort((a,b)=>a.inicio-b.inicio)};
  return normalizar(out);
 }
-export function documentosValidados(x){return Object.fromEntries(Object.entries(normalizar(x).conhecimento).filter(([,d])=>d.validado));}
+// Remoção lógica: originais e histórico são imutáveis por contrato. A
+// versão vigente do rascunho controla a lista ativa; nunca apaga evidências.
+function normalizarRemovidos(x){return Array.isArray(x)?[...new Set(x.filter(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id)))]:[];}
+export function removerDocumentoAtivo(base,id){
+ const s=normalizar(base);if(!/^[a-zA-Z0-9_-]{1,80}$/.test(id))throw Error('Documento inválido.');
+ if(s.documentos_removidos.includes(id))return s;
+ s.documentos_removidos.push(id);const doc=s.conhecimento[id];
+ const destinos=new Set((doc?.itens||[]).flatMap(i=>i.destinos||[]));
+ if(doc)doc.validado=false;
+ // Não apagar trechos de texto consolidado de origem mista. Exigir revisão
+ // dos blocos e teses identificáveis antes de aprová-los novamente.
+ for(const g of ['mlv','challenger'])for(const [k,b] of Object.entries(s[g]))if(destinos.has(g+':'+k)||b.evidencias.some(ev=>ev.documento===id)){
+  b.estado='P';b.pendencia='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.';
+ }
+ for(const t of s.teses)if(t.evidencias.some(ev=>ev.documento===id))t.estado='P';
+ return s;
+}
+export function restaurarDocumentoAtivo(base,id){const s=normalizar(base);s.documentos_removidos=s.documentos_removidos.filter(x=>x!==id);return s;}
+export function documentosValidados(x){const s=normalizar(x);return Object.fromEntries(Object.entries(s.conhecimento).filter(([id,d])=>d.validado&&!s.documentos_removidos.includes(id)));}
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
 // à campanha sem depender de similaridade de nomes ou da posição no documento.
 export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^(C\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
@@ -388,7 +536,7 @@ export function textoCampanha(x){
 /** @param {Record<string, unknown>} [schema] @param {string} [modelo] */
 export function parametrosJSONClaude(schema,modelo=''){
  if(!schema)return {};
- const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
+ const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL||schema===SCHEMA_CONSOLIDACAO)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
  return {output_config:{format:{type:'json_schema',schema},...(leitura?{effort:'high'}:{})},...(leitura?{thinking:{type:'between_tools'}}:{})};
 }
 export class LimiteSaidaEstrategica extends Error{
@@ -461,13 +609,13 @@ export function validarPropostaIA(x){
 export function normalizar(x){
  x=obj(x);const blocos=(lista,m)=>Object.fromEntries(lista.map(b=>[b[0],normalizarCampo(obj(m)[b[0]])]));
  return {mlv:blocos(MLV,x.mlv),challenger:blocos(CHALLENGER,x.challenger),
- teses:Array.isArray(x.teses)?x.teses.map(t=>({titulo:str(t?.titulo,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
+ teses:Array.isArray(x.teses)?x.teses.map(t=>({titulo:str(t?.titulo,200),campanha:str(t?.campanha,200),oferta:str(t?.oferta,300),segmento:str(t?.segmento,300),persona:str(t?.persona,300),
  etapas:TESE.map((_,i)=>str(t?.etapas?.[i],1500)),coreografia:COREOGRAFIA.map((_,i)=>str(t?.coreografia?.[i],1500)),
  decisao:str(t?.decisao,1500),mapa:Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,str(t?.mapa?.[k],300)])),
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento)};
+ processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos)};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];
@@ -487,9 +635,9 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  // Uma tese existente aprovada não é substituída automaticamente. Sugestões novas ficam pendentes.
  for(const tese of p.teses){
   tese.evidencias=tese.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
-  const i=out.teses.findIndex(t=>t.titulo.toLowerCase()===tese.titulo.toLowerCase());
+  const i=out.teses.findIndex(t=>tese.campanha&&t.campanha?tese.campanha===t.campanha:t.titulo.toLowerCase()===tese.titulo.toLowerCase());
   if(i<0){out.teses.push({...tese,estado:'P'});continue;}
-  const old=out.teses[i],novo={...old};for(const k of ['oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
+  const old=out.teses[i],novo={...old};for(const k of ['campanha','oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
   for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);
   novo.mapa={...old.mapa};for(const k of Object.keys(novo.mapa))if(tese.mapa[k])novo.mapa[k]=tese.mapa[k];
   if(JSON.stringify(novo)!==JSON.stringify(old)){novo.evidencias=[...old.evidencias,...tese.evidencias].slice(-12);novo.estado='P';out.teses[i]=novo;}
