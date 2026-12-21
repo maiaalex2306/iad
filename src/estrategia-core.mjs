@@ -15,7 +15,7 @@ const obj = x => x && typeof x==='object' && !Array.isArray(x) ? x : {};
 const str = (x,n=5000) => typeof x==='string'?x.trim().slice(0,n):'';
 export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
- const texto=str(x.texto);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
+ const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
 }
 // Mantém o cursor legado e checkpoints independentes por documento.
 function cursorValido(x){
@@ -58,6 +58,57 @@ export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
  blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
  teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
 });
+// Inventário documental independente do resumo dos blocos. O tipo é interpretado
+// pelo conteúdo; título e início são pistas, não uma classificação automática.
+export const TIPOS_DOCUMENTO=['mlv','challenger','ata','manual_campanhas','catalogo','case','proposta','pesquisa','misto','outro'];
+export const CATEGORIAS_CONHECIMENTO=['fato','decisao','hipotese','pendencia','oferta','metrica','regra','campanha','icp','persona','pesquisa','mensagem','post','tese','outro'];
+export const SCHEMA_CONHECIMENTO=schemaObj({
+ ...SCHEMA_PROPOSTA_ESTRATEGICA.properties,
+ classificacao:schemaObj({tipo:{type:'string',enum:TIPOS_DOCUMENTO},finalidade:schemaStr}),
+ itens:{type:'array',items:schemaObj({categoria:{type:'string',enum:CATEGORIAS_CONHECIMENTO},tema:schemaStr,campanha:schemaStr,codigo:schemaStr,texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr}})},
+ sem_informacao:schemaStr
+});
+function normalizarItem(x){
+ x=obj(x);return {categoria:CATEGORIAS_CONHECIMENTO.includes(x.categoria)?x.categoria:'outro',tema:str(x.tema,300),campanha:str(x.campanha,200),codigo:str(x.codigo,100),texto:str(x.texto,12000),tipo:TIPOS.includes(x.tipo)?x.tipo:'hipotese',evidencias:normalizarCampo({evidencias:x.evidencias}).evidencias};
+}
+function normalizarConhecimento(x){
+ return Object.fromEntries(Object.entries(obj(x)).filter(([id,d])=>/^[a-zA-Z0-9_-]{1,80}$/.test(id)&&d&&typeof d==='object').map(([id,d])=>[id,{titulo:str(d.titulo,300),tipo:TIPOS_DOCUMENTO.includes(d.tipo)?d.tipo:'outro',finalidade:str(d.finalidade,2000),validado:d.validado===true,itens:Array.isArray(d.itens)?d.itens.map(normalizarItem).filter(i=>i.texto):[],trechos:Array.isArray(d.trechos)?d.trechos.filter(p=>Number.isInteger(p.inicio)&&Number.isInteger(p.fim)&&p.inicio>=0&&p.fim>p.inicio).map(p=>({inicio:p.inicio,fim:p.fim,sem_informacao:str(p.sem_informacao,1000)})):[]}]));
+}
+/** @param {any} x @param {string} documento @param {string} fonte */
+export function converterConhecimento(x,documento,fonte){
+ const p=converterPropostaEstruturada(x,documento);
+ if(!p||!TIPOS_DOCUMENTO.includes(x.classificacao?.tipo)||typeof x.classificacao.finalidade!=='string'||!x.classificacao.finalidade.trim()||!Array.isArray(x.itens)||typeof x.sem_informacao!=='string')return null;
+ const itens=[];
+ for(const i of x.itens){
+  if(!i||!CATEGORIAS_CONHECIMENTO.includes(i.categoria)||!TIPOS.includes(i.tipo)||!['tema','campanha','codigo','texto'].every(k=>typeof i[k]==='string')||!i.texto.trim()||i.texto.length>12000||!Array.isArray(i.evidencias)||!i.evidencias.length||!i.evidencias.every(s=>typeof s==='string'&&s.trim()&&s.length<=800&&fonte.includes(s)))return null;
+  itens.push(normalizarItem({...i,evidencias:i.evidencias.map(trecho=>({documento,trecho}))}));
+ }
+ if(!itens.length&&!x.sem_informacao.trim())return null;
+ return {...p,extracao:{...x.classificacao,itens,sem_informacao:x.sem_informacao}};
+}
+export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim){
+ const out=normalizar(base),old=out.conhecimento[documento]||{itens:[],trechos:[],validado:false};
+ const key=i=>JSON.stringify([i.categoria,i.campanha,i.codigo,i.tema,i.texto,i.tipo]);
+ const items=new Map(old.itens.map(i=>[key(i),i]));
+ for(const i of extracao.itens){const k=key(i),prior=items.get(k);if(prior){const ev=new Map([...prior.evidencias,...i.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));items.set(k,{...prior,evidencias:[...ev.values()]});}else items.set(k,i);}
+ const trechos=old.trechos.filter(p=>p.inicio!==inicio||p.fim!==fim);
+ out.conhecimento[documento]={titulo,tipo:extracao.tipo,finalidade:extracao.finalidade,validado:false,itens:[...items.values()],trechos:[...trechos,{inicio,fim,sem_informacao:extracao.sem_informacao}].sort((a,b)=>a.inicio-b.inicio)};
+ return normalizar(out);
+}
+export function documentosValidados(x){return Object.fromEntries(Object.entries(normalizar(x).conhecimento).filter(([,d])=>d.validado));}
+export const MSG_IDS=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'];
+export const POST_IDS=['POST-01','POST-02','POST-03','POST-04','POST-05'];
+const entradaCampanha=ids=>({type:'array',items:schemaObj({id:{type:'string',enum:ids},tema:schemaStr,objetivo:schemaStr,orientacao:schemaStr,cta:schemaStr})});
+export const SCHEMA_CAMPANHA=schemaObj({titulo:schemaStr,objetivo:schemaStr,oferta:schemaStr,prioridade:schemaStr,icp:schemaStr,exclusoes:schemaStr,personas:schemaObj({A:schemaStr,B:schemaStr,C:schemaStr}),pesquisas:{type:'array',items:schemaObj({campo:schemaStr,expressao:schemaStr,filtros:schemaStr})},tese:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},mapa:schemaStr,cna:schemaStr,mensagens:entradaCampanha(MSG_IDS),posts:entradaCampanha(POST_IDS),cadencia:schemaStr,indicadores:schemaStr,pendencias:{type:'array',items:schemaStr}});
+export function validarCampanha(x){
+ const texto=v=>typeof v==='string'&&v.trim().length>0;
+ const seq=(a,ids)=>Array.isArray(a)&&a.length===ids.length&&ids.every(id=>a.filter(v=>v?.id===id&&['tema','objetivo','orientacao','cta'].every(k=>texto(v[k]))).length===1);
+ return !!(x&&['titulo','objetivo','oferta','prioridade','icp','exclusoes','mapa','cna','cadencia','indicadores'].every(k=>texto(x[k]))&&['A','B','C'].every(k=>texto(x.personas?.[k]))&&Array.isArray(x.pesquisas)&&x.pesquisas.length&&x.pesquisas.every(p=>['campo','expressao','filtros'].every(k=>texto(p?.[k])))&&Array.isArray(x.tese)&&x.tese.length===9&&x.tese.every(texto)&&Array.isArray(x.coreografia)&&x.coreografia.length===6&&x.coreografia.every(texto)&&seq(x.mensagens,MSG_IDS)&&seq(x.posts,POST_IDS)&&Array.isArray(x.pendencias)&&x.pendencias.every(v=>typeof v==='string'));
+}
+export function textoCampanha(x){
+ const linhas=[x.titulo,'Objetivo: '+x.objetivo,'Oferta: '+x.oferta,'Prioridade: '+x.prioridade,'ICP: '+x.icp,'Exclusões: '+x.exclusoes,'Personas A/B/C:',...['A','B','C'].map(k=>k+': '+x.personas[k]),'Pesquisas LinkedIn:',...x.pesquisas.map(p=>p.campo+' | '+p.expressao+' | '+p.filtros),'Tese ACR:',...TESE.map((k,i)=>k+': '+x.tese[i]),'Coreografia:',...COREOGRAFIA.map((k,i)=>k+': '+x.coreografia[i]),'Decision Map: '+x.mapa,'CNA: '+x.cna,'Diretrizes de mensagens (não textos prontos):',...MSG_IDS.map(id=>x.mensagens.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Temas de posts:',...POST_IDS.map(id=>x.posts.find(m=>m.id===id)).map(m=>m.id+' — '+m.tema+'\nObjetivo: '+m.objetivo+'\nOrientação: '+m.orientacao+'\nCTA: '+m.cta),'Cadência: '+x.cadencia,'Indicadores: '+x.indicadores,'Pendências: '+x.pendencias.join('; ')];
+ return linhas.join('\n\n');
+}
 /** Recebe o objeto do bloco tool_use nativo, não o texto livre do modelo. */
 export function extrairPropostaClaude(resp){
  if(resp?.stop_reason==='max_tokens')throw Error('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');
@@ -74,7 +125,7 @@ export function converterPropostaEstruturada(x,documento){
   if(!b||!['mlv','challenger'].includes(b.grupo)||!(b.grupo==='mlv'?MLV:CHALLENGER).some(k=>k[0]===b.id)||typeof b.texto!=='string'||!TIPOS.includes(b.tipo)||typeof b.pendencia!=='string'||!ev(b.evidencias)||Object.hasOwn(out[b.grupo],b.id))return null;
   if(b.texto.trim())out[b.grupo][b.id]={texto:b.texto,tipo:b.tipo,estado:'P',pendencia:b.pendencia,evidencias:ev(b.evidencias)};
  }
- if(x.teses.length>2)return null;
+ if(x.teses.length>6)return null;
  for(const t of x.teses){
   if(!t||!['titulo','oferta','segmento','persona','decisao'].every(k=>typeof t[k]==='string')||!t.titulo.trim()||!Array.isArray(t.etapas)||t.etapas.length!==9||!t.etapas.every(v=>typeof v==='string')||!Array.isArray(t.coreografia)||t.coreografia.length!==6||!t.coreografia.every(v=>typeof v==='string')||!t.mapa||!['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].every(k=>typeof t.mapa[k]==='string')||!ev(t.evidencias))return null;
   out.teses.push({...t,estado:'P',evidencias:ev(t.evidencias)});
@@ -96,7 +147,7 @@ export function normalizar(x){
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:normalizarProcessamento(x.processamento)};
+ processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento)};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];
@@ -105,6 +156,12 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  if(!novo.texto || novo.texto===antigo.texto)continue;
  novo.evidencias=novo.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
  if(['fato','decisao'].includes(novo.tipo)&&!novo.evidencias.length)novo.tipo='hipotese';
+ // Extrações incrementais não apagam o conteúdo anterior nem suas fontes.
+ if(proposta.extracao&&antigo.texto){const combinado=antigo.texto.includes(novo.texto)?antigo.texto:novo.texto.includes(antigo.texto)?novo.texto:antigo.texto+'\n\n'+novo.texto;
+ if(combinado.length>20000){novo.texto=antigo.texto;novo.pendencia='Novas informações no inventário documental; revisar consolidação deste bloco.';}else novo.texto=combinado;
+ const ev=new Map([...antigo.evidencias,...novo.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));novo.evidencias=[...ev.values()].slice(-12);
+ if(antigo.tipo!==novo.tipo)novo.tipo='hipotese';
+ }
  novo.estado='P';out[grupo][id]=novo;alteracoes.push(grupo+':'+id);
  }
  // Uma tese existente aprovada não é substituída automaticamente. Sugestões novas ficam pendentes.
@@ -121,7 +178,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
 }
 export function contextoAprovado(x){
  const s=normalizar(x);for(const g of ['mlv','challenger'])for(const k of Object.keys(s[g]))if(!['A','AJ'].includes(s[g][k].estado))s[g][k]=normalizarCampo(null);
- s.teses=s.teses.filter(t=>['A','AJ'].includes(t.estado));return s;
+ s.teses=s.teses.filter(t=>['A','AJ'].includes(t.estado));s.conhecimento=documentosValidados(x);return s;
 }
 export function divisaoTexto(texto,max=36000){
  if(typeof texto!=='string'||!texto.trim())throw Error('Ata sem texto utilizável.');

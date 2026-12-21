@@ -1,0 +1,8 @@
+# Interpretação documental e criação operacional
+- A análise recebe título, abertura, tipo anterior e trecho integral. Classifica por conteúdo e finalidade. Não trata todos os anexos como atas.
+- Inventário separado dos blocos: ofertas, fatos, decisões, hipóteses, métricas, regras, campanhas, ICP, personas, pesquisas booleanas, mensagens, posts, teses e pendências, com código, conteúdo e citações literais. Citações devem existir no trecho. Trechos sem informação requerem justificativa.
+- O inventário é incremental, persistido no JSON da revisão, revisável pelo gestor. Nenhum documento é automaticamente validado. O gestor pode conferir o inventário e validar seu uso somente após processamento completo; a versão oficial é criada por aprovação.
+- Blocos recebem acréscimos sem apagar os anteriores. Quando o limite do campo é atingido, novas informações permanecem no inventário para revisão.
+- Central de criação exige uma campanha por execução, ICP, personas A/B/C, parâmetros de busca, tese, coreografia, Decision Map, CNA, sete diretrizes de mensagens (inclui like e convite), cinco temas de posts, cadência e indicadores. Sem disparos, mensagens definitivas ou resultados inventados. Usa estratégia e inventários explicitamente validados.
+- O popup distingue documentos examinados e concluídos. Reanálise de documento concluído é explícita. Sem alteração de banco, credenciais ou permissões.
+- Testes automatizados verificam contrato e persistência; qualidade semântica e completude dos documentos reais ainda exigem homologação autenticada.
