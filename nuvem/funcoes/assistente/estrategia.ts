@@ -50,7 +50,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const marca:{provedor?:string;modelo?:string;fila:Provider[]}={fila};
  const json=await obterJSONEstrategico(
   (recuperacao:boolean)=>chamarIA(system+s+(recuperacao?' A resposta anterior não pôde ser interpretada. Gere um único objeto JSON completo, sem Markdown, comentários ou texto externo. Escape aspas e quebras de linha. Seja conciso em cada campo, preserve os dados essenciais e finalize todas as chaves e listas. Não omita fatos relevantes.':''),input,teto,false,marca),
-  lerJSON,validar);
+  (raw:string)=>{const parsed=lerJSON(raw);if(!parsed||(validar&&!validar(parsed)))console.warn('estrategia_ia_json_invalido',{provedor:marca.provedor||'',modelo:marca.modelo||'',caracteres:typeof raw==='string'?raw.length:0});return parsed;},validar);
  return {json,provedor:marca.provedor||'',modelo:marca.modelo||''};
  };
  try{

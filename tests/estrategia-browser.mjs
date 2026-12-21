@@ -99,7 +99,7 @@ console.log('PASS: lote, falha isolada, retomada e checkpoints independentes; di
 await p.evaluate(()=>{window.byok=false;window.iaChamadas=0;return window.remount()});
 await p.getByText('IA indisponível: configure a chave própria da empresa',{exact:false}).waitFor();
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
-await p.getByRole('button',{name:'Analisar com IA',exact:true}).first().click();
+await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'ata-qa.docx',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
 await p.getByRole('dialog').getByText('Cadastre a chave de IA própria da empresa',{exact:false}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 assert.equal(await p.evaluate(()=>window.iaChamadas),0);
