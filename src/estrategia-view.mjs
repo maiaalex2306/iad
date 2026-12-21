@@ -128,6 +128,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const proc=lerProcessamento(state.working.processamento,id,texto.length);
  if(proc.completo&&!reprocessar&&avaliarDocumento(state.working,id,texto.length).ok){progresso({titulo:docs[0].titulo,etapa:'Documento já analisado.',gravados:texto.length,caracteres:texto.length});return;}
  const temCobertura=state.working.conhecimento[id]?.trechos?.some(t=>t.unidades?.length);
+ if(!reprocessar&&temCobertura&&proc.fim===texto.length){const a=avaliarDocumento(state.working,id,texto.length);if(!a.ok)throw Error('O texto já foi examinado; revise as pendências ou use Reanalisar documento. '+a.pendencias.join(' | '));}
  const cursor=!reprocessar&&temCobertura&&proc.fim<texto.length?proc.fim:0;
  const partes=trechosEstrategicos(texto,cursor,texto.length,4000);
  progresso({titulo:docs[0].titulo,gravados:cursor,caracteres:texto.length});

@@ -17,7 +17,7 @@ async function fixtures(){
  await mkdir(join(d,'word'),{recursive:true});await mkdir(join(d,'_rels'),{recursive:true});
  await writeFile(join(d,'[Content_Types].xml'),'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
  await writeFile(join(d,'_rels','.rels'),'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
- await writeFile(join(d,'word','document.xml'),'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>ATA QA WORD. Decidimos priorizar gerentes de operacoes. Hipotese: reduzir retrabalho. Validar custo da nao acao com cliente.</w:t></w:r></w:p></w:body></w:document>');
+ await writeFile(join(d,'word','document.xml'),'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>ATA QA WORD. A gente quer falar c/ gestores de operações.</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Mercado-alvo</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Unidades fabris; responsáveis pela produção</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Hipótese</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Pretendemos reduzir retrabalho, a confirmar.</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:t>Validar custo da não acção com o cliente.</w:t></w:r></w:p></w:body></w:document>');
  execFileSync('zip',['-q','-r',docx,'[Content_Types].xml','_rels','word'],{cwd:d});return [{path:pdf,name:'ata-qa.pdf',text:'ATA QA PDF'},{path:docx,name:'ata-qa.docx',text:'ATA QA WORD'}];
 }
 
@@ -61,7 +61,7 @@ for(const f of files){
  await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
  await p.locator('input[type=file]').setInputFiles(f.path);
  await p.getByText('Texto extraído; confira antes de registrar.').waitFor({timeout:15000});
- assert.ok((await p.locator('textarea').first().inputValue()).includes(f.text),'Extração: '+f.name);
+ const textoExtraido=await p.locator('textarea').first().inputValue();assert.ok(textoExtraido.includes(f.text),'Extração: '+f.name);if(f.name==='ata-qa.docx'){for(const termo of ['A gente quer falar c/ gestores de operações','Mercado-alvo','Unidades fabris; responsáveis pela produção','Pretendemos reduzir retrabalho, a confirmar.','custo da não acção'])assert.ok(textoExtraido.includes(termo),'Texto Word variado: '+termo);}
  await p.getByRole('button',{name:'Registrar ata e original'}).click();
  await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
  const card=p.locator('section.es-card').filter({has:p.getByRole('heading',{name:f.name,exact:true})});
