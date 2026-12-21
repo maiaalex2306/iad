@@ -1,0 +1,7 @@
+# Validação incremental da leitura estratégica
+Incidente v286.127: Claude concluiu normalmente três respostas (4791, 2933, 1779 tokens), rejeitadas no contrato de extração. O intervalo 7610–8485 contém transição de regras gerais de cadência para uma campanha. Reproduzidos em teste controlado: regra com referência MSG associada a campanha, tese parcial, e cobertura ausente provocavam rejeição integral. O campo específico da resposta real não foi registrado.
+- A leitura passa a preservar itens com fonte literal válida, projetando apenas destinos válidos; inconsistências localizadas são diagnosticadas por código, campo e unidades. Referências não se confundem com marcadores de cabeçalho. Teses parciais são mantidas como rascunho, sem inventar etapas.
+- Marcadores obrigatórios ausentes, fontes inválidas, cobertura ausente e conteúdo genérico são pendências localizadas, não sucesso automático.
+- A faixa mínima que falha por limite ou cobertura é registrada como pendente e a leitura prossegue. Erros independentes de autenticação, crédito, rede ou gravação permanecem impeditivos; não há repetição automática de cobrança.
+- Faixas pendentes e não examinadas são a fonte da verdade da retomada. O cursor legado indica a extensão contígua examinada, e o progresso mostra apenas caracteres confirmados. Reanálise de subfaixa preserva unidades vizinhas. Aprovação continua manual.
+- Testes controlados não equivalem à execução real do Claude. A candidata precisa de CI e homologação autenticada; não há alteração de documentos, chaves ou dados de produção.
