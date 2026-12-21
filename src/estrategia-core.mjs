@@ -317,7 +317,25 @@ export function incorporarConhecimento(base,extracao,documento,titulo,inicio,fim
  out.conhecimento[documento]={titulo,tipo:extracao.tipo,finalidade:extracao.finalidade,grupos_completos:gruposCompletos([...(old.grupos_completos||[]),...(extracao.grupos_completos||[])]),validado:false,itens:[...items.values()],trechos:[...trechos,{inicio,fim,sem_informacao:extracao.sem_informacao,unidades:(extracao.unidades||[]).map(u=>({...u,inicio:u.inicio+inicio,fim:u.fim+inicio}))}].sort((a,b)=>a.inicio-b.inicio)};
  return normalizar(out);
 }
-export function documentosValidados(x){return Object.fromEntries(Object.entries(normalizar(x).conhecimento).filter(([,d])=>d.validado));}
+// Remoção lógica: originais e histórico são imutáveis por contrato. A
+// versão vigente do rascunho controla a lista ativa; nunca apaga evidências.
+function normalizarRemovidos(x){return Array.isArray(x)?[...new Set(x.filter(id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id)))]:[];}
+export function removerDocumentoAtivo(base,id){
+ const s=normalizar(base);if(!/^[a-zA-Z0-9_-]{1,80}$/.test(id))throw Error('Documento inválido.');
+ if(s.documentos_removidos.includes(id))return s;
+ s.documentos_removidos.push(id);const doc=s.conhecimento[id];
+ const destinos=new Set((doc?.itens||[]).flatMap(i=>i.destinos||[]));
+ if(doc)doc.validado=false;
+ // Não apagar trechos de texto consolidado de origem mista. Exigir revisão
+ // dos blocos e teses identificáveis antes de aprová-los novamente.
+ for(const g of ['mlv','challenger'])for(const [k,b] of Object.entries(s[g]))if(destinos.has(g+':'+k)||b.evidencias.some(ev=>ev.documento===id)){
+  b.estado='P';b.pendencia='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.';
+ }
+ for(const t of s.teses)if(t.evidencias.some(ev=>ev.documento===id))t.estado='P';
+ return s;
+}
+export function restaurarDocumentoAtivo(base,id){const s=normalizar(base);s.documentos_removidos=s.documentos_removidos.filter(x=>x!==id);return s;}
+export function documentosValidados(x){const s=normalizar(x);return Object.fromEntries(Object.entries(s.conhecimento).filter(([id,d])=>d.validado&&!s.documentos_removidos.includes(id)));}
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
 // à campanha sem depender de similaridade de nomes ou da posição no documento.
 export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^(C\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
@@ -467,7 +485,7 @@ export function normalizar(x){
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento)};
+ processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos)};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];

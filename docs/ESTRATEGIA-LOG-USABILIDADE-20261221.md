@@ -1,0 +1,6 @@
+# Estratégia: usabilidade, log e retirada de documentos
+- Botão Log centraliza eventos da sessão (até 500, em sessionStorage segregado por empresa/usuário), pendências de cobertura, checkpoints e histórico da página carregada. Exportação TXT. Não registra texto integral dos documentos, chaves ou respostas brutas do provedor. Não substitui logs internos do Supabase/IA.
+- Tela mantém resumo e progresso; diagnóstico detalhado fica no Log. Erros de operação não são convertidos em sucesso.
+- Antes da análise, rascunho alterado é gravado automaticamente, nunca aprovado; sem alterações, recarrega revisão atual. Conflito real impede IA e preserva edição. Documentos já completos são ignorados.
+- Remoção lógica com confirmação: originais, checkpoints, histórico e estratégia oficial anterior preservados. A lista ativa passa a excluir o ID; inventário não é validado para próximas aprovações, blocos e teses identificáveis ficam pendentes de revisão. Reimportar texto idêntico restaura o ID, sem novo upload obrigatório. Não é eliminação física nem expurgo de cópias históricas. Sem migração de banco.
+- CI e testes reais ainda necessários; não excluir nenhum documento automaticamente.

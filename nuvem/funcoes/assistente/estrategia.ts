@@ -64,6 +64,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const trecho=doc.texto.slice(ini,fim),anterior=normalizar(pedido.base);
  // O documento é identificado antes de interpretar seu trecho. A abertura e
  // a classificação anterior dão contexto; só o trecho atual é fonte de evidência.
+ if(anterior.documentos_removidos.includes(doc.id))return responder({erro:'Documento retirado da lista ativa.'},409);
  const anteriorDoc=anterior.conhecimento[doc.id];
  const secaoAnterior=secaoDocumento(doc.texto.slice(0,ini));
  // Uma única leitura semântica. A IA não precisa reproduzir citações nem
