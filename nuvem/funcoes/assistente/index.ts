@@ -49,6 +49,7 @@
    erro, não aparece no diagnóstico — de lá sai o nome do provedor e o do
    modelo, que não abrem porta nenhuma. */
 
+import {NOME_TOOL_ESTRATEGIA,extrairPropostaClaude} from './estrategia-core.mjs';
 interface Provedor {
   id: string;
   nome: string;
@@ -1413,7 +1414,7 @@ export function valeOutroProvedor(_status: number): boolean {
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
 async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[] }): Promise<string> {
+                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[] }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
   const fila=marca?.fila||PROVEDORES;
   if (!fila.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
@@ -1424,7 +1425,7 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
   for (let i = 0; i < fila.length; i++) {
     const prov = fila[i];
     try {
-      const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido);
+      const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia);
       if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
       return texto;
     } catch (e) {
@@ -1523,7 +1524,7 @@ export function valeTentarMaior(teto: number, maxChave: string): boolean {
 }
 
 async function chamarProvedor(
-  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean
+  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>
 ): Promise<string> {
   const escolhido = rapido ? prov.modeloRapido : prov.modelo;
 
@@ -1539,11 +1540,13 @@ async function chamarProvedor(
         model: escolhido,
         max_tokens: teto,
         system: sistema,
-        messages: [{ role: 'user', content: usuario }]
+        messages: [{ role: 'user', content: usuario }],
+        ...(schemaEstrategia?{tools:[{name:NOME_TOOL_ESTRATEGIA,description:'Registre somente a proposta extraída da fonte, com evidências literais e sem aprovar.',input_schema:schemaEstrategia,strict:true}],tool_choice:{type:'tool',name:NOME_TOOL_ESTRATEGIA,disable_parallel_tool_use:true}}:{})
       })
     });
     if (!r.ok) throw new RecusaDaIA(await explicarRecusa(r, escolhido, prov), r.status, prov.id);
     const j = await r.json();
+    if(schemaEstrategia)return extrairPropostaClaude(j);
     const texto = (j?.content || []).map((b: { text?: string }) => b.text || '').join('');
     /* O mesmo cuidado do outro caminho: 200 com texto vazio e stop_reason
        "max_tokens" é o teto acabando, não material vazio. */
