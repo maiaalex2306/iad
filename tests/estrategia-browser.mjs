@@ -117,9 +117,10 @@ console.log('PASS: limite de saída recuperado com subdivisão automática, faix
 // a leitura dos trechos seguintes. A retomada consulta somente essa lacuna.
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Documento com lacuna QA');
-await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill(('Dados industriais e indicadores.\n').repeat(190));
+await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill(('Processos fabris e custos de manutenção.\n').repeat(190));
 await p.getByRole('button',{name:'Registrar ata e original'}).click();
 await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+await p.getByRole('heading',{name:'Documento com lacuna QA',exact:true}).waitFor();
 await p.evaluate(()=>{window.pendenciaDocumento=db.documentos.find(d=>d.titulo==='Documento com lacuna QA').id;window.faixasPendentes=[];window.falhaLocal=true;});
 await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento com lacuna QA',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise finalizada com pendências'}).waitFor();
