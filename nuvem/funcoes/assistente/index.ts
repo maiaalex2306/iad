@@ -49,7 +49,7 @@
    erro, não aparece no diagnóstico — de lá sai o nome do provedor e o do
    modelo, que não abrem porta nenhuma. */
 
-import {parametrosJSONClaude,extrairJSONClaude} from './estrategia-core.mjs';
+import {parametrosJSONClaude,extrairJSONClaude,LimiteSaidaEstrategica} from './estrategia-core.mjs';
 interface Provedor {
   id: string;
   nome: string;
@@ -1429,6 +1429,7 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
       if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
       return texto;
     } catch (e) {
+      if(e instanceof LimiteSaidaEstrategica)throw e;
       const erro = e as RecusaDaIA;
       const status = Number(erro.status) || 0;
       falhas.push(prov.nome + ' — ' + String(erro.message || 'falhou').split(prov.chave).join('[credencial]'));
@@ -1541,12 +1542,15 @@ async function chamarProvedor(
         max_tokens: teto,
         system: sistema,
         messages: [{ role: 'user', content: usuario }],
-        ...parametrosJSONClaude(schemaEstrategia)
+        ...parametrosJSONClaude(schemaEstrategia,escolhido)
       })
     });
     if (!r.ok) throw new RecusaDaIA(await explicarRecusa(r, escolhido, prov), r.status, prov.id);
     const j = await r.json();
-    if(schemaEstrategia)return extrairJSONClaude(j);
+    if(schemaEstrategia){
+      console.info('estrategia_ia_consumo',{modelo:escolhido,motivo:j?.stop_reason||'',teto,entrada:j?.usage?.input_tokens??null,saida:j?.usage?.output_tokens??null});
+      return extrairJSONClaude(j);
+    }
     const texto = (j?.content || []).map((b: { text?: string }) => b.text || '').join('');
     /* O mesmo cuidado do outro caminho: 200 com texto vazio e stop_reason
        "max_tokens" é o teto acabando, não material vazio. */

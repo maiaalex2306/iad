@@ -169,14 +169,51 @@ export function textoCampanha(x){
 // Claude Sonnet 5.5 rejeita tool_choice forçado, mesmo sem thinking.
 // JSON outputs é o contrato próprio da API para extração, sem ferramentas.
 // https://platform.claude.com/docs/en/build-with-claude/structured-outputs
-/** @param {Record<string, unknown>} [schema] */
-export function parametrosJSONClaude(schema){
- return schema?{output_config:{format:{type:'json_schema',schema}}}:{};
+// Extração documental é leitura e classificação, não elaboração de seis
+// campanhas. Sonnet 5.5 pensa por padrão e consome o teto junto com o JSON.
+// between_tools é o modo documentado para leitura sem raciocínio prévio.
+// Mantém pensamento adaptativo na criação/consultoria e demais modelos.
+/** @param {Record<string, unknown>} [schema] @param {string} [modelo] */
+export function parametrosJSONClaude(schema,modelo=''){
+ if(!schema)return {};
+ const leitura=schema===SCHEMA_CONHECIMENTO&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
+ return {output_config:{format:{type:'json_schema',schema},...(leitura?{effort:'high'}:{})},...(leitura?{thinking:{type:'between_tools'}}:{})};
+}
+export class LimiteSaidaEstrategica extends Error{
+ constructor(){super('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');this.name='LimiteSaidaEstrategica';}
+}
+export const CODIGO_LIMITE_SAIDA='IA_LIMITE_SAIDA';
+// Faixas contíguas de texto, preferindo quebras de linha. Uma pesquisa
+// booleana não pode ficar separada do cabeçalho se ambos couberem no trecho.
+export function trechosEstrategicos(texto,inicio=0,fim=texto.length,max=4000){
+ if(typeof texto!=='string'||!Number.isInteger(inicio)||!Number.isInteger(fim)||inicio<0||fim>texto.length||fim<=inicio||!Number.isInteger(max)||max<1000)throw Error('Faixa de documento inválida.');
+ const partes=[];for(let p=inicio;p<fim;){
+  let q=Math.min(p+max,fim);
+  if(q<fim){
+   let quebra=texto.lastIndexOf('\n',q-1);
+   while(quebra>=p+Math.floor(max/2)){
+    const anterior=texto.slice(texto.lastIndexOf('\n',quebra-1)+1,quebra).trim();
+    if(!/^(?:C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|/i.test(anterior)&&!/^MSG-(?:LIKE|CONECTA|0[1-5])$/i.test(anterior)){q=quebra+1;break;}
+    quebra=texto.lastIndexOf('\n',quebra-1);
+   }
+   if(/[\uD800-\uDBFF]/.test(texto[q-1]))q--;
+  }
+  if(q<=p)throw Error('Não foi possível delimitar trecho.');
+  partes.push({inicio:p,fim:q});p=q;
+ }
+ return partes;
+}
+export function subdividirTrechoEstrategico(texto,parte){
+ const tamanho=parte.fim-parte.inicio;
+ if(tamanho<=1600)return [];
+ const max=Math.max(1000,Math.ceil(tamanho/2));
+ const partes=trechosEstrategicos(texto,parte.inicio,parte.fim,max);
+ return partes.length>1?partes:[];
 }
 /** @param {any} resp */
 export function extrairJSONClaude(resp){
  const motivo=String(resp?.stop_reason||'desconhecido').replace(/[^a-z_]/gi,'').slice(0,40);
- if(motivo==='max_tokens')throw Error('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');
+ if(motivo==='max_tokens')throw new LimiteSaidaEstrategica();
  if(motivo!=='end_turn')throw Error('O Claude não concluiu a saída JSON estruturada (motivo: '+motivo+').');
  const blocos=Array.isArray(resp?.content)?resp.content:[];
  if(blocos.some(b=>b?.type==='tool_use'||b?.type==='server_tool_use'))throw Error('Resposta estratégica inesperada: ferramenta em vez de JSON.');

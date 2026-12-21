@@ -31,7 +31,7 @@ await p.evaluate(async()=>{
 const {mountEstrategia}=await import('/src/estrategia-view.mjs');const {normalizar}=await import('/src/estrategia-core.mjs');
 window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};window.byok=true;window.iaChamadas=0;
 const db=window.db;const originals=new Map();const u={id:'g',tenantId:'t',papel:'gestor'};
-const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='documentos'?{hash_texto:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.dados.texto))),b=>b.toString(16).padStart(2,'0')).join('')}:{}),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaArquivo:async(path,file)=>{if(file){originals.set(path,file);return {ok:true}}if(!originals.has(path))throw Error('Original inexistente');return originals.get(path)},estrategiaStatusIA:async()=>({modo:window.byok?'byok':'desativado',tem_segredo:window.byok}),estrategiaIndicadores:async()=>({total:0,inicio:'2026-09-21',fim:'2026-12-21',etapas:[],campanhas:[]}),estrategiaIA:async a=>{window.iaChamadas++;if(a.acao==='construir'){if(window.falharDocumento===a.documento_id)throw Error('A IA não devolveu JSON estratégico válido após uma nova tentativa.');const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
+const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({papel:'gestor',ativo:true,tenant_id:'t',tenants:{nome:'Teste'}}),estrategiaDados:async(op,a)=>{const arr=db[a.tabela];if(op==='listar')return arr.filter(x=>['id','estado','revisao','hash_texto','documento_id'].every(k=>a[k]===undefined||a[k]===x[k])).slice().reverse().slice(0,a.limit||100);const x={id:String(arr.length+1),...(a.tabela==='documentos'?{hash_texto:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(a.dados.texto))),b=>b.toString(16).padStart(2,'0')).join('')}:{}),...(a.tabela==='acoes'?{estado:'rascunho',anterior_id:null}:{}),...a.dados,criado_em:new Date().toISOString()};arr.push(x);return [x]},estrategiaArquivo:async(path,file)=>{if(file){originals.set(path,file);return {ok:true}}if(!originals.has(path))throw Error('Original inexistente');return originals.get(path)},estrategiaStatusIA:async()=>({modo:window.byok?'byok':'desativado',tem_segredo:window.byok}),estrategiaIndicadores:async()=>({total:0,inicio:'2026-09-21',fim:'2026-12-21',etapas:[],campanhas:[]}),estrategiaIA:async a=>{window.iaChamadas++;if(a.acao==='construir'){if(window.falharDocumento===a.documento_id)throw Error('A IA não devolveu JSON estratégico válido após uma nova tentativa.');if(window.limiteDocumento===a.documento_id){window.faixas.push([a.inicio,a.fim]);if(a.fim-a.inicio>2300){const err=Error('Limite de saída');err.code='IA_LIMITE_SAIDA';throw err;}}const x=normalizar(a.base);x.mlv['01']={texto:'<img src=x onerror=alert(1)>',tipo:'hipotese',estado:'P',evidencias:[],pendencia:''};return {conteudo:x}}return {revisao:db.revisoes.at(-1).revisao,conteudo:{titulo:'Material de teste',texto:'Conteúdo preparado'}}}};
 window.remount=()=>mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>window.IADDocumentos});await window.remount();
 });
 await p.getByRole('button',{name:'Atas e conhecimento'}).click();
@@ -96,6 +96,23 @@ await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).wa
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 assert.equal(await p.evaluate(()=>Object.values(db.revisoes.at(-1).conteudo.processamento.documentos).filter(x=>x.completo).length),3);
 console.log('PASS: lote, falha isolada, retomada e checkpoints independentes; diálogo de progresso real.');
+// Regressão do incidente real: limite no trecho inicial; subdivisão e
+// checkpoints confirmados em todas as faixas menores, sem reenviar o arquivo.
+await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Documento longo QA');
+await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill(('Dados industriais e indicadores.\n').repeat(190));
+await p.getByRole('button',{name:'Registrar ata e original'}).click();
+await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+await p.evaluate(()=>{window.limiteDocumento=db.documentos.find(d=>d.titulo==='Documento longo QA').id;window.faixas=[];});
+await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento longo QA',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).waitFor();
+await p.getByRole('button',{name:'Conferir resultados'}).click();
+const rLimite=await p.evaluate(()=>({faixas:window.faixas,total:db.documentos.find(d=>d.id===window.limiteDocumento).texto.length,checkpoint:db.revisoes.at(-1).conteudo.processamento.documentos[window.limiteDocumento]}));
+assert.ok(rLimite.faixas.some(([a,b])=>b-a>2300));
+const validas=rLimite.faixas.filter(([a,b])=>b-a<=2300);
+assert.equal(validas[0][0],0);for(let k=1;k<validas.length;k++)assert.equal(validas[k][0],validas[k-1][1]);
+assert.equal(validas.at(-1)[1],rLimite.total);assert.equal(rLimite.checkpoint.completo,true);
+console.log('PASS: limite de saída recuperado com subdivisão automática, faixas contínuas e checkpoint final.');
 await p.evaluate(()=>{window.byok=false;window.iaChamadas=0;return window.remount()});
 await p.getByText('IA indisponível: configure a chave própria da empresa',{exact:false}).waitFor();
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();

@@ -1,4 +1,4 @@
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA} from './estrategia-core.mjs';
 const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
 const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
 const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
@@ -128,12 +128,19 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const proc=lerProcessamento(state.working.processamento,id,texto.length);
  if(proc.completo&&!reprocessar){progresso({titulo:docs[0].titulo,etapa:'Documento já analisado.',gravados:texto.length,caracteres:texto.length});return;}
  const cursor=!reprocessar&&proc.fim<texto.length?proc.fim:0;
- const partes=divisaoTexto(texto.slice(cursor),8000).map(p=>({inicio:p.inicio+cursor,fim:p.fim+cursor}));
+ const partes=trechosEstrategicos(texto,cursor,texto.length,4000);
  progresso({titulo:docs[0].titulo,gravados:cursor,caracteres:texto.length});
  for(let i=0;i<partes.length;i++){
   check();const etapa='Analisando trecho '+(i+1)+' de '+partes.length+'…';show('IA: '+etapa);progresso({etapa});
-  const r=await ia({acao:'construir',documento_id:id,...partes[i],base:state.working});check();
+  let r;
+  try{r=await ia({acao:'construir',documento_id:id,...partes[i],base:state.working});check();}
+  catch(err){check();if(err.code!==CODIGO_LIMITE_SAIDA)throw err;
+   const menores=subdividirTrechoEstrategico(texto,partes[i]);
+   if(!menores.length)throw Error('A IA atingiu o limite até no trecho mínimo. Retome a partir de '+partes[i].inicio+' caracteres; nenhuma informação não confirmada foi gravada.');
+   partes.splice(i,1,...menores);i--;progresso({etapa:'Limite de saída atingido. Dividindo trecho automaticamente, sem perder informação…'});continue;
+  }
   if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');
+  if((r.inicio!=null&&r.inicio!==partes[i].inicio)||(r.fim!=null&&r.fim!==partes[i].fim))throw Error('A IA retornou uma faixa diferente da solicitada. Checkpoint preservado.');
   state.working=normalizar(r.conteudo);state.working.processamento=marcarProcessamento(state.working.processamento,id,partes[i].fim,texto.length);
   state.docId=id;mark();progresso({etapa:'Gravando trecho '+(i+1)+' de '+partes.length+'…'});await save('rascunho');
   progresso({gravados:partes[i].fim,etapa:'Trecho gravado.'});
