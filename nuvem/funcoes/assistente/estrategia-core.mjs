@@ -50,6 +50,37 @@ export async function obterJSONEstrategico(chamar,parse,validar=(_x)=>true){
  }
  throw Error('A IA não devolveu JSON estratégico válido após uma nova tentativa. Os resultados já gravados permanecem; tente analisar novamente. Nada foi aprovado.');
 }
+// Contrato de extração com lista de blocos, sem chaves dinâmicas geradas pela IA.
+const schemaStr={type:'string'};
+const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+export const NOME_TOOL_ESTRATEGIA='registrar_proposta_estrategica';
+export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
+ blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
+ teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
+});
+/** Recebe o objeto do bloco tool_use nativo, não o texto livre do modelo. */
+export function extrairPropostaClaude(resp){
+ if(resp?.stop_reason==='max_tokens')throw Error('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');
+ const tools=Array.isArray(resp?.content)?resp.content.filter(b=>b?.type==='tool_use'&&b.name===NOME_TOOL_ESTRATEGIA):[];
+ if(resp?.stop_reason!=='tool_use'||tools.length!==1||!tools[0].input||typeof tools[0].input!=='object'||Array.isArray(tools[0].input))throw Error('O Claude não concluiu a saída estruturada estratégica (motivo: '+String(resp?.stop_reason||'desconhecido').replace(/[^a-z_]/gi,'').slice(0,40)+').');
+ return JSON.stringify(tools[0].input);
+}
+/** Converte a resposta de extração para o contrato persistido, sem confiar em IDs de fonte do modelo. */
+export function converterPropostaEstruturada(x,documento){
+ if(!x||typeof x!=='object'||!Array.isArray(x.blocos)||!Array.isArray(x.teses))return null;
+ const out={mlv:{},challenger:{},teses:[]};
+ const ev=v=>Array.isArray(v)&&v.every(s=>typeof s==='string')?v.filter(s=>s.trim()).map(trecho=>({documento,trecho})):null;
+ for(const b of x.blocos){
+  if(!b||!['mlv','challenger'].includes(b.grupo)||!(b.grupo==='mlv'?MLV:CHALLENGER).some(k=>k[0]===b.id)||typeof b.texto!=='string'||!TIPOS.includes(b.tipo)||typeof b.pendencia!=='string'||!ev(b.evidencias)||Object.hasOwn(out[b.grupo],b.id))return null;
+  if(b.texto.trim())out[b.grupo][b.id]={texto:b.texto,tipo:b.tipo,estado:'P',pendencia:b.pendencia,evidencias:ev(b.evidencias)};
+ }
+ if(x.teses.length>2)return null;
+ for(const t of x.teses){
+  if(!t||!['titulo','oferta','segmento','persona','decisao'].every(k=>typeof t[k]==='string')||!t.titulo.trim()||!Array.isArray(t.etapas)||t.etapas.length!==9||!t.etapas.every(v=>typeof v==='string')||!Array.isArray(t.coreografia)||t.coreografia.length!==6||!t.coreografia.every(v=>typeof v==='string')||!t.mapa||!['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].every(k=>typeof t.mapa[k]==='string')||!ev(t.evidencias))return null;
+  out.teses.push({...t,estado:'P',evidencias:ev(t.evidencias)});
+ }
+ return out;
+}
 export function validarPropostaIA(x){
  const grupos=['mlv','challenger'];
  if(!grupos.some(g=>Object.hasOwn(x,g))&&!Object.hasOwn(x,'teses'))return false;
