@@ -497,7 +497,24 @@ export function removerDocumentoAtivo(base,id){
  return s;
 }
 export function restaurarDocumentoAtivo(base,id){const s=normalizar(base);s.documentos_removidos=s.documentos_removidos.filter(x=>x!==id);return reconciliarAvisosFontes(s);}
-export function reconciliarAvisosFontes(base){const s=normalizar(base);if(s.documentos_removidos.length)return s;for(const g of ['mlv','challenger'])for(const b of Object.values(s[g]))if(b.pendencia==='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.'&&b.evidencias.length&&b.evidencias.every(ev=>s.processamento.documentos[ev.documento]?.completo&&s.conhecimento[ev.documento])){b.pendencia='';b.sintese='';}return s;}
+export function reconciliarAvisosFontes(base){
+ const s=normalizar(base),removidos=new Set(s.documentos_removidos),destinos=new Set([...removidos].flatMap(id=>(s.conhecimento[id]?.itens||[]).flatMap(i=>i.destinos||[])));
+ for(const g of ['mlv','challenger'])for(const [k,b] of Object.entries(s[g]))if(b.pendencia==='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.'&&!destinos.has(g+':'+k)&&b.evidencias.length&&b.evidencias.every(ev=>!removidos.has(ev.documento)&&s.processamento.documentos[ev.documento]?.completo&&s.conhecimento[ev.documento])){b.pendencia='';b.sintese='';}
+ return s;
+}
+// Recuperação cria nova proposta gerencial, mantendo documentos e checkpoints atuais.
+export function recuperarEstrategiaAnterior(base,anterior){
+ const s=normalizar(base),a=normalizar(anterior),removidos=new Set(s.documentos_removidos);
+ for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(a[g])){
+  if(b.estado!=='N')b.estado='P';if(b.evidencias.some(ev=>removidos.has(ev.documento)||!s.conhecimento[ev.documento])){b.pendencia='Fonte histórica indisponível na lista ativa. Revise antes de aprovar.';b.sintese='';}s[g][id]=b;
+ }
+ s.teses=a.teses.map(t=>({...t,estado:t.estado==='N'?'N':'P'}));s.radar=a.radar;return normalizar(s);
+}
+export function resumoPipeline(d){
+ const etapas=Array.isArray(d?.etapas)?d.etapas:null,desfechos=Array.isArray(d?.desfechos)?d.desfechos:null;
+ const soma=(ls,chave,v)=>ls===null?null:ls.filter(x=>String(x?.[chave]||'').toLowerCase()===v).reduce((n,x)=>n+(Number(x.total)||0),0);
+ return {oportunidades:Number.isFinite(d?.total)?d.total:null,emDiagnostico:soma(etapas,'etapa','diagnóstico'),emProposta:soma(etapas,'etapa','proposta'),ganhos:soma(desfechos,'tipo','ganho'),leadsTrabalhados:null,respostas:null,diagnosticosRealizados:null,propostasEnviadas:null,conversao:null};
+}
 export function campanhasPlanejadas(base){const s=normalizar(base);return catalogoCampanhas(Object.fromEntries(Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id))));}
 export function documentosValidados(x){const s=normalizar(x);return Object.fromEntries(Object.entries(s.conhecimento).filter(([id,d])=>d.validado&&!s.documentos_removidos.includes(id)));}
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
@@ -800,6 +817,7 @@ export function normalizar(x){
  etapas:TESE.map((_,i)=>str(t?.etapas?.[i],1500)),coreografia:COREOGRAFIA.map((_,i)=>str(t?.coreografia?.[i],1500)),
  decisao:str(t?.decisao,1500),mapa:Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,str(t?.mapa?.[k],300)])),
  evidencias:normalizarCampo({evidencias:t?.evidencias}).evidencias,
+ ...(t?.cna_simulacao&&typeof t.cna_simulacao==='object'?{cna_simulacao:normalizarCNA(t.cna_simulacao)}:{}),
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
  processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos)};
@@ -845,6 +863,7 @@ export function temValidacao(x){const s=normalizar(x);return ['mlv','challenger'
 export function podeAcessar(u,s){return !!(u&&s&&s.user&&s.access_token&&u.id===s.user.id&&u.papel==='gestor'&&u.tenantId);}
 export function urlPublica(x){try{const u=new URL(x);return u.protocol==='https:'&&!u.username&&!u.password?u.href:''}catch{return ''}}
 
+export function normalizarCNA(x={}){const n=v=>Number.isFinite(Number(v))?Math.max(0,Number(v)):0;return {volume:n(x.volume),minutos:n(x.minutos),custoHora:n(x.custoHora),percentual:Math.min(100,n(x.percentual)),investimento:n(x.investimento),mensalidade:n(x.mensalidade)};}
 export function calcularCNA({volume=0,minutos=0,custoHora=0,percentual=0,investimento=0,mensalidade=0}={}){
  const num=x=>Number.isFinite(Number(x))?Math.max(0,Number(x)):0;
  const horas=num(volume)*num(minutos)/60,capacidade=horas*num(custoHora),economia=capacidade*Math.min(100,num(percentual))/100;
