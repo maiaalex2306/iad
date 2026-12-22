@@ -9,7 +9,7 @@ const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedoc
 function e(tag,text='',cls=''){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
 function add(parent,...nodes){parent.append(...nodes.filter(Boolean));return parent;}
 function btn(t,fn,cls='btn'){const b=e('button',t,cls);b.type='button';b.addEventListener('click',fn);const h=textoAjuda(t);return h?ajuda(b,t,h):b;}
-function field(t,control){const l=e('label',t,'es-label');l.append(control);const h=textoAjuda(t);return h?ajuda(l,t,h):l;}
+function field(t,control){const l=e('label',t,'es-label');if(!control.hasAttribute('aria-label'))control.setAttribute('aria-label',t);l.append(control);const h=textoAjuda(t);return h?ajuda(l,t,h):l;}
 function input(value,fn,placeholder=''){const n=e('input');n.type='text';n.value=value||'';n.placeholder=placeholder;n.addEventListener('input',()=>fn(n.value));return n;}
 function area(value,fn,rows=4){const n=e('textarea');n.rows=rows;n.value=value||'';n.addEventListener('input',()=>fn(n.value));return n;}
 function select(items,value,fn){const n=e('select');for(const [v,t] of items){const o=e('option',t);o.value=v;n.append(o);}n.value=value;n.addEventListener('change',()=>fn(n.value));return n;}

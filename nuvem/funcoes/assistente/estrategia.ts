@@ -95,7 +95,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  if(ACOES_LOTE.includes(acao)){
  const briefingId=pedido.briefing_id;
  if(!uuid(briefingId)||Number(pedido.revisao)!==Number(oficial.revisao))return responder({erro:'Selecione briefing aprovado da revisão oficial vigente.'},409);
- const rows=await get('iad_estrategia_acoes?tenant_id=eq.'+esc(tenant)+'&id=eq.'+esc(briefingId)+'&tipo=eq.campanha&estado=eq.aprovado&revisao=eq.'+esc(String(oficial.revisao))+'&select=id,revisao,conteudo&limit=1');
+ const rows=await get('iad_estrategia_acoes?tenant_id=eq.'+esc(tenant)+'&id=eq.'+esc(String(briefingId))+'&tipo=eq.campanha&estado=eq.aprovado&revisao=eq.'+esc(String(oficial.revisao))+'&select=id,revisao,conteudo&limit=1');
  const a=Array.isArray(rows)?rows[0]:null,c=a?.conteudo?.campanha;
  if(!a||!validarCampanha(c)||!listarCampanhas(oficial.conteudo).some(x=>x.id===a.conteudo.campanha_id))return responder({erro:'Briefing operacional não aprovado ou indisponível nesta empresa.'},409);
  const leads=normalizarEntradaLote(acao,pedido.leads);if(!leads)return responder({erro:'Lote inválido ou acima do limite de processamento.'},400);
@@ -105,7 +105,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  mensagens_lote:'Prepare sete rascunhos individuais por lead A/B/C, respeitando as diretrizes de cada código. Não invente fatos, nomes, números, interação, dor ou histórico. Se não houver interação fornecida, MSG-LIKE deve ter estado pendente, texto vazio e condição explicando o dado necessário. M1 condicionada à conexão aceita; M3/M4 apenas se houver abertura confirmada. M5 pode ser encerramento cordial conforme cadência. Cada item contém os sete ids exatos, condição explícita de utilização, texto e estado rascunho ou pendente. Quando faltar dado essencial, pendente com texto vazio. Não envie, não aprove, não sugira automação indevida.',
  auditar_lote:'Audite cada conjunto de mensagens contra ICP, persona, evidência fornecida, estratégia, regras de comunicação, naturalidade, português, personalização, promessas, CTA, limites declarados, cadência e condições reais de uso. Não considere a aprovação automática. Se encontrar inconsistência, estado revisar e problemas específicos citando o código; se não identificar problema, estado apto e problemas vazio. LIKE não aplicável sem interação não é erro se vazio e explicitamente condicionado. Um resultado apto não substitui revisão humana.'
  };
- const r=await ai(instrucoes[acao]+' Retorne um único item por id de entrada, sem alterar a ordem lógica nem inventar identificadores.',{contexto:ctx,leads},acao==='mensagens_lote'?9000:acao==='classificar_lote'?4500:4500,(z:any)=>validarResultadoLote(acao,z,leads),{schema:SCHEMAS_LOTE[acao],converter:(z:any)=>z});
+ const r=await ai(instrucoes[acao]+' Retorne um único item por id de entrada, sem alterar a ordem lógica nem inventar identificadores.',{contexto:ctx,leads},acao==='mensagens_lote'?9000:acao==='classificar_lote'?4500:4500,(z:any)=>validarResultadoLote(acao,z,leads),{schema:SCHEMAS_LOTE[acao as keyof typeof SCHEMAS_LOTE],converter:(z:any)=>z});
  return responder({revisao:oficial.revisao,briefing_id:a.id,conteudo:r.json,provedor:r.provedor,modelo:r.modelo});
  }
  if(acao==='mercado'){
