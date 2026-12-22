@@ -49,6 +49,12 @@ await p.getByRole('button',{name:'Confirmar aprovação'}).click();
 await p.getByText('Versão oficial aprovada e gravada.').waitFor();
 assert.equal(await p.locator('img').count(),0);
 await p.getByRole('button',{name:'Central de criação'}).click();
+await p.getByRole('heading',{name:'Sugestão de roteiro — LinkedIn'}).waitFor();
+assert.equal(await p.locator('.es-flow button').count(),8);
+await p.getByRole('button',{name:'04 · Classificar e aprovar A/B/C',exact:true}).click();
+await p.getByText('Entrega esperada: Base A/B/C aprovada',{exact:true}).waitFor();
+for(const [value,label] of [['telefone','Telefonemas'],['email','E-mails'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']]){await p.getByLabel('Canal / material',{exact:true}).selectOption(value);await p.getByRole('heading',{name:'Sugestão de roteiro — '+label}).waitFor();assert.ok(await p.locator('.es-flow button').count()>=5);}
+await p.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
 await p.getByText('Outros materiais e consultor IA',{exact:true}).click();
 await p.locator('label').filter({hasText:/^Objetivo e contexto$/}).locator('textarea').fill('Campanha');
 await p.getByRole('button',{name:'Gerar com IA'}).click();

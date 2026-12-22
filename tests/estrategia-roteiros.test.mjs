@@ -1,0 +1,6 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {CANAIS_CRIACAO,roteiroCanal,tituloCanal,acaoMaterialCanal,promptsRoteiro,campanhaOperacional,tituloCampanha} from '../src/estrategia-roteiros.mjs';
+test('oito canais possuem etapas distintas, entrega e ação reais',()=>{assert.equal(CANAIS_CRIACAO.length,8);for(const [canal,titulo] of CANAIS_CRIACAO){const r=roteiroCanal(canal);assert.equal(tituloCanal(canal),titulo);assert.ok(r.length>=5);assert.equal(new Set(r.map(x=>x.id)).size,r.length);assert.ok(r.every(x=>x.titulo&&x.orientacao&&x.entrega&&x.acao));}});
+test('LinkedIn mantém sequência dos oito passos solicitados',()=>assert.deepEqual(roteiroCanal('linkedin').map(x=>x.id),['pesquisa','perfis','download','abc','mensagens','auditoria','producao','resultados']));
+test('telefone e multicanal reutilizam consulta; material inválido não gera prompts nem libera operação',()=>{assert.equal(acaoMaterialCanal('telefone'),'consulta');assert.equal(acaoMaterialCanal('multicanal'),'consulta');assert.deepEqual(promptsRoteiro({},'telefone'),[]);assert.equal(campanhaOperacional({estado:'aprovado',revisao:1,conteudo:{campanha_id:'C01',campanha:{}}},{revisao:1},['C01']),false);assert.equal(tituloCampanha('C01','C01 — Custos'),'Custos');});
