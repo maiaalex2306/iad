@@ -14,7 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/estrategia-core.test.mjs tests/estrategia-roteiros.test.mjs
+      - run: node --test tests/estrategia-core.test.mjs tests/estrategia-roteiros.test.mjs tests/estrategia-lote.test.mjs
       - run: node --check src/app.js && node --check src/nuvem.js && node --check src/estrategia-view.mjs
       - run: node scripts/build-estrategia-edge.mjs
       - run: npm install --no-save --package-lock=false playwright@1.56.1
