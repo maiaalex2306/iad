@@ -18,3 +18,14 @@
 #iad-estrategia-root .es-progress-stage{font-weight:600;color:var(--primaria,#461477)}
 #iad-estrategia-root .es-progress ul{overflow-wrap:anywhere}
 #iad-estrategia-root .es-label input[type=checkbox]{margin-left:.5rem}
+
+/* Lista operacional: uma linha por documento, com estado e remoção. */
+#iad-estrategia-root .es-doc-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.75rem;border:0;border-bottom:1px solid var(--linha,#9ca3af70);border-radius:0;padding:.55rem 0;margin:0}
+#iad-estrategia-root .es-doc-name{display:flex;align-items:center;gap:.65rem;min-width:0;cursor:pointer}
+#iad-estrategia-root .es-doc-name h3{font-size:.95rem;line-height:1.4;margin:0;font-weight:500;overflow-wrap:anywhere}
+#iad-estrategia-root .es-doc-name input{flex-shrink:0}
+#iad-estrategia-root .es-doc-state{font-size:.82rem;white-space:nowrap;color:inherit}
+#iad-estrategia-root .es-doc-ok{color:#237b46}
+#iad-estrategia-root .es-card>details{margin-top:.8rem}
+#iad-estrategia-root .es-card>details>summary{cursor:pointer;font-size:.9rem}
+@media(max-width:520px){#iad-estrategia-root .es-doc-row{grid-template-columns:minmax(0,1fr) auto;gap:.35rem .65rem}#iad-estrategia-root .es-doc-state{grid-column:1;padding-left:1.65rem}#iad-estrategia-root .es-doc-row>.btn{grid-column:2;grid-row:1 / 3}}

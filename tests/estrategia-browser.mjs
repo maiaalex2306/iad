@@ -35,10 +35,11 @@ const n={sessao:()=>({user:{id:'g'},access_token:'token'}),meuPerfil:async()=>({
 window.remount=()=>mountEstrategia({root:document.getElementById('root'),nuvem:n,usuario:u,valido:()=>true,lerDocumentos:async()=>window.IADDocumentos});await window.remount();
 });
 await p.getByRole('button',{name:'Atas e conhecimento'}).click();
+await p.getByText('Inserir texto',{exact:true}).click();
 await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Ata de teste');
 await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill('Mercado B2B confirmado');
-await p.getByRole('button',{name:'Registrar ata e original'}).click();
-await p.getByRole('button',{name:'Analisar com IA'}).click();
+await p.getByRole('button',{name:'Registrar documento'}).click();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 await p.locator('summary').first().waitFor();
@@ -60,12 +61,16 @@ const files=await fixtures();
 for(const f of files){
  await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
  await p.locator('input[type=file]').setInputFiles(f.path);
- await p.getByText('Texto extraído; confira antes de registrar.').waitFor({timeout:15000});
- const textoExtraido=await p.locator('textarea').first().inputValue();assert.ok(textoExtraido.includes(f.text),'Extração: '+f.name);if(f.name==='ata-qa.docx'){for(const termo of ['A gente quer falar c/ gestores de operações','Mercado-alvo','Unidades fabris; responsáveis pela produção','Pretendemos reduzir retrabalho, a confirmar.','custo da não acção'])assert.ok(textoExtraido.includes(termo),'Texto Word variado: '+termo);}
- await p.getByRole('button',{name:'Registrar ata e original'}).click();
- await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+ await p.getByText('1 documento(s) carregado(s).',{exact:true}).waitFor({timeout:15000});
+ const textoExtraido=await p.evaluate(nome=>db.documentos.find(d=>d.titulo===nome)?.texto,f.name);assert.ok(textoExtraido.includes(f.text),'Extração: '+f.name);if(f.name==='ata-qa.docx'){for(const termo of ['A gente quer falar c/ gestores de operações','Mercado-alvo','Unidades fabris; responsáveis pela produção','Pretendemos reduzir retrabalho, a confirmar.','custo da não acção'])assert.ok(textoExtraido.includes(termo),'Texto Word variado: '+termo);}
+ await p.getByRole('heading',{name:f.name,exact:true}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Originais privados'}).count(),0);
+ assert.equal(await p.getByRole('button',{name:'Consultar texto'}).count(),0);
+ await p.getByRole('button',{name:'Visão estratégica',exact:true}).click();
+ const revisao=p.locator('details').filter({has:p.getByText('Revisar documentos',{exact:true})}).first();
+ if(!await revisao.evaluate(n=>n.open))await p.getByText('Revisar documentos',{exact:true}).click();
  const card=p.locator('section.es-card').filter({has:p.getByRole('heading',{name:f.name,exact:true})});
- await card.getByRole('button',{name:'Originais privados'}).click();
+ await card.getByRole('button',{name:'Baixar original',exact:true}).click();
  const down=p.getByRole('button',{name:'Baixar '+f.name,exact:true});await down.waitFor();
  const pending=p.waitForEvent('download');await down.click();const d=await pending;
  assert.equal(sha(await readFile(await d.path())),sha(await readFile(f.path)),f.name);
@@ -79,15 +84,15 @@ await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 for(const f of files)await p.getByRole('heading',{name:f.name,exact:true}).waitFor();
 // Lote de arquivos, prévia separada, análise de selecionados, checkpoint e falha isolada.
 await p.locator('input[type=file]').setInputFiles([{name:'lote-a.txt',mimeType:'text/plain',buffer:Buffer.from('Mercado industrial A confirmado')},{name:'lote-b.txt',mimeType:'text/plain',buffer:Buffer.from('Mercado industrial B confirmado')}]);
-await p.getByRole('heading',{name:'Conferir lote — 2 arquivo(s)'}).waitFor();
-await p.getByRole('button',{name:'Registrar documentos do lote'}).click();
-await p.getByText('Lote de importação: 2 documento(s) registrado(s), 0 pendente(s).',{exact:false}).waitFor();
+await p.getByText('2 documento(s) carregado(s).',{exact:true}).waitFor();
+assert.equal(await p.getByRole('button',{name:'Reanalisar documento'}).count(),0);
+assert.equal(await p.getByText('Conferir inventário documental',{exact:true}).count(),0);
 assert.equal(await p.evaluate(()=>db.documentos.length),5);
 assert.equal(await p.evaluate(()=>db.anexos.length),4);
 await p.evaluate(()=>{window.falharDocumento=db.documentos.find(d=>d.titulo==='lote-a.txt').id;});
 await p.getByRole('button',{name:'Analisar selecionados com IA (2)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise finalizada com pendências'}).waitFor();
-assert.match(await p.getByRole('dialog').innerText(),/Documentos concluídos: 1/);
+assert.match(await p.getByRole('dialog').innerText(),/1 de 2 documentos concluídos/);
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 assert.equal(await p.evaluate(()=>db.revisoes.at(-1).conteudo.processamento.documentos[db.documentos.find(d=>d.titulo==='lote-b.txt').id].completo),true);
 await p.evaluate(()=>{window.falharDocumento=null;});
@@ -99,12 +104,14 @@ console.log('PASS: lote, falha isolada, retomada e checkpoints independentes; di
 // Regressão do incidente real: limite no trecho inicial; subdivisão e
 // checkpoints confirmados em todas as faixas menores, sem reenviar o arquivo.
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+await p.getByText('Inserir texto',{exact:true}).click();
 await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Documento longo QA');
 await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill(('Dados industriais e indicadores.\n').repeat(190));
-await p.getByRole('button',{name:'Registrar ata e original'}).click();
-await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+await p.getByRole('button',{name:'Registrar documento'}).click();
+await p.getByText('Documento carregado.').waitFor();
 await p.evaluate(()=>{window.limiteDocumento=db.documentos.find(d=>d.titulo==='Documento longo QA').id;window.faixas=[];});
-await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento longo QA',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('checkbox',{name:'Selecionar Documento longo QA',exact:true}).check();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 const rLimite=await p.evaluate(()=>({faixas:window.faixas,total:db.documentos.find(d=>d.id===window.limiteDocumento).texto.length,checkpoint:db.revisoes.at(-1).conteudo.processamento.documentos[window.limiteDocumento]}));
@@ -116,19 +123,22 @@ console.log('PASS: limite de saída recuperado com subdivisão automática, faix
 // Uma falha localizada deve deixar uma lacuna persistida e não impedir
 // a leitura dos trechos seguintes. A retomada consulta somente essa lacuna.
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
+await p.getByText('Inserir texto',{exact:true}).click();
 await p.locator('label').filter({hasText:/^Título$/}).locator('input').fill('Documento com lacuna QA');
 await p.locator('label').filter({hasText:/^Texto da ata$/}).locator('textarea').fill(('Processos fabris e custos de manutenção.\n').repeat(190));
-await p.getByRole('button',{name:'Registrar ata e original'}).click();
-await p.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor();
+await p.getByRole('button',{name:'Registrar documento'}).click();
+await p.getByText('Documento carregado.').waitFor();
 await p.getByRole('heading',{name:'Documento com lacuna QA',exact:true}).waitFor();
 await p.evaluate(()=>{window.pendenciaDocumento=db.documentos.find(d=>d.titulo==='Documento com lacuna QA').id;window.faixasPendentes=[];window.falhaLocal=true;});
-await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento com lacuna QA',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('checkbox',{name:'Selecionar Documento com lacuna QA',exact:true}).check();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise finalizada com pendências'}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 const rLacuna=await p.evaluate(()=>({faixas:window.faixasPendentes,checkpoint:db.revisoes.at(-1).conteudo.processamento.documentos[window.pendenciaDocumento],trechos:db.revisoes.at(-1).conteudo.conhecimento[window.pendenciaDocumento].trechos}));
 assert.equal(rLacuna.checkpoint.completo,false);assert.equal(rLacuna.checkpoint.fim,rLacuna.checkpoint.total);assert.ok(rLacuna.faixas.some(([a,b])=>a>0));const fimPendente=rLacuna.trechos[0].fim;
 await p.evaluate(()=>{window.falhaLocal=false;window.faixasPendentes=[];});
-await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento com lacuna QA',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('checkbox',{name:'Selecionar Documento com lacuna QA',exact:true}).check();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 const rRetomada=await p.evaluate(()=>({faixas:window.faixasPendentes,checkpoint:db.revisoes.at(-1).conteudo.processamento.documentos[window.pendenciaDocumento]}));
@@ -138,9 +148,13 @@ console.log('PASS: faixa problemática isolada, leitura posterior gravada e reto
 // não é reprocessado. Remoção lógica não apaga o histórico.
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 const lacuna=p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'Documento com lacuna QA',exact:true})});
-await lacuna.getByRole('checkbox',{name:'Validar conhecimento deste documento para uso após aprovação da estratégia'}).check();
+await p.getByRole('button',{name:'Visão estratégica',exact:true}).click();
+if(!await p.locator('details').filter({has:p.getByText('Revisar documentos',{exact:true})}).first().evaluate(n=>n.open))await p.getByText('Revisar documentos',{exact:true}).click();
+await lacuna.getByRole('checkbox',{name:'Validar conhecimento para a estratégia',exact:true}).check();
+await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 const antesAuto=await p.evaluate(()=>({ia:window.iaChamadas,revisoes:db.revisoes.length}));
-await lacuna.getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('checkbox',{name:'Selecionar Documento com lacuna QA',exact:true}).check();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise concluída'}).waitFor();
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 assert.equal(await p.evaluate(()=>window.iaChamadas),antesAuto.ia);
@@ -161,7 +175,8 @@ console.log('PASS: autosave antes da análise, remoção lógica e exportação 
 await p.evaluate(()=>{window.byok=false;window.iaChamadas=0;return window.remount()});
 await p.getByText('IA indisponível: configure a chave própria da empresa',{exact:false}).waitFor();
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
-await p.locator('section.es-card').filter({has:p.getByRole('heading',{name:'ata-qa.docx',exact:true})}).getByRole('button',{name:'Analisar com IA',exact:true}).click();
+await p.getByRole('checkbox',{name:'Selecionar ata-qa.docx',exact:true}).check();
+await p.getByRole('button',{name:'Analisar selecionados com IA (1)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise finalizada com pendências'}).waitFor();
  await p.getByRole('dialog').getByRole('button',{name:'Log',exact:true}).click();
  assert.match(await p.locator('[data-es-log] pre').innerText(),/Cadastre a chave de IA própria da empresa/);

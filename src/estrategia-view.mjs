@@ -102,50 +102,47 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  state.working=removerDocumentoAtivo(state.working,d.id);state.selectedDocs.delete(d.id);if(state.docId===d.id)state.docId=null;state.arquivos=[];mark();await save('rascunho');log('Documento retirado da lista ativa',d.titulo);show('Documento removido da lista ativa.');
  }
  async function gravarAta(){
- await registrarDocumento({texto:state.ataTexto,titulo:state.ataTitulo,file:state.file});
- state.ataTitulo='';state.ataTexto='';state.file=null;state.docOffset=0;await load(false);show('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.');
+ const doc=await registrarDocumento({texto:state.ataTexto,titulo:state.ataTitulo,file:state.file});state.selectedDocs.clear();state.selectedDocs.add(doc.id);
+ state.ataTitulo='';state.ataTexto='';state.file=null;state.docOffset=0;await load(false);show('Documento carregado.');
  }
  async function selecionarArquivos(files){
- if(files.length===1&&!state.imports.length){
- const f=files[0];state.file=f;state.ataTitulo=f.name;state.ataTexto='';validarArquivo(f);
- const leitor=await lerDocumentos();check();state.ataTexto=await leitor.ler(f);check();
- if(!state.ataTexto||state.ataTexto.endsWith('[…cortado…]')){state.ataTexto='';throw Error('Texto não extraído integralmente. Cole a transcrição conferida (até 2 MB). O original continua selecionado.');}
- show('Texto extraído; confira antes de registrar.');return;
+ // Selecionar arquivos registra os originais e seleciona o lote.
+ // A análise permanece uma ação explícita do gestor.
+ state.selectedDocs.clear();
+ const leitor=await lerDocumentos();check();let ok=0;
+ for(const file of files){
+  const a={file,titulo:file.name,texto:'',erro:''};
+  try{validarArquivo(file);a.texto=await leitor.ler(file);check();
+   if(!a.texto||a.texto.endsWith('[…cortado…]')){a.texto='';throw Error('Texto não extraído integralmente.');}
+   const doc=await registrarDocumento(a);check();state.selectedDocs.add(doc.id);ok++;log('Documento carregado',a.titulo);
+   state.imports=state.imports.filter(x=>!(x.file.name===file.name&&x.file.size===file.size&&x.file.lastModified===file.lastModified));
+  }catch(err){check();a.erro=err.message||'Falha ao carregar.';state.imports=state.imports.filter(x=>!(x.file.name===file.name&&x.file.size===file.size&&x.file.lastModified===file.lastModified));state.imports.push(a);log('Falha na importação',a.erro,{documento:a.titulo});}
  }
- const novos=[];for(const f of files){
- if(state.imports.some(a=>a.file.name===f.name&&a.file.size===f.size&&a.file.lastModified===f.lastModified))continue;
- const a={file:f,titulo:f.name,texto:'',erro:''};state.imports.push(a);novos.push(a);
- }
- const leitor=await lerDocumentos();check();
- for(const a of novos){try{validarArquivo(a.file);a.texto=await leitor.ler(a.file);check();if(!a.texto||a.texto.endsWith('[…cortado…]')){a.texto='';throw Error('Texto não extraído integralmente. Cole o texto conferido.');}}catch(err){check();a.erro=err.message||'Não foi possível extrair o texto.';}}
- show('Lote preparado: '+state.imports.length+' arquivo(s). Confira o texto de cada documento antes de registrar.');
+ state.docOffset=0;await load(false);show(ok+' documento(s) carregado(s).'+(state.imports.length?' Consulte o Log.':''));
  }
  async function gravarLote(){
  let ok=0;const falhas=[];
- for(const a of state.imports){check();try{const doc=await registrarDocumento(a);check();state.selectedDocs.add(doc.id);ok++;}
- catch(err){check();a.erro=err.message||'Falha ao registrar.';falhas.push(a);}}
- state.imports=falhas;state.docOffset=0;await load(false);
- show('Lote de importação: '+ok+' documento(s) registrado(s), '+falhas.length+' pendente(s). Os documentos registrados foram selecionados para análise.');
+ for(const a of state.imports){check();try{const doc=await registrarDocumento(a);check();state.selectedDocs.add(doc.id);ok++;log('Documento carregado',a.titulo);}
+ catch(err){check();a.erro=err.message||'Falha ao registrar.';falhas.push(a);log('Falha na importação',a.erro,{documento:a.titulo});}}
+ state.imports=falhas;state.docOffset=0;await load(false);show(ok+' documento(s) carregado(s).'+(falhas.length?' Consulte o Log.':''));
  }
  function desenharProgresso(){
  if(!valido()||!state.progress)return;const p=state.progress;
  let dialog=root.querySelector('[data-es-progress]');
  if(!dialog){dialog=e('dialog','','es-progress');dialog.dataset.esProgress='1';dialog.setAttribute('aria-labelledby','es-progress-title');dialog.addEventListener('cancel',ev=>{ev.preventDefault();if(!state.progress?.running){state.progress=null;dialog.close();dialog.remove();}});root.append(dialog);}
  const h=e('h3',p.running?'Análise estratégica com IA':p.erros.length?'Análise finalizada com pendências':'Análise concluída');h.id='es-progress-title';
- const total=e('p',p.finalizados+' de '+p.total+' documento(s) examinados · '+p.ok+' concluídos · '+p.erros.length+' com pendências','small muted');
+ const total=e('p',p.ok+' de '+p.total+' documentos concluídos','small muted');
  const bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;bar.setAttribute('aria-label','Documentos concluídos com sucesso');
- const etapa=e('p',p.etapa,'es-progress-stage');etapa.setAttribute('role','status');
+ const etapa=e('p',p.running?'Analisando…':p.erros.length?'Consulte o Log.':'','es-progress-stage');etapa.setAttribute('role','status');
  const atual=e('p',p.titulo?'Documento: '+p.titulo:'Preparando documentos…','small muted');
  const tempo=e('p','Tempo decorrido: '+Math.floor(((p.fim||Date.now())-p.inicio)/1000)+' s','small muted');tempo.dataset.esTempo='1';
  const partes=e('progress');partes.max=Math.max(1,p.caracteres);partes.value=p.gravados;partes.setAttribute('aria-label','Caracteres com checkpoint confirmado do documento atual');
  dialog.replaceChildren(h,total,bar,atual,etapa);
- if(p.caracteres){dialog.append(e('p','Texto com checkpoint confirmado: '+p.gravados+' / '+p.caracteres+' caracteres','small muted'),partes);}
+ if(p.running&&p.caracteres){dialog.append(e('p',Math.floor(100*p.gravados/p.caracteres)+'%','small muted'),partes);}
  dialog.append(tempo);
- if(p.erros.length)dialog.append(e('p','Há pendências. Consulte o Log.','small muted'));
+ 
  if(!p.running){
- const preenchidos=g=>Object.values(state.working[g]).filter(v=>v.texto).length;
- dialog.append(e('p','Documentos concluídos: '+p.ok+' · MLV preenchidos: '+preenchidos('mlv')+'/13 · Challenger preenchidos: '+preenchidos('challenger')+'/7 · Teses: '+state.working.teses.length));
- dialog.append(e('p','Resultados confirmados permanecem como rascunho. Nenhuma aprovação automática.'));
+
  dialog.append(add(e('div','','es-row'),btn('Log',abrirLog,'btn ghost'),btn('Conferir resultados',()=>{state.progress=null;dialog.close();dialog.remove();})));
  }
  if(!dialog.open)dialog.showModal();
@@ -212,8 +209,8 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   // rascunho local. Pendências de IA em outros documentos são independentes.
   if(state.dirty)break;
  }
- if(!p.erros.length&&p.ok===p.total){state.tab='mlv';show('Rascunho atualizado com IA. Revise os blocos pendentes e compare com a versão oficial.');}
- else{state.tab='atas';show('Análise: '+p.ok+' concluído(s), '+p.erros.length+' com pendências, '+(p.total-p.finalizados)+' não iniciados. Consulte o Log.');}
+ if(!p.erros.length&&p.ok===p.total){state.tab='mlv';show('Análise concluída.');}
+ else{state.tab='atas';log('Resultado do lote',p.ok+' concluídos; '+p.erros.length+' com pendências; '+(p.total-p.finalizados)+' não iniciados.');show('Análise com pendências. Consulte o Log.');}
  }finally{clearInterval(timer);p.running=false;p.fim=Date.now();p.etapa=p.erros.length?'Confira as pendências. Retome os documentos selecionados sem reenviar os originais.':'Processamento finalizado.';if(valido())desenharProgresso();}
  }
  async function baixar(doc){
@@ -304,32 +301,54 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  }
  return c;
  }
+ function revisaoFontes(){
+ const painel=e('details');painel.append(e('summary','Revisar documentos'));
+ for(const d of state.docs){
+ const r=card(d.titulo);const k=state.working.conhecimento[d.id],proc=state.working.processamento.documentos[d.id],avaliacao=proc?avaliarDocumento(state.working,d.id,proc.total):null;
+ if(k){
+ const valid=e('input');valid.type='checkbox';valid.checked=k.validado;valid.disabled=!proc?.completo||!avaliacao?.ok;valid.addEventListener('change',()=>{k.validado=valid.checked;mark();});r.append(field('Validar conhecimento para a estratégia',valid));
+ const detalhes=e('details');detalhes.append(e('summary','Conhecimento extraído'));for(const item of k.itens){const z=card([item.campanha,item.codigo,item.tema].filter(Boolean).join(' · '),item.categoria+' · '+item.tipo);z.append(e('p',item.texto));for(const ev of item.evidencias)z.append(e('p','Fonte literal: '+ev.trecho,'small muted'));detalhes.append(z);}r.append(detalhes);
+ }
+ add(r,btn('Consultar texto',()=>run(async()=>{const a=await q('documentos',{id:d.id,limit:1});check();if(!a.length)throw Error('Documento não encontrado.');state.consulta={titulo:a[0].titulo,texto:a[0].texto};}),'btn ghost'),btn('Baixar original',()=>run(()=>baixar(d.id)),'btn ghost'));
+ if(proc?.fim>0)r.append(btn('Reanalisar documento',()=>{if(globalThis.confirm('Reanalisar todo o documento? Isso pode consumir novos créditos de IA.'))run(()=>analisarLote([d.id],true));},'btn ghost'));painel.append(r);
+ }
+ const out=e('div');out.dataset.esArquivos='1';for(const f of state.arquivos||[])out.append(btn('Baixar '+f.nome,()=>run(async()=>{const b=await nuvem.estrategiaArquivo(f.caminho);check();const u=URL.createObjectURL(b),a=e('a');a.href=u;a.download=f.nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}),'btn ghost'));painel.append(out);
+ if(state.consulta){const leitura=card(state.consulta.titulo);const texto=e('pre',state.consulta.texto);texto.style.whiteSpace='pre-wrap';add(leitura,texto,btn('Fechar consulta',()=>{state.consulta=null;render();},'btn ghost'));painel.append(leitura);}
+ if(state.arquivos?.length||state.consulta)painel.open=true;return painel;
+ }
  function render(){
  if(!valido())return;root.replaceChildren();const dirty=e('span',state.dirty?'Alterações não gravadas':'Rascunho sincronizado','small muted');dirty.dataset.esDirty='1';
- const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')),dirty,btn('Gravar rascunho',()=>run(()=>save('rascunho'))),btn('Aprovar estratégia',()=>run(()=>save('aprovado'))),btn('Log',abrirLog,'btn ghost'));
+ const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')));if(state.tab!=='atas')add(controls,dirty,btn('Gravar rascunho',()=>run(()=>save('rascunho'))),btn('Aprovar estratégia',()=>run(()=>save('aprovado'))));controls.append(btn('Log',abrirLog,'btn ghost'));
  root.append(controls);
  if(!state.iaAtiva)root.append(e('p','IA indisponível: configure a chave própria da empresa em Configuração → IA por empresa. Atas, MLV, Challenger, cálculos e histórico continuam disponíveis.','small muted'));
  const nav=e('nav','','es-tabs');for(const [id,t] of tabs){const b=btn(t,()=>{state.tab=id;render();},'btn '+(state.tab===id?'':'ghost'));b.setAttribute('aria-pressed',String(state.tab===id));nav.append(b);}root.append(nav);
  const msg=e('p',state.message,'es-status');msg.dataset.esStatus='1';msg.setAttribute('role','status');root.append(msg);
  if(state.tab==='visao'){
- const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g,btn('Consolidar estratégia com IA',()=>run(consolidarEstrategia)),card('Como começar','Insira atas e documentos, analise com IA, valide os blocos do MLV e do Challenger e aprove uma versão. Use somente a estratégia aprovada para conteúdos e diagnóstico. A IA não envia mensagens.'));
+ const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g,btn('Consolidar estratégia com IA',()=>run(consolidarEstrategia)),revisaoFontes(),card('Como começar','Insira atas e documentos, analise com IA, valide os blocos do MLV e do Challenger e aprove uma versão. Use somente a estratégia aprovada para conteúdos e diagnóstico. A IA não envia mensagens.'));
  }else if(state.tab==='atas'){
- const c=card('Registrar ata','PDF textual, DOCX e demais formatos suportados. Máximo de 20 MB por original. Selecione um ou vários arquivos e confira os textos antes de registrar.');
- const fi=e('input');fi.type='file';fi.multiple=true;fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.addEventListener('change',()=>{const files=[...(fi.files||[])];if(files.length)run(()=>selecionarArquivos(files));});
- add(c,fi,state.file?e('p','Original selecionado: '+state.file.name):null,field('Título',input(state.ataTitulo,x=>state.ataTitulo=x)),field('Texto da ata',area(state.ataTexto,x=>state.ataTexto=x,8)),btn('Registrar ata e original',()=>run(gravarAta)));
+ const c=card('Documentos');
+ const fi=e('input');fi.type='file';fi.multiple=true;fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.hidden=true;fi.setAttribute('aria-label','Carregar documentos');fi.addEventListener('change',()=>{const files=[...(fi.files||[])];if(files.length)run(()=>selecionarArquivos(files));});
+ const analisar=btn('Analisar selecionados com IA ('+state.selectedDocs.size+')',()=>run(()=>analisarLote([...state.selectedDocs])));analisar.disabled=!state.selectedDocs.size;
+ add(c,add(e('div','','es-row'),btn('Carregar documentos',()=>fi.click(),'btn ghost'),analisar),fi);
+ if(state.docs.length){
+ const todos=e('input');todos.type='checkbox';todos.checked=state.docs.every(d=>state.selectedDocs.has(d.id));todos.indeterminate=!todos.checked&&state.docs.some(d=>state.selectedDocs.has(d.id));
+ todos.addEventListener('change',()=>{for(const d of state.docs){if(todos.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);}render();});c.append(field('Selecionar todos',todos));
+ }
+ for(const d of state.docs){
+ const r=card();r.classList.add('es-doc-row');const cb=e('input');cb.type='checkbox';cb.checked=state.selectedDocs.has(d.id);cb.setAttribute('aria-label','Selecionar '+d.titulo);cb.addEventListener('change',()=>{if(cb.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);render();});
+ const label=e('label','','es-doc-name');label.append(cb,e('h3',d.titulo));const proc=state.working.processamento.documentos[d.id],avaliacao=proc?avaliarDocumento(state.working,d.id,proc.total):null;
+ const estado=e('span',avaliacao?.ok?'Analisado':proc?'Pendente':'Não analisado','es-doc-state');if(avaliacao?.ok)estado.classList.add('es-doc-ok');
+ const remover=btn('Remover',()=>run(()=>removerDocumento(d)),'btn ghost');remover.setAttribute('aria-label','Remover documento');add(r,label,estado,remover);c.append(r);
+ }
+ if(!state.docs.length)c.append(e('p','Nenhum documento carregado.','small muted'));
+ if(state.docOffset>0)c.append(btn('Página anterior',()=>run(async()=>{state.docOffset=Math.max(0,state.docOffset-100);await load(false);}),'btn ghost'));
+ if(state.docs.length===100)c.append(btn('Mais documentos',()=>run(async()=>{state.docOffset+=100;await load(false);}),'btn ghost'));
+ const manual=e('details');manual.append(e('summary','Inserir texto'));add(manual,field('Título',input(state.ataTitulo,x=>state.ataTitulo=x)),field('Texto da ata',area(state.ataTexto,x=>state.ataTexto=x,5)),btn('Registrar documento',()=>run(gravarAta)));c.append(manual);
  if(state.imports.length){
- const lote=card('Conferir lote — '+state.imports.length+' arquivo(s)','Cada documento será registrado separadamente. Corrija textos ou remova arquivos antes de confirmar.');
- for(const a of state.imports){
- const item=card(a.file.name,a.erro||'Texto extraído; confira antes de registrar.');
- add(item,field('Título',input(a.titulo,x=>a.titulo=x)),field('Texto da ata',area(a.texto,x=>a.texto=x,5)),btn('Remover do lote',()=>{state.imports=state.imports.filter(x=>x!==a);render();},'btn ghost'));lote.append(item);}
- lote.append(btn('Registrar documentos do lote',()=>run(gravarLote)));c.append(lote);}
- root.append(c);const out=e('div');out.dataset.esArquivos='1';for(const f of state.arquivos||[])out.append(btn('Baixar '+f.nome,()=>run(async()=>{const b=await nuvem.estrategiaArquivo(f.caminho);check();const u=URL.createObjectURL(b),a=e('a');a.href=u;a.download=f.nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}),'btn ghost'));root.append(out);
- const selecionar=e('input');selecionar.type='checkbox';selecionar.checked=state.docs.length>0&&state.docs.every(d=>state.selectedDocs.has(d.id));
- selecionar.addEventListener('change',()=>{for(const d of state.docs){if(selecionar.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);}render();});
- const analisarSelecionados=btn('Analisar selecionados com IA ('+state.selectedDocs.size+')',()=>run(()=>analisarLote([...state.selectedDocs])));analisarSelecionados.disabled=!state.selectedDocs.size;
- root.append(add(e('div','','es-row'),field('Selecionar documentos desta página',selecionar),analisarSelecionados));
- for(const d of state.docs){const r=card(d.titulo,dataBR(d.criado_em));const cb=e('input');cb.type='checkbox';cb.checked=state.selectedDocs.has(d.id);cb.addEventListener('change',()=>{if(cb.checked)state.selectedDocs.add(d.id);else state.selectedDocs.delete(d.id);render();});add(r,field('Selecionar '+d.titulo,cb),btn('Analisar com IA',()=>run(()=>analisarLote([d.id]))),btn('Consultar texto',()=>run(async()=>{const a=await q('documentos',{id:d.id,limit:1});check();state.ataTitulo=a[0].titulo;state.ataTexto=a[0].texto;state.file=null;show('Texto carregado para consulta.');}),'btn ghost'),btn('Originais privados',()=>run(()=>baixar(d.id)),'btn ghost'));const k=state.working.conhecimento[d.id];if(k){r.append(e('p',k.tipo+' · '+k.itens.length+' informações extraídas','small muted'));const detalhes=e('details');detalhes.append(e('summary','Conferir inventário documental'));for(const item of k.itens){const z=card([item.campanha,item.codigo,item.tema].filter(Boolean).join(' · '),item.categoria+' · '+item.tipo);z.append(e('p',item.texto));for(const ev of item.evidencias)z.append(e('p','Fonte literal: '+ev.trecho,'small muted'));detalhes.append(z);}r.append(detalhes);const valid=e('input');valid.type='checkbox';valid.checked=k.validado;const proc=state.working.processamento.documentos[d.id];const avaliacao=proc?avaliarDocumento(state.working,d.id,proc.total):null;if(avaliacao)r.append(e('p',avaliacao.ok?'Análise concluída':Math.round(100*avaliacao.confirmados/Math.max(1,proc.total))+'% confirmado · Pendências no Log','small muted'));valid.disabled=!proc?.completo||!avaliacao?.ok;valid.addEventListener('change',()=>{k.validado=valid.checked;mark();});r.append(field('Validar conhecimento deste documento para uso após aprovação da estratégia',valid));}if(state.working.processamento.documentos[d.id]?.fim>0)r.append(btn('Reanalisar documento',()=>run(()=>analisarLote([d.id],true)),'btn ghost'));r.append(btn('Remover documento',()=>run(()=>removerDocumento(d)),'btn ghost'));root.append(r);}
- root.append(btn('Página anterior',()=>run(async()=>{state.docOffset=Math.max(0,state.docOffset-100);await load(false);}),'btn ghost'),btn('Mais atas',()=>run(async()=>{state.docOffset+=100;await load(false);}),'btn ghost'));
+ const lote=e('details');lote.append(e('summary','Corrigir importações ('+state.imports.length+')'));
+ for(const a of state.imports){const item=card(a.file.name);add(item,field('Título',input(a.titulo,x=>a.titulo=x)),field('Texto da ata',area(a.texto,x=>a.texto=x,5)),btn('Descartar',()=>{state.imports=state.imports.filter(x=>x!==a);render();},'btn ghost'));lote.append(item);}
+ lote.append(btn('Registrar documentos pendentes',()=>run(gravarLote)));c.append(lote);}
+ root.append(c);
  }else if(state.tab==='mlv'){
  root.append(e('p','Cinco pilares · 13 blocos · Cada alteração é um rascunho até aprovação do gestor.'));
  for(const p of ['Mercado','Dor','Valor','Aquisição','Economia']){const group=card(p);const grid=e('div','','es-grid');for(const b of MLV.filter(b=>b[1]===p))grid.append(bloco('mlv',b));group.append(grid);root.append(group);}
