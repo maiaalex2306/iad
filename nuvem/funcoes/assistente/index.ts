@@ -1376,10 +1376,12 @@ function tetoDeSaida(tipo: string, quantos = 0): number {
 class RecusaDaIA extends Error {
   status: number;
   provedor: string;
-  constructor(mensagem: string, status: number, provedor: string) {
+  limiteSaida: boolean;
+  constructor(mensagem: string, status: number, provedor: string, limiteSaida = false) {
     super(mensagem);
     this.status = status;
     this.provedor = provedor;
+    this.limiteSaida = limiteSaida;
   }
 }
 
@@ -1413,8 +1415,8 @@ export function valeOutroProvedor(_status: number): boolean {
    justamente o que este sistema não faz. O navegador mostra o nome no balão
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
-async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[] }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
+export async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
+                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
   const fila=marca?.fila||PROVEDORES;
   if (!fila.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
@@ -1425,8 +1427,20 @@ async function chamarIA(sistema: string, usuario: string, teto: number, rapido =
   for (let i = 0; i < fila.length; i++) {
     const prov = fila[i];
     try {
-      const texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia);
-      if (marca) { marca.provedor = prov.nome; marca.modelo = rapido ? prov.modeloRapido : prov.modelo; }
+      let usouRapido = rapido;
+      let texto: string;
+      try {
+        texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia, marca?.recuperarLimiteSaida === true);
+      } catch (e) {
+        // A resposta vazia/truncada por max_tokens lança antes do lerJSON.
+        // Recuperação única, no MESMO provedor e na MESMA credencial BYOK.
+        if (!marca?.recuperarLimiteSaida || !rapido || prov.id !== 'anthropic' ||
+            !(e instanceof RecusaDaIA) || !e.limiteSaida) throw e;
+        usouRapido = false;
+        marca.recuperouLimiteSaida = true;
+        texto = await chamarProvedor(prov, sistema, usuario, Math.min(8000, Math.max(6000, teto * 2)), false, schemaEstrategia, true);
+      }
+      if (marca) { marca.provedor = prov.nome; marca.modelo = usouRapido ? prov.modeloRapido : prov.modelo; }
       return texto;
     } catch (e) {
       if(e instanceof LimiteSaidaEstrategica)throw e;
@@ -1525,7 +1539,7 @@ export function valeTentarMaior(teto: number, maxChave: string): boolean {
 }
 
 async function chamarProvedor(
-  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>
+  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>, respostaIntegral = false
 ): Promise<string> {
   const escolhido = rapido ? prov.modeloRapido : prov.modelo;
 
@@ -1554,13 +1568,15 @@ async function chamarProvedor(
     const texto = (j?.content || []).map((b: { text?: string }) => b.text || '').join('');
     /* O mesmo cuidado do outro caminho: 200 com texto vazio e stop_reason
        "max_tokens" é o teto acabando, não material vazio. */
-    if (!texto.trim()) {
+    const limiteSaida = j?.stop_reason === 'max_tokens';
+    if (!texto.trim() || (respostaIntegral && limiteSaida)) {
       throw new RecusaDaIA(
-        /max_tokens/i.test(String(j?.stop_reason || ''))
-          ? 'O modelo "' + escolhido + '" da Anthropic esgotou o espaço de resposta e não ' +
-            'escreveu nada. Isto NÃO quer dizer que o seu material está vazio.'
+        limiteSaida
+          ? 'O modelo "' + escolhido + '" da Anthropic esgotou o espaço de resposta' +
+            (texto.trim() ? ' e retornou uma resposta incompleta.' : ' e não escreveu nada.') +
+            ' Isto NÃO quer dizer que o seu material está vazio.'
           : 'A Anthropic respondeu sem conteúdo nenhum.',
-        0, prov.id);
+        0, prov.id, limiteSaida);
     }
     return texto;
   }
@@ -3172,7 +3188,7 @@ Deno.serve(async (req: Request) => {
     /* Local, nunca global: num isolate que atende dois pedidos ao mesmo tempo,
        uma variável de módulo devolveria o nome do provedor do pedido do
        vizinho — e nome errado é pior do que nome nenhum. */
-    const quem: { provedor?: string; modelo?: string; fila?: Provedor[] } = {fila:filaEmpresa};
+    const quem: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean } = {fila:filaEmpresa};
     const responderIA = (corpo: unknown, status = 200) => {
       if (status === 200 && corpo && typeof corpo === 'object' && quem.provedor) {
         (corpo as Record<string, unknown>).provedor = quem.provedor;
@@ -3190,9 +3206,10 @@ Deno.serve(async (req: Request) => {
       (tipo === 'pessoas' || tipo === 'plano' || tipo === 'linkedin_comment_draft') &&
       entrada.length > 10000;
     const primeiroRapido = usaRapido && !(escalonamentoAtivo && complexa);
+    quem.recuperarLimiteSaida = tipo === 'segmentos' && escalonamentoAtivo;
     let bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), primeiroRapido, quem);
     let json = lerJSON(bruto);
-    if (escalonamentoAtivo && primeiroRapido && !json) {
+    if (escalonamentoAtivo && primeiroRapido && !json && !quem.recuperouLimiteSaida) {
       /* Uma única segunda tentativa: evita converter erro de formato em
          classificação vazia e não cria loop em indisponibilidade. */
       bruto = await chamarIA(promptDe(tipo, ctx), entrada, tetoDeSaida(tipo, quantosLeads), false, quem);

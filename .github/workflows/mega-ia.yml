@@ -20,3 +20,4 @@ jobs:
       - run: deno check nuvem/funcoes/assistente/index.ts
       - run: deno test nuvem/funcoes/assistente/empresa-probe_test.ts
       - run: node --test tests/mega-ia-scope.test.mjs tests/market-edge.test.mjs
+      - run: node --experimental-strip-types --test nuvem/funcoes/assistente/lh-limite-saida.test.mjs

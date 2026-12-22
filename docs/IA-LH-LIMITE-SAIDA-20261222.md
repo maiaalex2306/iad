@@ -1,0 +1,3 @@
+# Correção: limite de saída do assistente na importação LH
+
+Em 22/12/2026, a importação retornou mensagem de Haiku sem texto por limite de saída. O fluxo de segmentos chamava o modelo rápido; a exceção por max_tokens ocorria antes da recuperação de JSON. A correção mantém o Haiku como padrão, tenta uma única recuperação no modelo principal da mesma empresa quando max_tokens interrompe a saída, com teto limitado a 8000, e não repete recusa HTTP, rate limit ou resposta válida. Não altera chave, catálogo, históricos ou permissões. Se ambos os modelos falharem, preservar a revisão manual e a informação de falha. Os testes usam respostas sintéticas; a importação real requer validação autenticada.
