@@ -163,7 +163,7 @@ export function selecionarAmostra(rows){
  return out;
 }
 export function assinaturaAmostra(rows,ids){
- if(!Array.isArray(ids)||!ids.length||ids.length>5||new Set(ids).size!==ids.length)return '';
+ if(!Array.isArray(ids)||!ids.length||ids.length!==Math.min(5,rows.filter(r=>r.baseAprovada&&elegivel(r)).length)||new Set(ids).size!==ids.length)return '';
  const rs=ids.map(id=>rows.find(r=>r.id===id));
  if(rs.some(r=>!r?.baseAprovada||!elegivel(r)||!mensagensLoteValidas(r.mensagens,true)||r.mensagens.some(m=>m.estado==='pendente'&&m.id!=='MSG-LIKE')))return '';
  return JSON.stringify(rs.map(r=>({id:r.id,perfil:r.perfil,classe:r.classificacao.classe,justificativa:r.classificacao.justificativa,nome:r.nome,cargo:r.cargo,empresa:r.empresa,contexto:r.contexto,interacao:r.interacao,mensagens:r.mensagens})));
@@ -191,4 +191,37 @@ export function indicadoresPorMensagem(resultados){
   const v=out.get(k[2])||{ordem:Number(k[2]),enviadas:new Set(),respostas:new Set()};v[k[1]?'respostas':'enviadas'].add(r.id);out.set(k[2],v);
  }
  return [...out.values()].sort((a,b)=>a.ordem-b.ordem).map(v=>({ordem:v.ordem,enviadas:v.enviadas.size,respostas:v.respostas.size}));
+}
+
+export function exemplosParaGeracao(rows,amostra,alvos){
+ if(!amostraAprovada(rows,amostra))return [];
+ const classes=new Set(alvos.map(r=>r.classificacao?.classe)),rs=amostra.ids.map(id=>rows.find(r=>r.id===id));
+ const escolhidos=[...new Set([...classes].map(k=>rs.find(r=>r.classificacao.classe===k)||rs[0]))].filter(Boolean);
+ return escolhidos.map(r=>({classe:r.classificacao.classe,mensagens:r.mensagens.filter(m=>/^MSG-0[1-5]$/.test(m.id)&&m.estado==='rascunho').map(m=>{
+  let texto=m.texto;const nomes=[r.nome,r.empresa,String(r.nome||'').split(/\s+/)[0]].filter(x=>x&&x.length>1).sort((a,b)=>b.length-a.length);
+  for(const n of nomes)texto=texto.split(n).join('[referência do exemplo]');
+  return {id:m.id,texto:texto.slice(0,600)};
+ })}));
+}
+export function verificarRedacao(r){
+ const first=String(r.nome||'').trim().split(/\s+/)[0],norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim(),out=[];
+ for(const m of r.mensagens||[]){
+  if(!/^MSG-0[1-5]$/.test(m.id)||m.estado!=='rascunho')continue;
+  const t=m.texto.trim(),n=[...t].length,avisos=[];
+  if(first&&norm(t).split(/[\s,!:;—-]/)[0]!==norm(first))avisos.push('Conferir primeiro nome no início');
+  if(m.id==='MSG-01'&&!/\b(?:obrigad[ao]|agradeco|agradecid[ao])\b/.test(norm(t)))avisos.push('Conferir agradecimento pela conexão');
+  if(n<250||n>400)avisos.push('Fora da faixa preferencial 250–400 caracteres');
+  if(!/[?]$/.test(t))avisos.push('Conferir CTA final; encerramento pode ser diferente');
+  if(t.split(/\n\s*\n/).some(p=>p.length>180))avisos.push('Conferir parágrafos longos; linhas variam pela largura');
+  if(avisos.length)out.push({id:m.id,caracteres:n,avisos});
+ }
+ return out;
+}
+export function assinaturaProducao(meta,rows){
+ return JSON.stringify({briefing:meta.briefingId,revisao:meta.revisao,rows:rows.filter(r=>r.aprovacao&&prontoParaProducao(r)).map(r=>({id:r.id,perfil:r.perfil,classe:r.classificacao.classe,mensagens:r.mensagens,aprovacao:r.aprovacao}))});
+}
+export function respostasConferidas(retorno){
+ const porClasse={A:{positiva:0,neutra:0,negativa:0},B:{positiva:0,neutra:0,negativa:0},C:{positiva:0,neutra:0,negativa:0}},totais={positiva:0,neutra:0,negativa:0},vistos=new Set();
+ for(const r of retorno?.resultados||[]){if(vistos.has(r.id)||!r.campos.some(c=>/^repliedmessage\d+text$/.test(normalizeHeader(c.campo))&&c.valor?.trim()))continue;vistos.add(r.id);const k=retorno.revisaoRespostas?.[r.id]?.classe;if(Object.hasOwn(totais,k)){totais[k]++;if(Object.hasOwn(porClasse,r.classe))porClasse[r.classe][k]++;}}
+ return {perfisComTexto:vistos.size,totais,porClasse,pendentes:vistos.size-Object.values(totais).reduce((a,b)=>a+b,0)};
 }

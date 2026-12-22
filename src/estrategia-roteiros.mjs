@@ -95,7 +95,7 @@ export function filtrosSalesNavigator(base,alvo,briefing){
   if(s.documentos_removidos.includes(doc))continue;
   for(const v of d.itens||[]){
    const esc=String(v.campanha||''),ids=[...new Set(esc.toUpperCase().match(/\bC\d{2,4}\b/g)||[])],codigo=String(v.codigo||'').toUpperCase();
-   if(ids.length===1&&codigoCampanha(esc)===id||!ids.length&&v.categoria==='pesquisa'&&/^MASTER[-_]/.test(codigo))itens.push({...v,fonte:d.titulo,validado:!!d.validado});
+   if(ids.length===1&&codigoCampanha(esc)===id||!ids.length&&v.categoria==='pesquisa'&&/^MASTER[-_]/.test(codigo)||/^(?:geral|todas?|todos|regras universais)(?:\s*\([^)]*\))?$/i.test(esc)&&['icp','regra'].includes(v.categoria))itens.push({...v,fonte:d.titulo,validado:!!d.validado});
   }
  }
  const x=validarCampanha(briefing)?briefing:null,by=new Map();
@@ -106,5 +106,5 @@ export function filtrosSalesNavigator(base,alvo,briefing){
  for(const v of x?.pesquisas||[]){const k=v.codigo.toUpperCase(),p=by.get(k)||{codigo:k,campo:v.campo,expressoes:[],orientacoes:[],fontes:[]};p.campo=v.campo;if(!p.expressoes.includes(v.expressao))p.expressoes.push(v.expressao);if(!p.orientacoes.includes(v.filtros))p.orientacoes.push(v.filtros);if(!p.fontes.includes('Briefing selecionado'))p.fontes.push('Briefing selecionado');by.set(k,p);}
  const pesquisas=[...by.values()].sort((a,b)=>a.codigo.localeCompare(b.codigo));
  const extrair=cat=>[...new Set(itens.filter(v=>v.categoria===cat).map(v=>v.texto).filter(Boolean))];
- return {id,icp:x?.icp||extrair('icp').join('\n\n'),exclusoes:x?.exclusoes||'',oferta:x?.oferta||extrair('oferta').join('\n\n'),personas:x?.personas||null,perfis:extrair('persona'),pesquisas,conflitos:pesquisas.filter(p=>p.expressoes.length!==1).map(p=>p.codigo)};
+ return {id,icp:x?.icp||extrair('icp').join('\n\n'),exclusoes:x?.exclusoes||extrair('regra').filter(t=>/exclu|não incl|não prioriz/i.test(t)).join('\n\n'),oferta:x?.oferta||extrair('oferta').join('\n\n'),personas:x?.personas||null,perfis:extrair('persona'),pesquisas,conflitos:pesquisas.filter(p=>p.expressoes.length!==1).map(p=>p.codigo)};
 }
