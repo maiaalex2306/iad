@@ -82,29 +82,6 @@
       ajuda: 'A carteira em números e gráficos: quanto do pipeline tem decisão madura, por mês e por segmento.' },
     { hash: '#/pipeline', ico: '🗂️', nome: 'Pipeline', render: V.pipeline,
       ajuda: 'Todos os negócios abertos, em lista ou kanban, agrupados pela saúde da decisão.' },
-    ...(global.IAD_ESTRATEGIA_ENABLED === true ? [{
-      hash:'#/estrategia',ico:'🎯',nome:'Estratégia Comercial',
-      render:function(){return '<section class="card"><h1>Estratégia Comercial</h1><div id="iad-estrategia-root" aria-live="polite">Validando acesso do gestor...</div></section>';},
-      ajuda:'Atas, MLV, Challenger Sales, radar de mercado, análise de prospecção e criação comercial com IA. Exclusivo ao gestor da empresa.'
-    }] : []),
-    ...(global.IAD_RI_ENABLED === true ? [{
-      hash: '#/inteligencia', ico: '🧠', nome: 'Inteligência Comercial',
-      render: function () {
-        return '<section class="card"><h1>Inteligência Comercial</h1>' +
-          '<p class="small muted">Análise de contas existentes, com triagem manual das pistas e histórico preservado.</p>' +
-          '<div id="iad-ri-root" aria-live="polite">Preparando a visualização...</div></section>';
-      },
-      ajuda: 'Consulta das contas com pistas e ações recomendadas. Permite marcar uma pista como trabalhada sem excluir ou mover negócios automaticamente.'
-    }] : []),
-    ...(global.IAD_MARKET_ENABLED === true ? [{
-      hash: '#/mercado', ico: '🌐', nome: 'Inteligência de Mercado',
-      render: function () {
-        return '<section class="card"><h1>Inteligência de Mercado</h1>' +
-          '<p class="small muted">Pesquisa externa acionada manualmente; nenhuma empresa é importada automaticamente.</p>' +
-          '<div id="iad-market-root" aria-live="polite">Preparando a pesquisa...</div></section>';
-      },
-      ajuda: 'BUSCAR empresas externas por territorio e segmento, revisar contatos e conferir duplicidades. Importacao somente com aprovacao.'
-    }] : []),
     /* Debaixo do Pipeline de propósito: o pipeline é a foto das contas, a
        tarefa é o que muda a foto. Quem abre o app para trabalhar desce um
        item e está no lugar certo. */
@@ -150,6 +127,29 @@
        escondida atrás de um ícone, e ninguém procura nuvem, backup e
        importação num símbolo. */
     { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
+    ...(global.IAD_ESTRATEGIA_ENABLED === true ? [{
+      hash:'#/estrategia',ico:'🎯',nome:'Estratégia Comercial',
+      render:function(){return '<section class="card"><h1>Estratégia Comercial</h1><div id="iad-estrategia-root" aria-live="polite">Validando acesso do gestor...</div></section>';},
+      ajuda:'Atas, MLV, Challenger Sales, radar de mercado, análise de prospecção e criação comercial com IA. Exclusivo ao gestor da empresa.'
+    }] : []),
+    ...(global.IAD_RI_ENABLED === true ? [{
+      hash: '#/inteligencia', ico: '🧠', nome: 'Inteligência Comercial',
+      render: function () {
+        return '<section class="card"><h1>Inteligência Comercial</h1>' +
+          '<p class="small muted">Análise de contas existentes, com triagem manual das pistas e histórico preservado.</p>' +
+          '<div id="iad-ri-root" aria-live="polite">Preparando a visualização...</div></section>';
+      },
+      ajuda: 'Consulta das contas com pistas e ações recomendadas. Permite marcar uma pista como trabalhada sem excluir ou mover negócios automaticamente.'
+    }] : []),
+    ...(global.IAD_MARKET_ENABLED === true ? [{
+      hash: '#/mercado', ico: '🌐', nome: 'Inteligência de Mercado',
+      render: function () {
+        return '<section class="card"><h1>Inteligência de Mercado</h1>' +
+          '<p class="small muted">Pesquisa externa acionada manualmente; nenhuma empresa é importada automaticamente.</p>' +
+          '<div id="iad-market-root" aria-live="polite">Preparando a pesquisa...</div></section>';
+      },
+      ajuda: 'BUSCAR empresas externas por territorio e segmento, revisar contatos e conferir duplicidades. Importacao somente com aprovacao.'
+    }] : []),
     { hash: '#/dados', ico: '⚙️', nome: 'Configuração', render: V.dados,
       ajuda: 'Nuvem, Linked Helper, backup, importação de planilha, instalação no celular e demonstração.' },
     { hash: '#/contas', ico: '🏢', nome: 'Contas', render: V.contas, foraDasAbas: true },
