@@ -298,7 +298,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(extra.briefing_id&&(r.conteudo.briefing_id!==extra.briefing_id||r.conteudo.campanha_id!==extra.campanha||r.conteudo.roteiro_canal!==extra.roteiro_canal||r.conteudo.roteiro_etapa!==extra.roteiro_etapa))throw Error('O servidor não confirmou o briefing e a etapa; material não gravado.');
  const tipoAcao=acao;
  const rows=await insert('acoes',{revisao:r.revisao,tipo:tipoAcao,conteudo:r.conteudo});check();if(!rows?.length)throw Error('Resultado não confirmado.');
- await load(false);state.selecionada=rows[0].id;if(r.conteudo.campanha_id){state.playbookAlvo=r.conteudo.campanha_id;if(r.conteudo.campanha)state.materialSelecionado=rows[0].id;}show('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.');return r.conteudo;
+ await load(false);state.selecionada=rows[0].id;if(r.conteudo.campanha_id){state.playbookAlvo=r.conteudo.campanha_id;if(r.conteudo.campanha)state.materialSelecionado=rows[0].id;}if(state.tab==='criacao'){if(r.conteudo.campanha)state.revisarCampanha=true;else state.verRegistros=true;}show('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.');return r.conteudo;
  }
  function bloco(grupo,b){
  const id=b[0],v=state.working[grupo][id],d=e('details','','es-block');const nome=b[b.length-1],def=METODOLOGIA_ACR[grupo].blocos[id].interpretacao;
