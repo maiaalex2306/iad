@@ -97,6 +97,7 @@ try{
  const blocked=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'classificar_lote',briefing_id:approved.data[0].id,revisao:rev,leads:[]});assert.equal(blocked.status,403);
  await button('04 · Classificar e aprovar A/B/C').click();await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  const approveButton=button('Aprovar base A/B/C');assert.equal(await approveButton.isEnabled(),false);
+ await button('05 · Gerar LIKE, conexão e M1 a M5').click();assert.equal(await button('Gerar 5 exemplos').isEnabled(),false);assert.equal(await button('Gerar mensagens pendentes').isEnabled(),false);assert.equal(await area.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);await button('04 · Classificar e aprovar A/B/C').click();await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  stage='copia_compartilhada';await area.getByText('Cópias compartilhadas na empresa',{exact:true}).click();
  await button('Salvar cópia na empresa').click();await area.getByText('Cópia versionada salva na empresa.',{exact:true}).waitFor({timeout:60000});
  const copies=await direct(p,'/rest/v1/iad_estrategia_lotes_copias?tenant_id=eq.'+g.tenant+'&select=*');assert.equal(copies.status,200);assert.equal(copies.data.length,1);const cp=copies.data[0];assert.equal(cp.manifesto.linhas,1);assert.equal(cp.criado_por,g.id);
