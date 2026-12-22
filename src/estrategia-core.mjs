@@ -961,3 +961,58 @@ export function contextoBriefingMaterial(acao,registro,oficial,alvo,canal,etapa)
  // Não inclui dados de leads nem usa um briefing enviado pelo cliente.
  return {briefing_id:registro.id,campanha_id:registro.conteudo.campanha_id,roteiro_canal:canal,roteiro_etapa:etapa,briefing:c};
 }
+
+
+// Editorial: conteúdo publicado é diferente de briefing; registros imutáveis
+// de post usam o mesmo escopo de tenant/revisão/briefing da Central.
+export const EDITORIAL_V=1;
+const edStr=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+export function normalizarPlanoEditorial(v){
+ if(!v||typeof v!=='object')return null;
+ const caracteres=Number(v.caracteres),hashtags=Number(v.hashtags),largura=Number(v.largura),altura=Number(v.altura);
+ if(!Number.isInteger(caracteres)||caracteres<100||caracteres>3000||!Number.isInteger(hashtags)||hashtags<0||hashtags>15||![largura,altura].every(n=>Number.isInteger(n)&&n>=320&&n<=3000)||!['jpeg','png'].includes(v.formato)||typeof v.imagem_obrigatoria!=='boolean')return null;
+ const regras=edStr(v.regras,6000),fontes=edStr(v.fontes,10000);
+ if(!regras)return null;
+ return {caracteres,hashtags,largura,altura,formato:v.formato,imagem_obrigatoria:v.imagem_obrigatoria,regras,fontes};
+}
+export function sugestaoPlanoEditorial(base,briefing){
+ const regras=String(briefing?.conteudo?.campanha?.regras_comunicacao||'');
+ const fontes=selecionarFontesCampanha(base,briefing?.conteudo?.campanha_id||'').flatMap(d=>d.itens.filter(i=>['regra','post'].includes(i.categoria)&&/padr[aã]o editorial|formato (?:dos |de )?posts?|hashtags|imagem (?:profissional|vertical)|caracteres.*post/i.test(i.texto)&&!/\bMSG-\d|mensagens de di[aá]logo/i.test(i.texto)).map(i=>i.texto));
+ const texto=[...new Set([regras,...fontes])].filter(Boolean).join('\n\n').slice(0,6000);
+ const n=texto.match(/\b(\d[.,]?\d{3})\s+caracteres/i),h=texto.match(/\b(\d{1,2}|cinco)\s+hashtags/i),dim=texto.match(/\b(\d{3,4})\s*[x×]\s*(\d{3,4})\b/i);
+ const limite=n?Number(n[1].replace(/[.,]/g,'')):2500,nh=h?(h[1].toLowerCase()==='cinco'?5:Number(h[1])):5;
+ return {caracteres:limite>=100&&limite<=3000?limite:2500,hashtags:nh>=0&&nh<=15?nh:5,largura:dim&&Number(dim[1])>=320&&Number(dim[1])<=3000?Number(dim[1]):1600,altura:dim&&Number(dim[2])>=320&&Number(dim[2])<=3000?Number(dim[2]):2000,formato:'jpeg',imagem_obrigatoria:true,regras:texto||'Português brasileiro; linguagem consultiva, parágrafos curtos, uma ideia central, evidências verificáveis, CTA coerente e imagem contextualizada. Adeque voz, marcas e identidade à empresa.',fontes:''};
+}
+// Contagem de pontos de código Unicode NFC, incluindo espaços, quebras e hashtags.
+export function contarPost(texto){return [...String(texto||'').normalize('NFC').replace(/\r\n?/g,'\n')].length;}
+export function validarPostEditorial(texto,plano,outros=[]){
+ const p=normalizarPlanoEditorial(plano),t=String(texto||'').normalize('NFC').replace(/\r\n?/g,'\n'),caracteres=contarPost(t);
+ const tags=[...t.matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)/gu)].map(m=>m[1].toLocaleLowerCase('pt-BR')),unicas=new Set(tags),problemas=[];
+ if(!p)return {ok:false,caracteres,hashtags:tags.length,problemas:['Planejamento inválido.']};
+ if(caracteres!==p.caracteres)problemas.push('Ajustar para exatamente '+p.caracteres+' caracteres.');
+ if(tags.length!==p.hashtags||unicas.size!==tags.length)problemas.push('Usar exatamente '+p.hashtags+' hashtags distintas.');
+ if(!t.trim()||t!==t.trim())problemas.push('Retirar espaços ou linhas excedentes das extremidades.');
+ if(/\{[^{}]+\}|\[(?:inserir|fonte|empresa|nome|dado)[^\]]*\]/i.test(t))problemas.push('Substituir campos provisórios.');
+ const linhas=t.split(/\n\s*\n/),norm=s=>String(s||'').normalize('NFC').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim();
+ if(linhas.length<2)problemas.push('Separar o texto em parágrafos.');
+ if(outros.some(x=>norm(x)===norm(t)))problemas.push('Texto integral repetido em outro post.');
+ return {ok:!problemas.length,caracteres,hashtags:tags.length,problemas,avisos:linhas.filter(x=>x.length>350).length?['Confira os parágrafos longos.']:[]};
+}
+/** @param {any} a @param {any} briefing
+ * @param {string|null} [planoId] @param {string|null} [tipo] */
+export function registroEditorial(a,briefing,planoId=null,tipo=null){
+ const v=a?.conteudo;return !!(a?.tipo==='post'&&v?.editorial_v===EDITORIAL_V&&v.briefing_id===briefing?.id&&v.campanha_id===briefing?.conteudo?.campanha_id&&Number(a.revisao)===Number(briefing?.revisao)&&(planoId===null||v.plano_id===planoId)&&(!tipo||v.editorial_tipo===tipo));
+}
+export function amostraEditorial(a,briefing,plano){
+ return registroEditorial(a,briefing,plano?.id,'post')&&a.estado==='aprovado'&&a.conteudo.post_id==='POST-01'&&validarPostEditorial(a.conteudo.texto,plano.conteudo.plano).ok&&a.conteudo.revisao_humana===true&&!!a.conteudo.auditoria_id;
+}
+export function metricasEditorial(v){
+ if(!v||typeof v!=='object'||!/^\d{4}-\d{2}-\d{2}$/.test(String(v.data||'')))return null;
+ const d=new Date(v.data+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==v.data)return null;
+ const out={data:v.data};
+ for(const k of ['impressoes','alcance','curtidas','comentarios','compartilhamentos','leads','oportunidades']){
+  const x=v[k];if(x===''||x==null){out[k]=null;continue;}const n=Number(x);if(!Number.isSafeInteger(n)||n<0)return null;out[k]=n;
+ }
+ if(!Object.keys(out).some(k=>k!=='data'&&out[k]!=null))return null;
+ return out;
+}

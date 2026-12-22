@@ -40,12 +40,14 @@ const roteiros={
  s('retorno','Registrar respostas e próximos passos','Respeite recusa, registre compromisso e compare resultados.','Indicadores e ações','indicadores')
  ],
  post:[
- s('planejar','Planejar calendário editorial','Defina persona, oferta, tema, objetivo, formato e periodicidade.','Calendário e temas','prompts'),
- s('pesquisar','Pesquisar evidências','Use o Radar para verificar fontes públicas, datas e dados.','Referências verificáveis','radar'),
- s('criar','Criar textos e briefings visuais','Prepare abertura, argumento, evidência, CTA, regras de marca e descrição visual.','Rascunhos editoriais','material'),
- s('revisar','Revisar e aprovar','Confira originalidade, português, fontes, identidade visual e limites.','Conteúdos aprovados','revisao'),
- s('publicar','Preparar publicação','Organize materiais aprovados e datas; publicação é ação autorizada externa.','Plano de publicação','orientacao'),
- s('medir','Avaliar alcance e resultados','Importe ou informe somente indicadores reais atribuíveis ao conteúdo.','Análise e recomendações','indicadores')
+ s('planejar','Planejar os cinco posts','Confira os temas e ajuste o padrão editorial da empresa.','Planejamento editorial','editorial'),
+ s('pesquisar','Conferir fontes e evidências','Registre fontes verificadas e aprove o planejamento.','Plano aprovado','editorial'),
+ s('criar','Gerar primeiro post','Gere um exemplo completo antes de produzir em escala.','Primeiro texto','editorial'),
+ s('revisar','Revisar e aprovar exemplo','Confira caracteres, hashtags, evidências e qualidade.','Amostra aprovada','editorial'),
+ s('escala','Gerar e revisar os demais','Use o exemplo aprovado e mantenha cada tema distinto.','Cinco posts revisáveis','editorial'),
+ s('imagens','Preparar imagens','Gere com provedor compatível ou anexe a imagem. Confira a composição.','Imagens aprovadas','editorial'),
+ s('publicar','Preparar publicação','Organize datas, baixe textos e imagens e registre publicações reais.','Calendário e biblioteca','editorial'),
+ s('medir','Analisar resultados','Registre indicadores observados e analise os conteúdos publicados.','Resultados e recomendações','editorial')
  ],
  reuniao:[
  s('contexto','Preparar contexto','Recupere dados comprovados da conta, histórico, oportunidade e participantes.','Contexto confirmado','prompts'),
