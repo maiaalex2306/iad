@@ -654,10 +654,10 @@ test('RI-M10 DOM: sem sessão não executa enriquecimento nem utiliza quota',asy
 test('RI-M16 DOM: perfil de outra empresa bloqueia busca sem reservar cota ou chamar IA',async()=>{
  const {mountMarketDiscovery}=await import('../src/ri/market-view.mjs');
  const {root,walk}=fakeMarketDOM(),oldFetch=globalThis.fetch,requests=[];
- const scope={tenantId:'tenant-bio',userId:'admin-acp',token:'scope-mismatch'};
+ const scope={tenantId:'tenant-bio',userId:'gestor-acp',token:'scope-mismatch'};
  globalThis.fetch=async(url,opt={})=>{
   const u=String(url);requests.push(u);
-  if(u.includes('/rest/v1/perfis?'))return new Response(JSON.stringify([{tenant_id:'tenant-acp',papel:'admin',ativo:true}]),{status:200});
+  if(u.includes('/rest/v1/perfis?'))return new Response(JSON.stringify([{tenant_id:'tenant-acp',papel:'gestor',ativo:true}]),{status:200});
   if(u.includes('/rest/v1/segmentos?'))return new Response(JSON.stringify([{nome:'Química e Petroquímica',ativo:true}]),{status:200});
   if(u.includes('servicodados.ibge.gov.br'))return new Response('[]',{status:200});
   throw Error('Nenhuma IA deveria ser consultada: '+u);
