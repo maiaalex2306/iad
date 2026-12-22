@@ -20,3 +20,23 @@ test('exportações preservam a coorte mesmo após edição e retornos idêntico
 test('retorno reconhece campos de conexão e mensagens de ordem variável',()=>{const x=fixture();const r=conciliarRetorno('profile_url,connected_at,message_3_text,replied_message_5_text\nhttps://www.linkedin.com/in/ana/,2026-12-01,Mensagem,Resposta',x.leads);assert.equal(r.indicadores.conexoes.perfis,1);assert.equal(r.indicadores.mensagens.perfis,1);assert.equal(r.indicadores.respostas.perfis,1);});
 
 test('cópia valida escopo, ids, perfis e remove chaves do IndexedDB',async()=>{const {snapshotLote,validarCopiaLote}=await import('../src/estrategia-lote-copia.mjs');const x=fixture(),brief={id:'b',revisao:1,conteudo:{campanha_id:'C01'}},meta={header:x.header,briefingId:'b',revisao:1,campanhaId:'C01',scope:'privado',campaign:'local'};const s=snapshotLote(meta,x.leads.map(r=>({...r,scope:'privado',campaign:'local'})),brief);assert.ok(validarCopiaLote(s,brief));assert.equal(s.meta.scope,undefined);assert.equal(s.rows[0].campaign,undefined);assert.equal(validarCopiaLote(s,{...brief,id:'outro'}),false);assert.equal(validarCopiaLote({...s,rows:[s.rows[0],s.rows[0]]},brief),false);});
+
+test('cópia compactada: outro gestor recupera dados, deduplicação e corrupção são verificadas',async()=>{
+ const {clienteCopias,snapshotLote}=await import('../src/estrategia-lote-copia.mjs');
+ const x=fixture(),brief={id:'brief',revisao:7,conteudo:{campanha_id:'C01'}},meta={header:x.header,briefingId:'brief',revisao:7,campanhaId:'C01',arquivo:'qa.csv',scope:'local-A',campaign:'local-1'};
+ const rows=x.leads.map(r=>({...r,classificacao:{classe:'A',justificativa:'Dados QA'},baseAprovada:true,mensagens:MSG_IDS.map(id=>({id,estado:'rascunho',texto:'QA '+id,condicao:'Contexto autorizado'})),auditoria:{estado:'apto'},aprovacao:{autor:'gestor-a',data:'2026-12-22T10:00:00Z'}}));
+ const parts=new Map(),records=[];let reads=0,writes=0;
+ const client=uid=>({estrategiaDados:async(op,p)=>{if(op==='listar')return structuredClone(records);const r={...structuredClone(p.dados),tenant_id:'empresa-a',criado_por:uid,id:'copia-'+(records.length+1)};records.push(r);return [structuredClone(r)];},estrategiaArquivo:async(path,blob)=>{assert.ok(path.startsWith('empresa-a/'));if(blob){writes++;parts.set(path,blob);return {ok:true};}reads++;return parts.get(path);}});
+ const a=clienteCopias(client('gestor-a'),{id:'gestor-a',tenantId:'empresa-a'},brief),b=clienteCopias(client('gestor-b'),{id:'gestor-b',tenantId:'empresa-a'},brief);
+ const rec=await a.salvar(meta,rows);assert.equal(rec.manifesto.linhas,2);assert.equal(rec.criado_por,'gestor-a');assert.equal(writes,1);
+ assert.equal((await a.salvar(meta,rows)).id,rec.id);assert.equal(writes,1);
+ assert.deepEqual(await b.recuperar((await b.listar())[0]),snapshotLote(meta,rows,brief));
+ const before=reads;await assert.rejects(()=>b.recuperar({...rec,tenant_id:'outra-empresa'}),/outro contexto/);assert.equal(reads,before);
+ await assert.rejects(()=>b.recuperar({...rec,manifesto:{...rec.manifesto,partes:[{...rec.manifesto.partes[0],caminho:'outra-empresa/'+rec.manifesto.partes[0].hash+'.txt'}]}}),/fora do escopo/);assert.equal(reads,before);
+ const part=rec.manifesto.partes[0];parts.set(part.caminho,new Blob([new Uint8Array(part.bytes)]));await assert.rejects(()=>b.recuperar(rec),/Integridade da parte/);
+});
+test('falha durante upload não cria manifesto de cópia recuperável',async()=>{
+ const {clienteCopias}=await import('../src/estrategia-lote-copia.mjs');const x=fixture(),brief={id:'b',revisao:1,conteudo:{campanha_id:'C01'}};let inserted=0;
+ const cloud=clienteCopias({estrategiaDados:async op=>{if(op==='listar')return [];inserted++;return [];},estrategiaArquivo:async()=>{throw Error('rede interrompida');}},{tenantId:'t'},brief);
+ await assert.rejects(()=>cloud.salvar({header:x.header,briefingId:'b',revisao:1,campanhaId:'C01'},x.leads),/rede interrompida/);assert.equal(inserted,0);
+});
