@@ -1,7 +1,7 @@
 /* RI-M11: indicadores agregados de pesquisa EXTERNA, escopo tenant.
  * Não executa IAs, não consome quota e não lê carteira comercial interna.
  */
-export function mountMarketResearchMetrics({root,doc,nuvem,valid}={}){
+export function mountMarketResearchMetrics({root,doc,nuvem,valid,tenantId}={}){
  if(!root||!doc||typeof valid!=='function')return ()=>{};
  const section=doc.createElement('section');section.className='card iad-market-research-metrics';
  const title=doc.createElement('h3');title.textContent='Observabilidade das pesquisas externas';
@@ -27,7 +27,7 @@ export function mountMarketResearchMetrics({root,doc,nuvem,valid}={}){
    const response=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/market-search',{
     method:'POST',headers:{'Content-Type':'application/json',apikey:cfg.chave,
      Authorization:'Bearer '+session.access_token},
-    body:JSON.stringify({action:'metrics'}),signal:abort.signal
+    body:JSON.stringify({action:'metrics',tenant_id:tenantId}),signal:abort.signal
    });
    const data=await response.json();
    if(closed||!valid())return;

@@ -4,7 +4,7 @@
  */
 import {normalizeMarketCompanies,isReviewableSourceURL} from './market-contract.mjs';
 
-export function mountMarketInvestigation({card,company,doc,nuvem,valid,provider,getSequence}={}){
+export function mountMarketInvestigation({card,company,doc,nuvem,valid,tenantId,provider,getSequence}={}){
  if(!card||!doc||!company||!company.nome||
     !company.uf||!company.cidade||!company.segmento||
     typeof valid!=='function'||typeof getSequence!=='function')return ()=>{};
@@ -32,7 +32,7 @@ export function mountMarketInvestigation({card,company,doc,nuvem,valid,provider,
    const response=await fetch(cfg.url.replace(/\/$/,'')+'/functions/v1/market-search',{
     method:'POST',headers:{'Content-Type':'application/json','apikey':cfg.chave,
      'Authorization':'Bearer '+session.access_token},
-    body:JSON.stringify({action:'investigate',provider:provider?.()||'both',
+    body:JSON.stringify({action:'investigate',tenant_id:tenantId,provider:provider?.()||'both',
      target:{cnpj:company.cnpj||null,nome:company.nome},
      filters:{uf:company.uf,cidade:company.cidade,segmento:company.segmento,limit:1}}),
     signal:abort.signal

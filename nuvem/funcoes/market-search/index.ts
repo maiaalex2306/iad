@@ -64,9 +64,9 @@ function normalize(data){
 
 /* Pesquisa web nativa dos dois provedores ja integrados ao IaD.
    Exigimos web_search_call / server_tool_use e URL citada pelo provedor. */
-async function resolverIAEmpresa(base, usuario, service) {
+async function resolverIAEmpresa(base, usuario, service, tenant) {
  if(!service||!usuario)throw Error('IA_SCOPE_UNAVAILABLE');
- const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
+ const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify(tenant?{p_usuario:usuario,p_tenant:tenant}:{p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
  if(!r.ok)throw Error('IA_SCOPE_UNAVAILABLE');
  const c=await r.json();
  if(!c||!['legado','byok','desativado'].includes(c.modo)||(c.modo==='byok'&&(!['openai','anthropic','groq'].includes(c.provedor)||!c.chave||!c.modelo)))throw Error('IA_SCOPE_UNAVAILABLE');
@@ -775,16 +775,23 @@ Deno.serve(async req=>{
   const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
   let config;
   if(!service)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
-  if(body?.action!=='metrics'){
-   try{config=await resolverIAEmpresa(url,user.id,service);}catch{return output({error:'IA_SCOPE_UNAVAILABLE'},503,origin);}
-   if(config.modo==='desativado')return output({error:'IA_DISABLED_FOR_TENANT'},403,origin);
+  const selecionado=body?.tenant_id;
+  if(selecionado!=null&&(typeof selecionado!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selecionado)))return output({error:'INVALID_TENANT_CONTEXT'},400,origin);
+  if(profile.papel==='admin'&&!selecionado)return output({error:'TENANT_SELECTION_REQUIRED'},403,origin);
+  if(profile.papel!=='admin'&&selecionado&&selecionado!==profile.tenant_id)return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
+  const tenantAlvo=selecionado||profile.tenant_id;
+  if(!tenantAlvo)return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
+  if(selecionado||body?.action!=='metrics'){
+   try{config=await resolverIAEmpresa(url,user.id,service,selecionado);}catch{return output({error:'IA_SCOPE_UNAVAILABLE'},503,origin);}
+   if(selecionado&&(config.tenant_id!==tenantAlvo||!['byok','desativado'].includes(config.modo)))return output({error:'AUTH_SCOPE_UNAVAILABLE'},403,origin);
+   if(body?.action!=='metrics'&&config.modo==='desativado')return output({error:'IA_DISABLED_FOR_TENANT'},403,origin);
   }
   if(body?.action==='preflight'){
    const selected=body.provider===undefined?'both':body.provider;
    if(!['both','OpenAI','Anthropic'].includes(selected))
     return output({error:'INVALID_PROVIDER'},422,origin);
    // Best-effort per-isolate cooldown; no paid model generation or search.
-   const cooldownKey=user.id+'|'+selected;
+   const cooldownKey=user.id+'|'+tenantAlvo+'|'+selected;
    const last=preflightCooldown.get(cooldownKey)||0;
    if(Date.now()-last<30000)return output({error:'PREFLIGHT_RATE_LIMIT'},429,origin);
    if(preflightCooldown.size>500)preflightCooldown.clear();
@@ -796,7 +803,7 @@ Deno.serve(async req=>{
   }
   if(body?.action==='metrics'){
    if(!service)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
-   const metrics=await auditMetrics(url,service,profile.tenant_id);
+   const metrics=await auditMetrics(url,service,tenantAlvo);
    if(!metrics)return output({error:'RESEARCH_AUDIT_UNAVAILABLE'},503,origin);
    return output({action:'metrics',metrics,
     note:'Somente metadados agregados da empresa autorizada. Reservas anteriores ao diário não estão incluídas.'},200,origin);
@@ -822,10 +829,10 @@ Deno.serve(async req=>{
   // User-provided segment names must belong to this authenticated tenant,
   // not to a catalog controlled by another tenant or an arbitrary prompt.
   if(f.catalogRequired){
-   if(!profile.tenant_id)return output({error:'SEGMENT_CATALOG_UNAVAILABLE'},503,origin);
+   if(!tenantAlvo)return output({error:'SEGMENT_CATALOG_UNAVAILABLE'},503,origin);
    let catalog;
    try{
-    const response=await fetch(url+'/rest/v1/segmentos?select=nome,ativo&tenant_id=eq.'+encodeURIComponent(profile.tenant_id)+'&ativo=eq.true&limit=120',{
+    const response=await fetch(url+'/rest/v1/segmentos?select=nome,ativo&tenant_id=eq.'+encodeURIComponent(tenantAlvo)+'&ativo=eq.true&limit=120',{
      headers:{Authorization:access,apikey:anon},signal:AbortSignal.timeout(6500)});
     if(!response.ok)return output({error:'SEGMENT_CATALOG_UNAVAILABLE'},503,origin);
     catalog=await response.json();
@@ -848,8 +855,8 @@ Deno.serve(async req=>{
   try {
    const reserved=await fetch(url+'/rest/v1/rpc/iad_market_search_reserve',{
     method:'POST',
-    headers:{Authorization:access,apikey:anon,'content-type':'application/json'},
-    body:'{}',signal:AbortSignal.timeout(6500)
+    headers:selecionado?{Authorization:'Bearer '+service,apikey:service,'content-type':'application/json'}:{Authorization:access,apikey:anon,'content-type':'application/json'},
+    body:selecionado?JSON.stringify({p_usuario:user.id,p_tenant:tenantAlvo}):'{}',signal:AbortSignal.timeout(6500)
    });
    if(!reserved.ok)return output({error:'SEARCH_QUOTA_UNAVAILABLE'},503,origin);
    quota=await reserved.json();
@@ -857,10 +864,10 @@ Deno.serve(async req=>{
   if(quota?.allowed===false)return output({error:'SEARCH_QUOTA_EXCEEDED',scope:quota.scope||'unknown'},429,origin);
   if(quota?.allowed!==true)return output({error:'SEARCH_QUOTA_UNAVAILABLE'},503,origin);
   // Após a reserva, iniciar diário ANTES de custear qualquer provedor.
-  const auditId=await auditStart(url,service,{tenant_id:profile.tenant_id,id:user.id},action,provider);
+  const auditId=await auditStart(url,service,{tenant_id:tenantAlvo,id:user.id},action,provider);
   if(!auditId)return output({error:'RESEARCH_AUDIT_UNAVAILABLE',
    note:'A cota pode ter sido reservada, mas nenhuma IA foi chamada.'},503,origin);
-  const auditActor={tenant_id:profile.tenant_id,id:user.id};
+  const auditActor={tenant_id:tenantAlvo,id:user.id};
   const jobs=[];
   if(openai&&provider!=='Anthropic')jobs.push({engine:'OpenAI',promise:queryAI('OpenAI',openai,f,target,action,config)});
   if(claude&&provider!=='OpenAI')jobs.push({engine:'Anthropic',promise:queryAI('Anthropic',claude,f,target,action,config)});

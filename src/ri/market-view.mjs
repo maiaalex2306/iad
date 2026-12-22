@@ -220,7 +220,7 @@ export function mountMarketDiscovery({root,snapshot,scope,getScopeToken,nuvem,ge
  const progress=mountMarketSearchProgress({doc,host:root});
   const closePickers=(event)=>{for(const d of root.querySelectorAll('.iad-market-picker[open]')){if(event.type==='keydown'&&event.key==='Escape')d.open=false;else if(event.type==='pointerdown'&&!d.contains(event.target))d.open=false;}};
   doc.addEventListener('pointerdown',closePickers);doc.addEventListener('keydown',closePickers);
- const stopResearchMetrics=mountMarketResearchMetrics({root,doc,nuvem,valid});
+ const stopResearchMetrics=mountMarketResearchMetrics({root,doc,nuvem,valid,tenantId:scope.tenantId});
  const show=(message,{error=null}={})=>{if(valid()){
   status.textContent=message;
   const isError=error===null?/nao foi|não foi|indispon|erro|inválid|inval|autoriza|bloquead|falha/i.test(message):Boolean(error);
@@ -320,7 +320,7 @@ export function mountMarketDiscovery({root,snapshot,scope,getScopeToken,nuvem,ge
   try{
    const response=await fetch(config.url.replace(/\/$/,'')+'/functions/v1/market-search',{
     method:'POST',headers:{'Content-Type':'application/json','apikey':config.chave,'Authorization':'Bearer '+session.access_token},
-    body:JSON.stringify({action:'preflight',provider:aiSelect.value}),signal:preflightController.signal
+    body:JSON.stringify({action:'preflight',tenant_id:scope.tenantId,provider:aiSelect.value}),signal:preflightController.signal
    });
    const data=await response.json();
    if(!valid())return;
@@ -416,11 +416,11 @@ export function mountMarketDiscovery({root,snapshot,scope,getScopeToken,nuvem,ge
     card.appendChild(el('p','NOME SUGERIDO PELA IA, SEM FONTE CITADA. Ainda não é empresa verificada. Pesquise a identidade e descarte se não houver evidência pública.','small muted'));
    card.appendChild(el('p',(company.cnpj?'CNPJ '+company.cnpj:'CNPJ pendente — validar identidade')+' · '+(company.segmento||'Setor nao informado')+' · '+(company.porte||'Porte nao informado'),'small muted'));
    card.appendChild(el('p','Situacao CRM: '+statusMatch+(plan.existingOpportunityId?' · Ja existe oportunidade em Prospecção':''),'small'));
-   cancelInvestigations.add(mountMarketInvestigation({card,company,doc,nuvem,valid,
+   cancelInvestigations.add(mountMarketInvestigation({card,company,doc,nuvem,valid,tenantId:scope.tenantId,
     provider:()=>aiSelect.value,getSequence:()=>currentRequest}));
-   cancelInvestigations.add(mountMarketSignals({card,company,doc,nuvem,valid,
+   cancelInvestigations.add(mountMarketSignals({card,company,doc,nuvem,valid,tenantId:scope.tenantId,
     provider:()=>aiSelect.value,getSequence:()=>currentRequest}));
-   cancelInvestigations.add(mountMarketEnricher({card,company,doc,nuvem,valid,
+   cancelInvestigations.add(mountMarketEnricher({card,company,doc,nuvem,valid,tenantId:scope.tenantId,
     provider:()=>aiSelect.value,getSequence:()=>currentRequest}));
    card.appendChild(el('p','Funcionarios: '+(company.funcionarios===null?'indisponivel':String(company.funcionarios))+' (nao confirmado) · Faturamento: '+(company.faturamento===null?'indisponivel':String(company.faturamento))+' (nao confirmado)','small'));
    const icp=company.qualificacaoICP;
@@ -564,7 +564,7 @@ export function mountMarketDiscovery({root,snapshot,scope,getScopeToken,nuvem,ge
   try{
    const response=await fetch(config.url.replace(/\/$/,'')+'/functions/v1/market-search',{method:'POST',
     headers:{'Content-Type':'application/json','apikey':config.chave,'Authorization':'Bearer '+session.access_token},
-    body:JSON.stringify({action:'search',filters,provider:aiSelect.value}),signal:controller.signal});
+    body:JSON.stringify({action:'search',tenant_id:scope.tenantId,filters,provider:aiSelect.value}),signal:controller.signal});
    responseReceived=true;
    const payload=await response.json();
    if(seq!==currentRequest||!valid())return;

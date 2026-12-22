@@ -1,16 +1,16 @@
-/* RI-M16 — escopo único de catálogo, sem consultar ou alterar dados.
- * O backend market-search usa perfis.tenant_id (JWT) como escopo da cota,
- * auditoria e autorização. Um tenant selecionado diferente NÃO pode iniciar
- * pesquisa paga nem autorizar segmentos de outra empresa.
+/* Escopo da pesquisa: servidor valida a empresa concreta e reserva a cota dela.
+ * Administrador global pode selecionar empresa; gestor e vendedor não cruzam tenants.
  */
 export function verifyMarketTenantScope({selectedTenant,selectedUser,profile}={}){
  const expected=String(selectedTenant||''),actor=String(selectedUser||'');
- if(!expected||!actor)return {ok:false,code:'INVALID_LOCAL_SCOPE'};
+ if(!expected||expected==='todas'||!actor)return {ok:false,code:'INVALID_LOCAL_SCOPE'};
  if(!profile||typeof profile!=='object'||Array.isArray(profile))
   return {ok:false,code:'PROFILE_UNAVAILABLE'};
  if(profile.ativo===false)return {ok:false,code:'PROFILE_INACTIVE'};
  if(!['admin','gestor','usuario'].includes(profile.papel))
   return {ok:false,code:'PROFILE_UNAUTHORIZED'};
+ if(profile.id&&String(profile.id)!==actor)return {ok:false,code:'PROFILE_UNAUTHORIZED'};
+ if(profile.papel==='admin')return {ok:true,code:'MATCHED'};
  const backendTenant=String(profile.tenant_id||'');
  if(!backendTenant)return {ok:false,code:'PROFILE_TENANT_MISSING'};
  if(backendTenant!==expected)return {ok:false,code:'TENANT_CONTEXT_MISMATCH'};
