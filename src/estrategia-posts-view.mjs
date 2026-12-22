@@ -34,7 +34,7 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
  const scoped=tipo=>rows.filter(a=>registroEditorial(a,briefing,plano?.id,tipo));
  const post=(id,estado)=>scoped('post').find(a=>a.conteudo.post_id===id&&(!estado||a.estado===estado)&&(!estado||estado!=='rascunho'||!rows.some(x=>x.anterior_id===a.id)));
  const audit=a=>a&&scoped('auditoria').find(x=>x.conteudo.post_registro_id===a.id);
- const approved=id=>{const a=post(id,'aprovado');return a&&a.conteudo.revisao_humana&&validarPostEditorial(a.conteudo.texto,p).ok?a:null;};
+ const approved=id=>{const a=post(id);return a?.estado==='aprovado'&&a.conteudo.revisao_humana&&validarPostEditorial(a.conteudo.texto,p).ok?a:null;};
  const sample=()=>{const a=approved('POST-01');return amostraEditorial(a,briefing,plano)?a:null;};
  const imgRec=a=>a&&scoped('imagem').find(x=>x.estado==='aprovado'&&x.conteudo.post_registro_id===a.id);
  const publicacao=a=>a&&scoped('publicacao').find(x=>x.conteudo.post_registro_id===a.id);
