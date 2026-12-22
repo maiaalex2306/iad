@@ -82,6 +82,24 @@
       ajuda: 'A carteira em números e gráficos: quanto do pipeline tem decisão madura, por mês e por segmento.' },
     { hash: '#/pipeline', ico: '🗂️', nome: 'Pipeline', render: V.pipeline,
       ajuda: 'Todos os negócios abertos, em lista ou kanban, agrupados pela saúde da decisão.' },
+    /* Debaixo do Pipeline de propósito: o pipeline é a foto das contas, a
+       tarefa é o que muda a foto. Quem abre o app para trabalhar desce um
+       item e está no lugar certo. */
+    { hash: '#/tarefas', ico: '✅', nome: 'Tarefas', render: V.tarefas,
+      ajuda: 'Todas as suas tarefas numa lista só: filtre por responsável, período, tipo e status, aja em lote, e conclua contando o que aconteceu — que é o que faz as oito decisões andarem.' },
+    /* Depois das Tarefas: a conversa é matéria-prima de
+       tarefa, não relatório de semana. Quem terminou a lista do dia olha aqui
+       se alguém respondeu. */
+    /* O único item do menu com símbolo desenhado em vez de emoji: aqui o
+       ícone identifica o canal, e o emoji de balãozinho não diz WhatsApp em
+       sistema nenhum. */
+    { hash: '#/conversas', ico: V.iconeWhatsapp(17), nome: 'Conversas', render: V.conversas,
+      ajuda: 'As conversas de WhatsApp, por pessoa. Mensagem não é evidência: você lê, e quando alguma coisa valeu a pena, registra o que aconteceu — e aí a IA lê e as oito decisões andam.' },
+    { hash: '#/cadastros', ico: '📇', nome: 'Cadastros', render: V.cadastros,
+      ajuda: 'Contas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e fontes.' },
+    /* Saiu da engrenagem do topo e entrou no menu: era a única tela do app
+       escondida atrás de um ícone, e ninguém procura nuvem, backup e
+       importação num símbolo. */
     ...(global.IAD_ESTRATEGIA_ENABLED === true ? [{
       hash:'#/estrategia',ico:'🎯',nome:'Estratégia Comercial',
       render:function(){return '<section class="card"><h1>Estratégia Comercial</h1><div id="iad-estrategia-root" aria-live="polite">Validando acesso do gestor...</div></section>';},
@@ -105,19 +123,14 @@
       },
       ajuda: 'BUSCAR empresas externas por territorio e segmento, revisar contatos e conferir duplicidades. Importacao somente com aprovacao.'
     }] : []),
-    /* Debaixo do Pipeline de propósito: o pipeline é a foto das contas, a
-       tarefa é o que muda a foto. Quem abre o app para trabalhar desce um
-       item e está no lugar certo. */
-    { hash: '#/tarefas', ico: '✅', nome: 'Tarefas', render: V.tarefas,
-      ajuda: 'Todas as suas tarefas numa lista só: filtre por responsável, período, tipo e status, aja em lote, e conclua contando o que aconteceu — que é o que faz as oito decisões andarem.' },
-    /* Depois das Tarefas e antes da Revisão: a conversa é matéria-prima de
-       tarefa, não relatório de semana. Quem terminou a lista do dia olha aqui
-       se alguém respondeu. */
-    /* O único item do menu com símbolo desenhado em vez de emoji: aqui o
-       ícone identifica o canal, e o emoji de balãozinho não diz WhatsApp em
-       sistema nenhum. */
-    { hash: '#/conversas', ico: V.iconeWhatsapp(17), nome: 'Conversas', render: V.conversas,
-      ajuda: 'As conversas de WhatsApp, por pessoa. Mensagem não é evidência: você lê, e quando alguma coisa valeu a pena, registra o que aconteceu — e aí a IA lê e as oito decisões andam.' },
+    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
+    /* Logo abaixo de Gestão comercial, e fora de Cadastros. Era uma aba lá dentro, entre
+       Oportunidades e Segmentos, e aba de cadastro é lugar de lista que
+       quase não muda. Isto aqui é trabalho de todo mês: decidir quem sai da
+       previsão e quem volta. Trabalho que mora dentro de um cadastro é
+       trabalho que ninguém faz. */
+    { hash: '#/nutricao', ico: '🌱', nome: 'Nutrição', render: V.nutricao,
+      ajuda: 'A triagem em lote entre a carteira ativa e a nutrição: tirar da previsão quem ainda não está pronto, e devolver quem já está — sem encerrar ninguém.' },
     ...(global.IAD_LINKEDIN_LEADS_ENABLED === true ? [{
       hash: '#/linkedin-leads', ico: '🔗', nome: 'LinkLeads',
       /* O LinkLeads é o app desktop de prospecção: roda no computador do
@@ -137,19 +150,6 @@
     }] : []),
     { hash: '#/revisao', ico: '🔄', nome: 'Revisão', render: V.revisao,
       ajuda: 'A reunião semanal numa tela: o que mudou na decisão de cada cliente nos últimos 7 dias.' },
-    { hash: '#/cadastros', ico: '📇', nome: 'Cadastros', render: V.cadastros,
-      ajuda: 'Contas, contatos, oportunidades, segmentos, tipos de tarefa, produtos e fontes.' },
-    /* Logo abaixo de Cadastros, e fora dele. Era uma aba lá dentro, entre
-       Oportunidades e Segmentos, e aba de cadastro é lugar de lista que
-       quase não muda. Isto aqui é trabalho de todo mês: decidir quem sai da
-       previsão e quem volta. Trabalho que mora dentro de um cadastro é
-       trabalho que ninguém faz. */
-    { hash: '#/nutricao', ico: '🌱', nome: 'Nutrição', render: V.nutricao,
-      ajuda: 'A triagem em lote entre a carteira ativa e a nutrição: tirar da previsão quem ainda não está pronto, e devolver quem já está — sem encerrar ninguém.' },
-    /* Saiu da engrenagem do topo e entrou no menu: era a única tela do app
-       escondida atrás de um ícone, e ninguém procura nuvem, backup e
-       importação num símbolo. */
-    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     { hash: '#/dados', ico: '⚙️', nome: 'Configuração', render: V.dados,
       ajuda: 'Nuvem, Linked Helper, backup, importação de planilha, instalação no celular e demonstração.' },
     { hash: '#/contas', ico: '🏢', nome: 'Contas', render: V.contas, foraDasAbas: true },

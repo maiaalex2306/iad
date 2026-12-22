@@ -44,4 +44,4 @@ window.IAD_MARKET_IMPORT_ENABLED = false;
 /* LinkLeads: o menu abre o app desktop (linkleads://); o modo assistido no navegador continua disponível. */
 window.IAD_LINKEDIN_LEADS_ENABLED = true;
 window.IAD_ESTRATEGIA_ENABLED = true;
-window.IADVersao = { numero: 'v286.130', data: '2026-12-21' };
+window.IADVersao = { numero: 'v286.135', data: '2026-12-21' };

@@ -2908,7 +2908,7 @@ async function resolverIAEmpresa(base: string, usuario: string): Promise<{modo:s
  const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
  if(!r.ok)throw Error('Configuração de IA indisponível.');
  const c=await r.json();
- if(!c||!['legado','byok','desativado'].includes(c.modo))throw Error('Configuração de IA inválida.');
+ if(!c||!['byok','desativado'].includes(c.modo))throw Error('Configuração de IA inválida.');
  if(c.modo==='byok'&&(!['anthropic','openai','groq'].includes(c.provedor)||!c.chave||!c.modelo||!c.modelo_rapido))throw Error('Configuração de IA incompleta.');
  return c;
 }
@@ -2997,8 +2997,8 @@ Deno.serve(async (req: Request) => {
     const service=segredo('IAD_CHAVE_SECRETA')||segredo('SUPABASE_SECRET_KEY')||segredo('SUPABASE_SERVICE_ROLE_KEY');
     return atenderMonitor({req,base:URL_SUPABASE,service,responder,chamarIA,lerJSON,resolverFila:async (usuario:string)=>{
       const c=await resolverIAEmpresa(URL_SUPABASE,usuario);
-      if(c.modo==='desativado')throw Error('IA desativada para a empresa.');
-      return c.modo==='byok'?[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}]:PROVEDORES;
+      if(c.modo!=='byok')throw Error('IA desativada para a empresa.');
+      return [{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}];
     }});
   }
 
@@ -3031,8 +3031,8 @@ Deno.serve(async (req: Request) => {
   let filaEmpresa: Provedor[];
   try{
     const c=await resolverIAEmpresa(URL_SUPABASE,quem.usuarioId||'');
-    if(c.modo==='desativado')return responder({erro:'IA desativada para esta empresa.'},403);
-    filaEmpresa=c.modo==='byok'?[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}]:PROVEDORES;
+    if(c.modo!=='byok')return responder({erro:'IA desativada para esta empresa.'},403);
+    filaEmpresa=[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}];
   }catch{return responder({erro:'Não foi possível confirmar a configuração de IA da empresa.'},503);}
   if(!filaEmpresa.length)return responder({erro:'Nenhum provedor configurado para esta empresa.'},503);
   if (tipo === 'estrategia') {

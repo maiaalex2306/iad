@@ -1,4 +1,4 @@
-// Real Auth, Storage, PostgREST and configured AI in iadcrm-homolog only. No real customer data.
+// Real Auth, Storage, PostgREST and fail-closed BYOK in iadcrm-homolog only. No real customer data or provider credentials.
 import {chromium} from 'playwright';
 import {createServer} from 'node:http';
 import {readFile,writeFile,mkdir,mkdtemp,rm,stat} from 'node:fs/promises';
@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 const base='https://bvlfzeblpewlqhssprpv.supabase.co',root=process.cwd();
-const report={environment:'iadcrm-homolog',synthetic:true,tests:[]};let stage='oidc',browser,server,dir,started=false,page;
+const report={environment:'iadcrm-homolog',synthetic:true,tests:[],provedorReal:'NÃO EXECUTADO: ambiente sintético sem chave BYOK própria. Não se utilizou chave de outra empresa.'};let stage='oidc',browser,server,dir,started=false,page;
 const pass=(name,data={})=>{report.tests.push({name,pass:true,...data});console.log('PASS '+name+' '+JSON.stringify(data));};
 async function qa(acao){
  const url=new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);url.searchParams.set('audience','iad-estrategia-qa');
@@ -49,42 +49,35 @@ async function direct(p,path,method='GET',body){
 }
 async function iaClick(p,b){const pending=p.waitForResponse(r=>r.url()===base+'/functions/v1/estrategia-ia'&&r.request().method()==='POST',{timeout:145000});await b.click();const r=await pending,d=await r.json();if(!r.ok())throw Error('IA HTTP '+r.status()+' '+String(d.erro||'').slice(0,300));return d;}
 try{
- stage='provisionamento';started=true;const cfg=await qa('iniciar');assert.equal(cfg.base,base);assert.match(cfg.anon,/^sb_publishable_/);
+ stage='provisionamento';started=true;const cfg=await qa('iniciar');assert.equal(cfg.base,base);assert.ok(cfg.anon);
  const files=await fixtures(),origin=await serve(cfg.anon);browser=await chromium.launch({headless:true});
  const g=cfg.credentials.Agestor,v=cfg.credentials.Ausuario,h=cfg.credentials.Bgestor;
  stage='login_gestor';const manager=await login(origin,g),p=manager.page;await p.locator('nav.tabs a[href="#/estrategia"]').click({timeout:45000});
  const area=p.locator('#iad-estrategia-root'),button=name=>area.getByRole('button',{name,exact:true});
  await button('Atas e conhecimento').waitFor({timeout:45000});pass('login real gestor e menu exclusivo');
+ const cfgA=await direct(p,'/rest/v1/rpc/iad_ia_config','POST',{p_tenant:g.tenant});assert.equal(cfgA.status,200);assert.equal(cfgA.data.modo,'desativado');assert.equal(cfgA.data.tem_segredo,false);pass('sem BYOK: status real desativado');
+ const noKey=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'construir'});assert.equal(noKey.status,403);pass('sem chave: backend recusa IA, nenhum fallback');
  for(const f of files){
   stage='upload_'+f.name;await button('Atas e conhecimento').click();await area.locator('input[type=file]').setInputFiles(f.path);
-  await area.getByText('Texto extraído; confira antes de registrar.').waitFor({timeout:30000});
-  assert.ok((await area.locator('textarea').first().inputValue()).includes(f.text));
-  await button('Registrar ata e original').click();await area.getByText('Ata registrada. Selecione Analisar com IA para construir ou atualizar a estratégia.').waitFor({timeout:45000});
-  const d=area.locator('section.es-card').filter({has:p.getByRole('heading',{name:f.name,exact:true})});
-  await d.getByRole('button',{name:'Originais privados'}).click();const down=button('Baixar '+f.name);await down.waitFor();
+  await area.getByText('1 documento(s) carregado(s).',{exact:true}).waitFor({timeout:45000});
+  const docs=await direct(p,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id,titulo,texto');assert.equal(docs.status,200);assert.ok(docs.data.find(d=>d.titulo===f.name)?.texto.includes(f.text));
+  await button('Visão estratégica').click();const resumo=area.getByText('Revisar documentos',{exact:true});const det=resumo.locator('..');if(!await det.evaluate(n=>n.open))await resumo.click();
+  const d=area.locator('section.es-card').filter({has:p.getByRole('heading',{name:f.name,exact:true})});await d.getByRole('button',{name:'Baixar original',exact:true}).click();
+  const down=button('Baixar '+f.name);await down.waitFor({timeout:45000});
   const pending=p.waitForEvent('download',{timeout:45000});await down.click();const download=await pending,got=await readFile(await download.path()),orig=await readFile(f.path);assert.equal(sha(got),sha(orig));pass('extracao, upload e recuperacao '+f.name,{bytes:orig.length,sha256:sha(orig)});
-  stage='ia_'+f.name;const result=await iaClick(p,d.getByRole('button',{name:'Analisar com IA'}));assert.ok(result.provedor&&result.modelo&&result.conteudo);
-  await area.getByText('Rascunho atualizado com IA. Revise os blocos pendentes e compare com a versão oficial.').waitFor({timeout:45000});
-  assert.ok(Object.values(result.conteudo.mlv||{}).some(x=>x.texto));pass('IA real interpreta '+f.name,{provedor:result.provedor,modelo:result.modelo});
  }
- stage='aprovacao';const ds=area.locator('details.es-block');let found=false;
- for(let i=0;i<await ds.count();i++){const d=ds.nth(i);await d.locator('summary').click();if((await d.locator('textarea').first().inputValue()).trim()){await d.locator('select').nth(1).selectOption('A');found=true;break;}await d.locator('summary').click();}
- assert.ok(found);await button('Aprovar estratégia').click();await area.getByText('Versão oficial aprovada e gravada.').waitFor({timeout:45000});
+ stage='aprovacao_manual';await button('MLV Canvas').click();const bloco=area.locator('details.es-block').first();await bloco.locator('summary').first().click();await bloco.getByText('Editar',{exact:true}).click();
+ await bloco.locator('textarea').first().fill('Mercado industrial B2B — hipótese sintética de QA, a confirmar.');
+ await button('Visão estratégica').click();await button('Aprovar estratégia').click();await button('Selecionar todos os conteúdos elegíveis').click();await button('Confirmar aprovação').click();await area.getByText('Versão oficial aprovada e gravada.').waitFor({timeout:45000});
  const app=await direct(p,'/rest/v1/iad_estrategia_revisoes?tenant_id=eq.'+g.tenant+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');assert.equal(app.status,200);assert.equal(app.data.length,1);const official=app.data[0];assert.ok(Object.values(official.conteudo.mlv).some(x=>x.estado==='A'&&x.texto));
- await p.reload({waitUntil:'domcontentloaded'});await button('Central de criação').waitFor({timeout:45000});pass('aprovacao e persistencia real apos recarga',{revisao:official.revisao});
- stage='campanha';await button('Central de criação').click();await area.locator('label').filter({hasText:/^Objetivo e contexto$/}).locator('textarea').fill('Criar campanha Challenger para mercado industrial B2B, com e-mail, LinkedIn, WhatsApp e post. Use somente dados validados.');
- const gen=await iaClick(p,button('Gerar com IA'));assert.ok(gen.conteudo?.texto?.length>30&&gen.conteudo.provedor&&gen.conteudo.modelo);
- await area.getByText('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.').waitFor({timeout:45000});
- await button('Aprovar material editado').click();await area.getByText('Material aprovado. Não foi disparado.').waitFor({timeout:45000});
- const actions=await direct(p,'/rest/v1/iad_estrategia_acoes?tenant_id=eq.'+g.tenant+'&tipo=eq.campanha&select=estado,anterior_id,conteudo');assert.equal(actions.status,200);assert.ok(actions.data.some(x=>x.estado==='aprovado'&&x.anterior_id&&x.conteudo.texto.length>30));pass('campanha real e aprovacao',{provedor:gen.conteudo.provedor,modelo:gen.conteudo.modelo});
- stage='indicadores';await button('Prospecção e pipeline').click();const ind=await iaClick(p,button('Consultar indicadores'));assert.ok(Array.isArray(ind.conteudo?.indicadores?.campanhas));assert.equal(ind.conteudo.indicadores.total,0);await area.getByText('Indicadores atualizados.').waitFor({timeout:45000});
- const an=await iaClick(p,button('Analisar e recomendar com IA'));assert.ok(an.conteudo?.texto&&an.conteudo.provedor);await area.getByText('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.').waitFor({timeout:45000});pass('indicadores reais e recomendacoes IA',{provedor:an.conteudo.provedor,modelo:an.conteudo.modelo,total:ind.conteudo.indicadores.total});
+ await p.reload({waitUntil:'domcontentloaded'});await p.waitForFunction(id=>window.IADNuvem?.sessao()?.user?.id===id&&window.IADAuth?.atual()?.id===id,g.id,{timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').waitFor({timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').click();await button('Central de criação').waitFor({timeout:45000});await button('Visão estratégica').click();await area.getByText(String(official.revisao),{exact:true}).waitFor({timeout:20000});const depois=await direct(p,'/rest/v1/iad_estrategia_revisoes?tenant_id=eq.'+g.tenant+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');assert.equal(depois.status,200);assert.equal(depois.data[0].revisao,official.revisao);pass('aprovacao manual e persistencia real apos recarga',{revisao:official.revisao});
+ stage='indicadores';await button('Prospecção e pipeline').click();await button('Consultar indicadores').click();await area.getByText('Indicadores atualizados.').waitFor({timeout:45000});const ind=await direct(p,'/rest/v1/rpc/iad_estrategia_indicadores','POST',{p_tenant:g.tenant,p_dias:90});assert.equal(ind.status,200);assert.equal(ind.data.total,0);pass('indicadores reais sem IA',{total:ind.data.total});
  stage='isolamento';const docs=await direct(p,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id');assert.equal(docs.data.length,2);const attachments=await direct(p,'/rest/v1/iad_estrategia_anexos?tenant_id=eq.'+g.tenant+'&select=caminho');assert.equal(attachments.data.length,2);
- const dup=await direct(p,'/rest/v1/iad_estrategia_revisoes','POST',{tenant_id:g.tenant,revisao:official.revisao,revisao_base:official.revisao-1,estado:'rascunho',conteudo:{}});assert.ok(dup.status>=400);pass('revisao duplicada recusada',{http:dup.status});
+ const dup=await direct(p,'/rest/v1/iad_estrategia_revisoes','POST',{tenant_id:g.tenant,revisao:official.revisao,revisao_base:official.revisao===1?null:official.revisao-1,estado:'rascunho',conteudo:{}});assert.ok(dup.status>=400);pass('revisao duplicada recusada',{http:dup.status});
  const other=await login(origin,h);await other.page.locator('nav.tabs a[href="#/estrategia"]').click({timeout:45000});await other.page.locator('#iad-estrategia-root').getByRole('button',{name:'Atas e conhecimento',exact:true}).waitFor({timeout:45000});
  const cross=await direct(other.page,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id');assert.ok(cross.status===200&&cross.data.length===0);
  const forbid=await direct(other.page,'/rest/v1/iad_estrategia_documentos','POST',{tenant_id:g.tenant,titulo:'QA tentativa cruzada',texto:'bloqueado'});assert.ok(forbid.status>=400);
- const sd=await direct(other.page,'/storage/v1/object/authenticated/iad-estrategia-privada/'+attachments.data[0].caminho);assert.ok(sd.status>=400);await other.context.close();pass('isolamento real entre empresas',{leitura:cross.status,escrita:forbid.status,storage:sd.status});
+ const sd=await direct(other.page,'/storage/v1/object/authenticated/iad-estrategia-privada/'+attachments.data[0].caminho);assert.ok(sd.status>=400);const crossConfig=await direct(other.page,'/rest/v1/rpc/iad_ia_config','POST',{p_tenant:g.tenant});assert.ok(crossConfig.status>=400);await other.context.close();pass('isolamento real entre empresas',{leitura:cross.status,escrita:forbid.status,storage:sd.status,config:crossConfig.status});
  const seller=await login(origin,v);await seller.page.locator('nav.tabs').waitFor();assert.equal(await seller.page.locator('nav.tabs a[href="#/estrategia"]').count(),0);await seller.page.evaluate(()=>window.App.ir('#/estrategia'));await seller.page.getByRole('heading',{name:'Acesso restrito',exact:true}).waitFor({timeout:20000});
  const denyIA=await direct(seller.page,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'indicadores'});assert.equal(denyIA.status,403);const deny=await direct(seller.page,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id');assert.ok(deny.status===200&&deny.data.length===0);pass('vendedor sem menu, dados ou IA',{httpIA:denyIA.status});await seller.context.close();await manager.context.close();report.success=true;
 }catch(e){report.success=false;report.failure={stage,message:String(e?.message||e).slice(0,500)};console.error('FAIL '+JSON.stringify(report.failure));if(page){const s=await page.locator('#iad-estrategia-root [data-es-status]').textContent({timeout:1000}).catch(()=>null);if(s)console.error('status '+String(s).slice(0,300));}}

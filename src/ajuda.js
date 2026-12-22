@@ -96,6 +96,8 @@
       { eixo: 'x', onde: 'direita', cabe: largura - r.right - 2 * MARGEM },
       { eixo: 'x', onde: 'esquerda', cabe: r.left - 2 * MARGEM }
     ];
+    // No menu lateral, priorizar os lados evita cobrir as opções vizinhas.
+    if (el.closest('nav.tabs')) vaos.sort(function (a,b) { return Number(b.eixo==='x')-Number(a.eixo==='x'); });
     const precisa = function (v) { return v.eixo === 'y' ? cy : cx; };
 
     let vao = vaos.filter(function (v) { return precisa(v) <= v.cabe; })[0];

@@ -7061,19 +7061,7 @@
       '</div><div id="resposta-servidor"></div></div>';
   }
 
-  /* ---------------- Configuração, em abas ----------------
-     Doze blocos numa página só, e a pessoa rolava três telas para achar o
-     botão de sincronizar. O agrupamento é por MOTIVO de entrar aqui, não por
-     natureza técnica:
-
-       Conta e nuvem   quem eu sou, para onde sincronizo, a IA está no ar?
-       Linked Helper   a ponte inteira, do endereço aos descartados
-       Dados           trazer, levar e apagar carteira
-       O aplicativo    a versão, a instalação e o diagnóstico
-
-     A primeira é a de sincronizar porque é a que se abre todo dia. A última é
-     a de quando alguma coisa parece errada — e é a única que alguém procura
-     com pressa, então tem nome de lugar e não de assunto. */
+  /* Configuração: abas agrupadas pela finalidade operacional. */
   const ABAS_CONFIG = [
     ['nuvem', 'Conta e nuvem'],
     /* A caixa de e-mail mora aqui, e não dentro da negociação, porque ela é
@@ -7104,8 +7092,8 @@
   function definirAbaGestao(aba){if(['carteiras','lh','fila','indicadores'].includes(aba))abaGestao=aba;}
   function gestaoComercial() {
     if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Acesso restrito à gestão da empresa.</p></div>';
-    const areas=[['carteiras','Carteiras'],['lh','Recebimentos LH'],['fila','Indicações Finder'],['indicadores','Indicadores']];
-    return '<h1>Gestão comercial</h1>'+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></p>'+'<p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label])=>'<button type="button" class="iad-config-link" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
+    const areas=[['carteiras','Carteiras','Acompanhe oportunidades e responsáveis; distribua somente dentro da empresa autorizada.'],['lh','Recebimentos LH','Consulte entregas persistidas da conexão LinkedHelper e distribua para responsáveis; não cria oportunidades automaticamente.'],['fila','Indicações Finder','Revise indicações, localize a conta e aceite somente com responsável ativo.'],['indicadores','Indicadores','Consulte carteira, valores e resultados por empresa, responsável e origem Finder; não some visões do mesmo negócio.']];
+    return '<h1>Gestão comercial</h1>'+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></p>'+'<p class="small muted">Distribua oportunidades, acompanhe os recebimentos e os resultados da sua equipe.</p><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label,help])=>'<button type="button" class="iad-config-link" data-ajuda-titulo="'+esc(label)+'" data-ajuda="'+esc(help)+'" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
       (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>');
   }
   function dados() {
