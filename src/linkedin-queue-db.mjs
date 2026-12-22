@@ -127,3 +127,16 @@ export function deleteCampaign(db,scope,campaign){
     req.onsuccess=()=>done(true);
   });
 }
+
+// Recuperação atômica: nunca sobrescreve um lote local ativo.
+export function recuperarCopiaLocal(db,scope,campaign,snapshot){
+ const key=scopeKeyOf(scope);
+ return run(db,['leads','meta'],'readwrite',(tx,done)=>{
+  const metas=tx.objectStore('meta'),leads=tx.objectStore('leads'),req=metas.get(key);
+  req.onsuccess=()=>{
+   if(req.result?.campaign){tx.abort();return;}
+   for(const r of snapshot.rows)leads.add({...r,scope:key,campaign});
+   metas.put({...snapshot.meta,scope:key,campaign});done(true);
+  };
+ });
+}

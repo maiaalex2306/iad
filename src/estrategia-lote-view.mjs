@@ -1,6 +1,7 @@
+import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Fila local, isolada pelo mesmo mecanismo IndexedDB do LinkLeads.
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
-import {openLinkedInQueue,metaOf,saveMeta,addLeadBatch,pageOf,putLead,deleteCampaign} from './linkedin-queue-db.mjs';
+import {openLinkedInQueue,metaOf,saveMeta,addLeadBatch,pageOf,putLead,deleteCampaign,recuperarCopiaLocal} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,LOTE_TAMANHOS} from './estrategia-core.mjs';
 import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
@@ -9,9 +10,10 @@ const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button'
 function baixar(nome,texto,mime='text/csv'){const url=URL.createObjectURL(new Blob([texto],{type:mime+';charset=utf-8'}));const a=e('a');a.href=url;a.download=nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 const hashBytes=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 async function lerCsv(f){if(!f||f.size>MAX_LOTE_BYTES)throw Error('Selecione CSV de até 20 MiB.');const buf=await f.arrayBuffer(),bytes=new Uint8Array(buf);if(bytes[0]===255&&bytes[1]===254)return new TextDecoder('utf-16le').decode(buf);if(bytes[0]===254&&bytes[1]===255)return new TextDecoder('utf-16be').decode(buf);try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch{return new TextDecoder('windows-1252').decode(buf);}}
-export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar}){
+export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar,nuvem}){
  const scope={userId:usuario.id,tenantId:usuario.tenantId,role:'gestor-estrategia-lote',ownerFilter:briefing.id};
  const live=()=>valido()&&root.isConnected;
+ const cloud=nuvem?clienteCopias(nuvem,usuario,briefing):null;let copias=[],copiaEscolhida='',cloudMsg='';
  let db,meta,rows=[],busy=false,stop=false,page=0,msg='',exportacaoEscolhida='';
  const alive=()=>{if(!valido())throw Error('Sessão alterada.');};
  const load=async()=>{meta=await metaOf(db,scope);rows=[];if(meta?.campaign){let from=0;while(true){alive();const rs=await pageOf(db,scope,meta.campaign,from,100);if(!rs.length)break;rows.push(...rs);from=rs.at(-1).linha+1;}}};
@@ -48,11 +50,20 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   }
   inform((stop?'Pausado. ':'')+ok+' de '+alvos.length+' registros gravados; resultados anteriores preservados.');
  };
+ const atualizarCopias=async()=>{copias=await cloud.listar();cloudMsg=copias.length+' cópia(s) disponível(is) para este briefing.';};
  const render=()=>{
-  if(!live())return;root.replaceChildren();root.append(e('h3','Lote da campanha'),e('p','Armazenamento local deste navegador, separado por empresa, gestor e briefing. Não sincroniza entre dispositivos. Preserve o CSV original e os arquivos exportados.','small muted'),status);status.textContent=msg;
+  if(!live())return;root.replaceChildren();root.append(e('h3','Lote da campanha'),e('p','Checkpoints locais por empresa, gestor e briefing. Salve uma cópia versionada na empresa para recuperar em outro dispositivo. A cópia não sincroniza alterações automaticamente.','small muted'),status);status.textContent=msg;
   const controls=e('div','','es-row');root.append(controls);
   const add=(t,fn,h=t,disabled=false)=>{const n=b(t,()=>executar(fn),h);n.disabled=busy||disabled;controls.append(n);return n;};
   if(busy){controls.append(b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada.');},'Finaliza apenas a requisição atual e preserva os checkpoints.'));return;}
+  if(cloud){
+   const box=e('details','','es-block');box.append(e('summary','Cópias compartilhadas na empresa'),e('p','Somente gestores ativos desta empresa podem acessar as cópias. Cada versão é imutável; contém a base original e resultados do lote. Confira a legitimidade dos dados antes de compartilhar.'),e('p',cloudMsg,'small muted'));
+   const carregar=b('Consultar cópias da empresa',()=>executar(atualizarCopias),'Lista versões deste briefing, sem consumir IA.');box.append(carregar);
+   if(meta?.campaign){box.append(b('Salvar cópia na empresa',()=>executar(async()=>{if(!confirm('Salvar uma versão integral deste lote na área privada da empresa, disponível a seus gestores autorizados?'))return;inform('Compactando e salvando cópia…');const x=await cloud.salvar(meta,rows);if(!x?.id)throw Error('Cópia não confirmada pelo servidor.');await atualizarCopias();inform('Cópia versionada salva na empresa.');}),'Salva todos os registros e aprovações atuais em versão separada, sem sobrescrever outras versões.'));}
+   if(copias.length){const sel=help(e('select'),'Cópia compartilhada','Selecione versão por data, autor e total de linhas.');sel.setAttribute('aria-label','Cópia compartilhada');for(const x of copias){const o=e('option',new Date(x.criado_em).toLocaleString('pt-BR')+' · '+x.manifesto.linhas+' leads · '+x.criado_por.slice(0,8));o.value=x.id;sel.append(o);}if(!copias.some(x=>x.id===copiaEscolhida))copiaEscolhida=copias[0].id;sel.value=copiaEscolhida;sel.addEventListener('change',()=>{copiaEscolhida=sel.value;});box.append(sel);
+    const rec=b('Recuperar cópia selecionada',()=>executar(async()=>{if(meta?.campaign)throw Error('Preserve o lote local antes de recuperar outra versão.');const x=copias.find(x=>x.id===copiaEscolhida);if(!x||!confirm('Recuperar esta versão no navegador atual?'))return;const snapshot=await cloud.recuperar(x);alive();await recuperarCopiaLocal(db,scope,crypto.randomUUID(),snapshot);inform('Cópia recuperada integralmente; versão original preservada na empresa.');}),'Recupera somente quando não há lote ativo local; verifica SHA-256 das partes e grava em transação única.');rec.disabled=!!meta?.campaign;box.append(rec);}
+   root.append(box);
+  }
   if(!meta?.campaign){
    const fi=help(e('input'),'Importar CSV de leads','Arquivo legitimamente obtido, até 20 MiB e 10.000 linhas. Preserva colunas e deduplica perfis.');fi.type='file';fi.accept='.csv,text/csv';fi.setAttribute('aria-label','Importar CSV de leads');fi.addEventListener('change',()=>{const f=fi.files?.[0];if(!f)return;executar(async()=>{
     const x=importarLote(await lerCsv(f));alive();if(meta?.campaign)throw Error('Já existe lote para este briefing.');if(!x.leads.length)throw Error('Nenhum perfil válido no arquivo.');
