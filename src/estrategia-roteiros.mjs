@@ -7,14 +7,14 @@ const etapa=(id,titulo,orientacao,entrega,acao)=>Object.freeze({id,titulo,orient
 const s=etapa;
 const roteiros={
  linkedin:[
- s('pesquisa','Preparar filtros do Sales Navigator','Confirme ICP, exclusões, empresas, localização, porte, tecnologia, cargos e expressões booleanas. Preserve os filtros documentais e qualifique a conta antes do profissional.','Pesquisas e filtros conferidos','pesquisas'),
- s('perfis','Obter os perfis','Utilize dados obtidos legitimamente e métodos autorizados pela plataforma. Confira URL, nome, empresa, cargo e evidências relevantes.','Base original de perfis','orientacao'),
- s('download','Baixar e importar a base CSV','Exporte o arquivo da ferramenta autorizada, preserve o original e associe à campanha. Confira cabeçalhos, duplicidades e registros inválidos.','CSV original conciliado','lote'),
- s('abc','Classificar e aprovar A/B/C','Avalie primeiro a empresa, depois o profissional. Separe elegíveis A/B/C, excluídos e pendentes. Justifique a classificação e aprove a base antes de gerar mensagens.','Base A/B/C aprovada','lote'),
- s('mensagens','Gerar LIKE, conexão e M1 a M5','Use os sete prompts da campanha. Não invente interações ou dores; mensagens condicionadas à conexão, curtida ou abertura dependem do evento real.','Sete diretrizes e mensagens revisáveis por lead','lote'),
- s('auditoria','Auditar e aprovar mensagens','Conferir personalização, fontes, limites, repetição, tom, CTA e condições de parada. Corrija somente registros reprovados.','Material aprovado pelo gestor','lote'),
- s('producao','Preparar planilha de produção','Valide variáveis, identificadores e formato exigido pela ferramenta autorizada. Exporte somente conteúdo aprovado; não dispare pelo IaD.','Arquivo final para execução autorizada','lote'),
- s('resultados','Importar resultados e melhorar','Compare resultados reais por campanha, persona, mensagem e período; registre respostas e oportunidades. Ausência de evento não é ausência de resultado.','Análise de resultados e propostas de melhoria','lote')
+ s('pesquisa','Preparar filtros do Sales Navigator','Gere os filtros abaixo. Escolha primeiro as empresas e depois os cargos dos profissionais.','Pesquisas e filtros conferidos','pesquisas'),
+ s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
+ s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
+ s('abc','Classificar e aprovar A/B/C','Analise as empresas e os profissionais. Confira os grupos A, B e C e os motivos antes de aprovar.','Base A/B/C aprovada','lote'),
+ s('mensagens','Gerar LIKE, conexão e M1 a M5','Gere cinco exemplos de leads, confira os sete tipos de mensagem e aprove a amostra antes de gerar o restante.','Sete diretrizes e mensagens revisáveis por lead','lote'),
+ s('auditoria','Auditar e aprovar mensagens','Confira a qualidade das mensagens. Corrija apenas o necessário e aprove as mensagens aptas.','Material aprovado pelo gestor','lote'),
+ s('producao','Preparar planilha de produção','Confira os leads e mensagens aprovados. Aprove e baixe os arquivos para utilizar na ferramenta externa.','Arquivo final para execução autorizada','lote'),
+ s('resultados','Importar resultados e melhorar','Importe o CSV de resultados para comparar respostas, conexões e desempenho dos grupos A/B/C.','Análise de resultados e propostas de melhoria','lote')
  ],
  email:[
  s('segmentar','Qualificar destinatários','Selecione contas e pessoas elegíveis, origem legítima e autorização de contato.','Lista revisada','pesquisas'),
@@ -108,4 +108,31 @@ export function filtrosSalesNavigator(base,alvo,briefing,somenteValidados=false)
  const pesquisas=[...by.values()].sort((a,b)=>a.codigo.localeCompare(b.codigo));
  const extrair=cat=>[...new Set(itens.filter(v=>v.categoria===cat).map(v=>v.texto).filter(Boolean))];
  return {id,icp:x?.icp||extrair('icp').join('\n\n'),exclusoes:x?.exclusoes||extrair('regra').filter(t=>/exclu|não incl|não prioriz/i.test(t)).join('\n\n'),oferta:x?.oferta||extrair('oferta').join('\n\n'),personas:x?.personas||null,perfis:extrair('persona'),pesquisas,conflitos:pesquisas.filter(p=>p.expressoes.length!==1).map(p=>p.codigo)};
+}
+
+
+// Estado derivado de registros reais, nunca de cliques no roteiro.
+export function pendenciaCampanha({alvo,oficial,ids=[],escolhida,versoes=[]}){
+ if(!alvo)return 'sem-campanha';
+ if(!oficial)return 'estrategia';
+ if(!ids.includes(alvo))return 'fora-estrategia';
+ if(campanhaOperacional(escolhida,oficial,ids))return '';
+ if(versoes.some(a=>campanhaOperacional(a,oficial,ids)))return 'selecionar-aprovado';
+ if(!escolhida||Number(escolhida.revisao)!==Number(oficial.revisao)||!validarCampanha(escolhida.conteudo?.campanha))return 'gerar';
+ return 'revisar';
+}
+export function organizarPesquisas(pesquisas){
+ const grupos={cargos:[],tecnologia:[],publica:[],conferir:[]};
+ for(const p of pesquisas){
+  const contexto=[p.campo,...p.orientacoes.map(t=>String(t).replace(/"[^"]*"/g,''))].join(' ');
+  const grupo=/pesquisa p[uú]blica|consultar vagas|pesquisa web/i.test(contexto)?'publica':/^MASTER[-_]/i.test(p.codigo)||/keywords|palavras.chave/i.test(contexto)?'tecnologia':/cargo atual|current job title/i.test(contexto)?'cargos':'conferir';
+  grupos[grupo].push({...p,campoDestino:grupo==='publica'?'Busca pública (fora do Sales Navigator)':/cargo atual|current job title/i.test(contexto)?'Cargo atual':/keywords|palavras.chave/i.test(contexto)?'Palavras-chave':p.campo});
+ }
+ return grupos;
+}
+// Mantém as frases de origem: não deduz valores de filtros não informados.
+export function resumoConta(plano){
+ const linhas=[...new Set(String(plano.icp||'').split(/\n+|(?<=\.)\s+/).map(s=>s.trim()).filter(Boolean))];
+ const campos=[['Localização da empresa',/localiza|sede|unidades em|regi[aã]o|DDD|S[aã]o Paulo|geografi/i],['Setores',/^(?:setores?|segmentos?)\s*:/i],['Porte',/funcion[aá]rios|headcount|porte|colaboradores/i],['Tecnologia / ERP',/ERP|Protheus|Microsiga|SAP|TOTVS|sistema de gest[aã]o/i]];
+ return campos.map(([titulo,padrao])=>({titulo,valores:linhas.filter(s=>padrao.test(s)).slice(0,2)}));
 }
