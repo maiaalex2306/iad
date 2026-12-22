@@ -33,7 +33,7 @@ async function fixtures(){
 async function serve(anon){
  const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json'};
  server=createServer(async(req,res)=>{try{const p=new URL(req.url,'http://localhost').pathname;
- if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.142",data:"2026-12-22"};');}
+ if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.144",data:"2026-12-22"};');}
  const f=resolve(root,'.'+(p==='/'?'/index.html':p));if(!f.startsWith(root+'/')||!(await stat(f)).isFile())throw Error('not found');res.setHeader('content-type',types[extname(f)]||'application/octet-stream');res.setHeader('cache-control','no-store');res.end(await readFile(f));}catch{res.writeHead(404);res.end();}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));return 'http://127.0.0.1:'+server.address().port;
 }
