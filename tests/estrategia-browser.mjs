@@ -161,7 +161,7 @@ assert.equal(await p.evaluate(()=>window.iaChamadas),antesAuto.ia);
 assert.equal(await p.evaluate(()=>db.revisoes.length),antesAuto.revisoes+1);
 await p.getByRole('button',{name:'Atas e conhecimento',exact:true}).click();
 p.once('dialog',d=>d.accept());
-await lacuna.getByRole('button',{name:'Remover documento',exact:true}).click();
+await p.locator('.es-doc-row').filter({has:p.getByRole('heading',{name:'Documento com lacuna QA',exact:true})}).getByRole('button',{name:'Remover documento',exact:true}).click();
 await p.getByText('Documento removido da lista ativa.',{exact:true}).waitFor();
 assert.equal(await p.getByRole('heading',{name:'Documento com lacuna QA',exact:true}).count(),0);
 assert.ok(await p.evaluate(()=>db.revisoes.at(-1).conteudo.documentos_removidos.includes(window.pendenciaDocumento)&&db.documentos.some(d=>d.id===window.pendenciaDocumento)));
