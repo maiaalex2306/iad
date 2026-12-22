@@ -1,4 +1,4 @@
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao} from './estrategia-core.mjs';
 const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
 const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
 const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
@@ -151,6 +151,12 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(!dialog.open)dialog.showModal();
  }
  function progresso(patch){if(state.progress){Object.assign(state.progress,patch);desenharProgresso();}}
+ async function reconciliarLocal(id,texto,titulo){
+ const r=reconciliarDocumento(state.working,id,texto);
+ if(!r.eventos.length)return;
+ state.working=r.conteudo;state.docId=id;mark();await save('rascunho');
+ for(const ev of r.eventos)log('Reconciliação documental',ev.detalhe,{documento:titulo,codigo:ev.codigo,inicio:ev.inicio,fim:ev.fim,revisao:state.baseRevision});
+ }
  async function analisarAta(id,reprocessar=false){
  if(state.dirty)throw Error('Gravação anterior não confirmada. O rascunho local foi preservado.');
  if(state.working.documentos_removidos.includes(id))throw Error('Documento retirado da lista ativa.');
@@ -158,6 +164,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const docs=await q('documentos',{id,select:'id,texto,titulo',limit:1});check();if(!docs[0])throw Error('Ata indisponível.');
  const texto=docs[0].texto;
  state.working=normalizar(state.latest?.conteudo);state.baseRevision=state.latest?.revisao||0;state.docId=id;
+ if(!reprocessar)await reconciliarLocal(id,texto,docs[0].titulo);
  const proc=lerProcessamento(state.working.processamento,id,texto.length);
  if(proc.completo&&!reprocessar&&avaliarDocumento(state.working,id,texto.length).ok){log('Documento já concluído','Nenhuma chamada de IA necessária.',{documento:docs[0].titulo});progresso({titulo:docs[0].titulo,etapa:'Documento já analisado.',gravados:texto.length,caracteres:texto.length});return;}
  const partes=planejarLeitura(state.working,id,texto,reprocessar);
@@ -184,6 +191,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   log('Checkpoint confirmado',avaliacao.confirmados+'/'+texto.length+' caracteres confirmados; '+avaliacao.examinados+' examinados.',{documento:docs[0].titulo,...parte,revisao:state.baseRevision});
   progresso({gravados:avaliacao.confirmados,etapa:avaliacao.confirmados<avaliacao.examinados?'Trecho gravado. Pendências isoladas.':'Trecho gravado.'});
  }
+ await reconciliarLocal(id,texto,docs[0].titulo);avaliacao=avaliarDocumento(state.working,id,texto.length);
  if(!avaliacao.ok)throw Error('Leitura examinada: '+avaliacao.examinados+' / '+texto.length+' caracteres; confirmados: '+avaliacao.confirmados+'. Pendências: '+avaliacao.pendencias.join(' | '));
  }
  async function analisarLote(ids,reprocessar=false){
@@ -220,14 +228,15 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  async function consolidarEstrategia(){
  if(state.dirty)await save('rascunho');else await load(true);
  const destinos=[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])];
- const fila=destinos.filter(d=>prepararConsolidacao(state.working,[d]).blocos.length);
- let ok=0,falhas=0;log('Consolidação iniciada',fila.length+' blocos elegíveis.');
- if(!fila.length){show('Não há blocos com fontes elegíveis para consolidação.');return;}
- for(let i=0;i<fila.length;i+=4){
-  const lote=fila.slice(i,i+4);check();show('Consolidando estratégia '+Math.min(i+4,fila.length)+'/'+fila.length+'…');
+ const plano=planejarConsolidacao(state.working,destinos),fila=plano.lotes.flat();
+ let ok=0,falhas=plano.pendencias.length;log('Consolidação iniciada',fila.length+' blocos elegíveis.');
+ for(const d of plano.pendencias)log('Pendência de consolidação',d+': contexto individual excede o limite; fontes preservadas.');
+ if(!fila.length){show(plano.pendencias.length?'Consolidação com pendências. Consulte o Log.':'Não há blocos com fontes elegíveis para consolidação.');return;}
+ for(let i=0;i<plano.lotes.length;i++){
+  const lote=plano.lotes[i];check();show('Consolidando estratégia '+(i+1)+'/'+plano.lotes.length+'…');
   let r;
   try{r=await ia({acao:'consolidar',revisao:state.baseRevision,destinos:lote});check();}
-  catch(err){check();log('Consolidação não confirmada',err.message||'Falha de IA.',{codigo:err.code||'',status:err.status||null});falhas+=fila.length-i;break;}
+  catch(err){check();log('Consolidação não confirmada',err.message||'Falha de IA.',{codigo:err.code||'',status:err.status||null});falhas+=plano.lotes.slice(i).flat().length;break;}
   if(!r?.conteudo||Number(r.revisao)!==Number(state.baseRevision))throw Error('Revisão de consolidação não confirmada. Rascunho preservado.');
   for(const p of r.pendencias||[])log('Pendência de consolidação',p);
   falhas+=(r.pendencias||[]).length;
