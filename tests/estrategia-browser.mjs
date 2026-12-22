@@ -199,7 +199,8 @@ assert.equal(await p.locator('[data-ajuda-titulo="Dono do problema"]').count(),1
 assert.equal(await p.locator('[data-ajuda-titulo="Decisor econômico"]').count(),1);
 for(const aba of ['Atas e conhecimento','MLV Canvas','Challenger Sales','Visão estratégica','Central de criação','Radar estratégico','Prospecção e pipeline','Histórico e aprovações']){
  await p.getByRole('button',{name:aba,exact:true}).click();
- const semAjuda=await p.locator('#iad-estrategia-root button:visible, #iad-estrategia-root input:visible, #iad-estrategia-root select:visible, #iad-estrategia-root textarea:visible').evaluateAll(ns=>ns.filter(n=>!n.closest('[data-ajuda]')).map(n=>n.textContent||n.getAttribute('aria-label')||n.tagName));
+ assert.ok(await p.locator('#root button:visible').count()>8,aba+' deve renderizar controles');
+ const semAjuda=await p.locator('#root button:visible, #root input:visible, #root select:visible, #root textarea:visible').evaluateAll(ns=>ns.filter(n=>!n.closest('[data-ajuda]')).map(n=>n.textContent||n.getAttribute('aria-label')||n.tagName));
  assert.deepEqual(semAjuda,[],aba+' controles sem ajuda');
 }
 assert.equal(await p.evaluate(()=>window.iaChamadas),0);
