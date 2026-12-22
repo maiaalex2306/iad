@@ -13,8 +13,8 @@ async function internal(tenant,papel){const e=email();await ok('/rest/v1/convite
 async function main(){
  const tenants=await ok('/rest/v1/tenants','POST',service,[{nome:'Finder real A',ativo:true},{nome:'Finder real B',ativo:true}]);const [a,b]=tenants.map(x=>x.id);
  const g=await internal(a,'gestor'),h=await internal(b,'gestor'),v=await internal(a,'usuario'),ad=await internal(a,'admin');
- const ownG=await rpc('iad_conexoes',g.token,{p_tenant:a});assert.equal(ownG.filter(r=>r.canal==='lh'&&r.escopo==='empresa'&&r.tem_segredo).length,1);const bridgeG=ownG.find(r=>r.canal==='lh'&&r.responsavel===g.id);assert.ok(bridgeG?.tem_segredo);
- const ownH=await rpc('iad_conexoes',h.token,{p_tenant:b});const bridgeH=ownH.find(r=>r.canal==='lh'&&r.responsavel===h.id);assert.ok(bridgeH?.tem_segredo);assert.notEqual(bridgeG.id,bridgeH.id);
+ const ownG=await rpc('iad_conexoes',g.token,{p_tenant:a});assert.equal(ownG.filter(r=>r.canal==='lh'&&r.escopo==='empresa'&&r.tem_segredo).length,1);const bridgeG=ownG.find(r=>r.canal==='lh'&&r.escopo==='empresa');assert.ok(bridgeG?.tem_segredo);assert.equal(ownG.filter(r=>r.canal==='lh'&&r.escopo==='usuario').length,0);
+ const ownH=await rpc('iad_conexoes',h.token,{p_tenant:b});const bridgeH=ownH.find(r=>r.canal==='lh'&&r.escopo==='empresa');assert.ok(bridgeH?.tem_segredo);assert.equal(ownH.filter(r=>r.canal==='lh'&&r.escopo==='usuario').length,0);assert.notEqual(bridgeG.id,bridgeH.id);
  const webhookG=await rpc('iad_lh_webhook',g.token,{p_tenant:a,p_conexao:bridgeG.id});assert.equal(webhookG.estado,'ok');assert.match(webhookG.url,/&k=iad1_w_[a-f0-9]{64}$/);
  assert.ok((await call('/rest/v1/rpc/iad_lh_webhook','POST',v.token,{p_tenant:a,p_conexao:bridgeG.id})).status>=400);
  const f=await ok('/rest/v1/finders','POST',g.token,{tenant_id:a,tipo:'PJ',nome:'Parceiro A'}),fb=await ok('/rest/v1/finders','POST',h.token,{tenant_id:b,tipo:'PF',nome:'Parceiro B'});
