@@ -9,10 +9,10 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  for(const path of ['assets/styles.css','assets/paleta-acp.css'])await page.addStyleTag({path});
  await page.evaluate(()=>{
  const fixture=[{entrega_id:'r1',destino:null,recebido_em:'2026-12-22T10:00:00Z',dados:{nome:'Contato <script>',operador:'SDR teste',cargo:'Controller',empresa:'Indústria teste',campanha:'C01',resposta:'Resposta real da fixture'}},{entrega_id:'r2',destino:'u1',recebido_em:'2026-12-22T11:00:00Z',dados:{nome:'Contato dois',empresa:'Conta dois',resposta:'Segunda resposta'}}];
- window.qaCalls=[];window.qaRows=fixture;window.qaMode='ok';
+ window.qaCalls=[];window.qaRows=fixture;window.qaMode='ok';window.qaTenant='gass';window.qaLegacyReads=0;window.qaLegacyImports=0;window.qaLegacyFail=false;
  window.IADAuth={atual:()=>({tenantId:'gass',papel:'admin'}),ehGestor:()=>true,ehAdmin:()=>true,filtros:()=>({tenant:'gass'})};
  window.IADNuvem={sessao:()=>({user:{id:'admin'}}),empresasParaFinders:async()=>[{id:'gass',nome:'Gass System'},{id:'bio',nome:'Bio Water Care'}],equipeComercial:async()=>[{id:'u1',nome:'Gestor teste',papel:'gestor',ativo:true}],chamarFuncao:async(n,p)=>{qaCalls.push([n,p]);return qaMode==='ok'?{recebimento:{estado:'ok',confirmados:2}}:{recebimento:{estado:'erro'}}},gestaoRPC:async(n,p)=>{qaCalls.push([n,p]);if(n==='iad_conexoes')return p.p_tenant==='bio'?[]:[{id:'user',nome:'Ponte gestor',escopo:'usuario',canal:'lh',ativo:true,tem_segredo:true},{id:'corp',nome:'Ponte corporativa LH',escopo:'empresa',canal:'lh',ativo:true,tem_segredo:true}];if(n==='iad_lh_fila')return p.p_conexao==='corp'?qaRows:[];if(n==='iad_lh_distribuir'){qaRows[0].destino=p.p_destino;return {estado:'ok'}};if(n==='iad_lh_webhook')return {estado:'ok',url:'https://example.invalid/fixture'};throw Error(n);}};
- window.IADUI={esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),formulario:(title,fields,initial,fn)=>fn({destino:'u1'})};window.IADIntegracoes={normalizar:x=>x};window.IADLHBriefing={classify:()=>({priority:'A'})};window.IADCarregarOpcional=async()=>{};Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.qaCopied=t;}}});
+ window.IADUI={esc:s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),formulario:(title,fields,initial,fn)=>fn({destino:'u1'})};window.IADIntegracoes={normalizar:x=>x,empresaAtual:()=>qaTenant,configurada:()=>qaTenant==='bio',buscar:async origem=>{assertLegacyScope();qaLegacyReads++;if(qaLegacyFail)throw Error('Ponte indisponível na fixture');return [{nome:'Contato Bio QA <script>',empresa:'Empresa Bio QA',cargo:'Gerente',resposta:'Resposta QA',operador:'SDR QA',campanha:'BIO QA'}];}};function assertLegacyScope(){if(qaTenant!=='bio')throw Error('Escopo indevido');}window.App={importarLeads:origem=>{assertLegacyScope();if(origem!=='lh')throw Error('Origem errada');qaLegacyImports++;}};window.IADLHBriefing={classify:()=>({priority:'A'})};window.IADCarregarOpcional=async()=>{};Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async t=>{window.qaCopied=t;}}});
  });
  await page.addScriptTag({path:'src/mega-admin.js'});await page.evaluate(()=>IADMegaAdmin.pintar());
  await page.getByText('Contato <script>',{exact:true}).waitFor();assert.equal(await page.locator('select[name=conexao]').inputValue(),'corp');assert.equal(await page.locator('[data-gc-kpi=pagina]').textContent(),'2');assert.equal(await page.locator('[data-gc-kpi=pendentes]').textContent(),'1');assert.equal(await page.locator('[data-gc-kpi=distribuidos]').textContent(),'1');assert.equal(await page.evaluate(()=>qaCalls.filter(x=>x[0]==='lh-conexao').length),0);
@@ -22,7 +22,21 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  await page.evaluate(()=>qaMode='erro');await page.getByRole('button',{name:'Receber da ponte',exact:true}).click();await page.getByText('Recebimento não confirmado. Consulte a fila antes de tentar novamente.',{exact:true}).waitFor();assert.equal(await page.locator('[data-gc-kpi=pagina]').textContent(),'—');
  await page.locator('select[name=conexao]').selectOption('user');await page.getByText('Nenhum recebimento nesta página.',{exact:true}).waitFor();
  for(const width of [1500,1024,390]){await page.setViewportSize({width,height:900});await page.locator('select[name=conexao]').selectOption('corp');await page.getByText('Contato <script>',{exact:true}).waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow '+width);await page.locator('select[name=conexao]').selectOption('user');await page.getByText('Nenhum recebimento nesta página.',{exact:true}).waitFor();}
- await page.locator('[data-empresa]').selectOption('bio');await page.getByText('Nenhuma fila disponível nesta conexão.',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Receber da ponte',exact:true}).isEnabled(),false);assert.deepEqual(errors,[]);
+ await page.locator('[data-empresa]').selectOption('bio');await page.getByText('Nenhuma fila disponível nesta conexão.',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Receber da ponte',exact:true}).isEnabled(),false);assert.equal(await page.evaluate(()=>qaLegacyReads),0);
+ await page.evaluate(()=>{qaTenant='bio';IADMegaAdmin.pintar();});
+ await page.locator('[data-empresa]').selectOption('bio');
+ await page.getByRole('heading',{name:'Recebimentos do Linked Helper',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Revisar e importar respostas',exact:true}).isEnabled(),false);
+ await page.getByRole('button',{name:'Consultar respostas da ponte',exact:true}).click();
+ await page.getByText('Contato Bio QA <script>',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-gc-kpi=pagina]').textContent(),'1');
+ await page.getByRole('button',{name:'Revisar e importar respostas',exact:true}).click();
+ assert.equal(await page.evaluate(()=>qaLegacyImports),1);
+ await page.evaluate(()=>qaLegacyFail=true);await page.getByRole('button',{name:'Consultar respostas da ponte',exact:true}).click();
+ await page.getByText('Não foi possível consultar a ponte: Ponte indisponível na fixture',{exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Revisar e importar respostas',exact:true}).isEnabled(),false);
+ await page.locator('[data-empresa]').selectOption('gass');await page.getByText('Contato <script>',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Contato Bio QA <script>',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>qaLegacyReads),2);assert.deepEqual(errors,[]);
  console.log('PASS: ordem, ponte corporativa, consulta sem baixa, cópia, recebimento confirmado, CAS, erro, fila vazia, isolamento e responsividade 1500/1024/390 (backend simulado).');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
