@@ -2,16 +2,17 @@
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,addLeadBatch,pageOf,putLead,deleteCampaign} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,LOTE_TAMANHOS} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH} from './estrategia-lote-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
 function baixar(nome,texto,mime='text/csv'){const url=URL.createObjectURL(new Blob([texto],{type:mime+';charset=utf-8'}));const a=e('a');a.href=url;a.download=nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+const hashBytes=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 async function lerCsv(f){if(!f||f.size>MAX_LOTE_BYTES)throw Error('Selecione CSV de até 20 MiB.');const buf=await f.arrayBuffer(),bytes=new Uint8Array(buf);if(bytes[0]===255&&bytes[1]===254)return new TextDecoder('utf-16le').decode(buf);if(bytes[0]===254&&bytes[1]===255)return new TextDecoder('utf-16be').decode(buf);try{return new TextDecoder('utf-8',{fatal:true}).decode(buf);}catch{return new TextDecoder('windows-1252').decode(buf);}}
 export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar}){
  const scope={userId:usuario.id,tenantId:usuario.tenantId,role:'gestor-estrategia-lote',ownerFilter:briefing.id};
  const live=()=>valido()&&root.isConnected;
- let db,meta,rows=[],busy=false,stop=false,page=0,msg='';
+ let db,meta,rows=[],busy=false,stop=false,page=0,msg='',exportacaoEscolhida='';
  const alive=()=>{if(!valido())throw Error('Sessão alterada.');};
  const load=async()=>{meta=await metaOf(db,scope);rows=[];if(meta?.campaign){let from=0;while(true){alive();const rs=await pageOf(db,scope,meta.campaign,from,100);if(!rs.length)break;rows.push(...rs);from=rs.at(-1).linha+1;}}};
  const status=e('p','','small muted');status.setAttribute('role','status');
@@ -24,6 +25,15 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
    await navigator.locks.request('iad-estrategia-lote:'+JSON.stringify(scope),{ifAvailable:true},async lock=>{if(!lock)throw Error('Outro painel está processando este lote.');await load();await fn();});
   }catch(err){inform(err.message||'Falha no lote. Checkpoints anteriores preservados.');}
   finally{busy=false;if(live()){await load().catch(err=>inform(err.message));render();}else db?.close();}
+ };
+ const gravarMeta=async m=>{alive();await saveMeta(db,scope,m);meta=m;};
+ const exportar=async(tipo)=>{
+  const q=qualidadeGlobal(rows);if(!qualidadeRevisada(q,meta.qualidade))throw Error('Revise as repetições do lote antes de exportar.');
+  const texto=tipo==='lh'?exportarCamposLH(rows):exportarLote(meta,rows,'producao');
+  const hash=await hashBytes(new TextEncoder().encode(texto));
+  const coorte=coorteExportada(meta,rows,tipo,hash,usuario.id);
+  await gravarMeta(registrarCoorte(meta,coorte));exportacaoEscolhida=coorte.id;
+  baixar(meta.campanhaId+'-'+(tipo==='lh'?'campos-LH':'producao-auditoria')+'.csv',texto);inform('Exportação registrada com SHA-256 e perfis aprovados.');
  };
  const processar=async (acao,ids=null)=>{
   const alvos=rows.filter(r=>(!ids||ids.includes(r.id))&&(acao==='classificar_lote'?!r.classificacao:acao==='mensagens_lote'?r.baseAprovada&&!r.mensagens:r.baseAprovada&&r.mensagens&&!r.auditoria));
@@ -58,13 +68,33 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   add('Baixar base A/B/C',async()=>baixar(meta.campanhaId+'-ABC.csv',exportarLote(meta,rows,'abc')),'Somente leads A/B/C aprovados; preserva colunas originais.',!m.base);
   add('Gerar mensagens pendentes',()=>processar('mensagens_lote'),'Produz sete rascunhos por lead aprovado; LIKE sem contexto fica pendente.',!rows.some(r=>r.baseAprovada&&!r.mensagens));
   add('Auditar mensagens pendentes',()=>processar('auditar_lote'),'Audita somente mensagens ainda sem resultado de auditoria.',!rows.some(r=>r.baseAprovada&&r.mensagens&&!r.auditoria));
-  add('Aprovar mensagens aptas',async()=>{if(!confirm('Confirma a revisão humana de '+m.prontos+' conjuntos aptos? Não haverá envio.'))return;for(const r of rows.filter(r=>!r.aprovacao&&prontoParaProducao(r)))await atualizar({...r,aprovacao:{autor:usuario.id,data:new Date().toISOString()}});inform('Materiais aptos aprovados para exportação.');},'Aprova após revisão humana; pendências, falhas de auditoria e mensagens ausentes impedem exportação.',!rows.some(r=>!r.aprovacao&&prontoParaProducao(r)));
-  add('Baixar planilha final',async()=>baixar(meta.campanhaId+'-producao-auditoria.csv',exportarLote(meta,rows,'producao')),'Planilha de auditoria com campos, estados e condições. Não reimporte como CSV original do LH com checksum.',!m.aprovados);
-  add('Baixar campos personalizados LH',async()=>baixar(meta.campanhaId+'-campos-LH.csv',exportarCamposLH(rows)),'Arquivo profile_url e variáveis cs_ conforme documentação do LH. Confira o mapeamento e as condições de cada mensagem antes de qualquer execução autorizada.',!m.aprovados);
-  const retorno=help(e('input'),'Importar CSV de retorno','Concilia eventos por URL de perfil, sem presumir métricas ou significado dos campos.');retorno.type='file';retorno.accept='.csv,text/csv';retorno.setAttribute('aria-label','Importar CSV de retorno');retorno.addEventListener('change',()=>{const f=retorno.files?.[0];if(f)executar(async()=>{const r=conciliarRetorno(await lerCsv(f),rows.filter(x=>x.aprovacao&&prontoParaProducao(x)));meta={...meta,retorno:{arquivo:f.name,...r}};await saveMeta(db,scope,meta);inform('Retorno conciliado: '+r.conciliados+' de '+r.total+' registros.');});});if(etapa==='resultados'){retorno.disabled=!m.aprovados;controls.append(retorno);}
+  const q=qualidadeGlobal(rows),globalOK=qualidadeRevisada(q,meta.qualidade);
+  const global=e('details','','es-block');global.append(e('summary','Auditoria global · '+q.total+' mensagens · '+q.repeticoes.length+' grupos de textos repetidos · '+q.templates.length+' grupos de modelos repetidos'),e('p','A comparação considera todo o lote, não apenas as chamadas individuais da IA. Modelos iguais não provam baixa qualidade; revise o contexto antes de aceitar.'));
+  if(q.repeticoes.length||q.templates.length){
+   for(const [nome,grupos] of [['Texto repetido',q.repeticoes],['Modelo repetido',q.templates]])for(const g of grupos.slice(0,50))global.append(e('p',nome+' · '+g.codigo+' · '+g.ids.length+' leads · linhas '+g.ids.slice(0,20).join(', ')));
+   const motivo=help(e('textarea'),'Justificativa de repetição','Explique por que a repetição identificada é aceitável, após revisar o conjunto.');motivo.setAttribute('aria-label','Justificativa de repetição');motivo.value=globalOK?(meta.qualidade?.motivo||''):'';
+   const aceitar=b('Registrar revisão global',()=>executar(async()=>{const atual=qualidadeGlobal(rows);if(atual.assinatura!==q.assinatura)throw Error('O lote mudou. Revise novamente.');if(!motivo.value.trim()||motivo.value.length>2000)throw Error('Informe justificativa em até 2000 caracteres.');await gravarMeta({...meta,qualidade:{assinatura:atual.assinatura,motivo:motivo.value.trim(),autor:usuario.id,data:new Date().toISOString()}});inform('Revisão global registrada.');}),'Aceita somente os grupos de repetição efetivamente revisados; alterações invalidam a revisão.');
+   global.append(motivo,aceitar,e('p',globalOK?'Revisão global registrada.':'Revisão global pendente antes de aprovar ou exportar.'));
+  }root.append(global);
+  add('Baixar relatório de repetição',async()=>baixar(meta.campanhaId+'-repeticoes.json',JSON.stringify(qualidadeGlobal(rows),null,2),'application/json'),'Exporta todos os grupos identificados; nenhuma comparação gera novo consumo de IA.',!q.total);
+  add('Aprovar mensagens aptas',async()=>{if(!qualidadeRevisada(qualidadeGlobal(rows),meta.qualidade))throw Error('Revise primeiro as repetições globais.');if(!confirm('Confirma a revisão humana de '+m.prontos+' conjuntos aptos? Não haverá envio.'))return;for(const r of rows.filter(r=>!r.aprovacao&&prontoParaProducao(r)))await atualizar({...r,aprovacao:{autor:usuario.id,data:new Date().toISOString()}});inform('Materiais aptos aprovados para exportação.');},'Aprova após revisão humana; pendências, falhas de auditoria e mensagens ausentes impedem exportação.',!globalOK||!rows.some(r=>!r.aprovacao&&prontoParaProducao(r)));
+  add('Baixar planilha final',()=>exportar('auditoria'),'Planilha de auditoria com campos, estados e condições. Não reimporte como CSV original do LH com checksum.',!m.aprovados||!globalOK);
+  add('Baixar campos personalizados LH',()=>exportar('lh'),'Arquivo profile_url e variáveis cs_ conforme documentação do LH. Confira o mapeamento e as condições de cada mensagem antes de qualquer execução autorizada.',!m.aprovados||!globalOK);
+  const exportacoes=meta.exportacoes||[];
+  if(exportacoes.length){const sel=help(e('select'),'Exportação de referência','Escolha a exportação que corresponde ao arquivo de retorno; alterações posteriores não mudam essa coorte.');sel.setAttribute('aria-label','Exportação de referência');
+   for(const x of exportacoes){const o=e('option',x.tipo+' · '+x.data+' · '+x.perfis.length+' perfis');o.value=x.id;sel.append(o);}
+   if(!exportacoes.some(x=>x.id===exportacaoEscolhida))exportacaoEscolhida=exportacoes.at(-1).id;sel.value=exportacaoEscolhida;sel.addEventListener('change',()=>{exportacaoEscolhida=sel.value;});if(etapa==='resultados')controls.append(sel);
+   root.append(e('p',exportacoes.length+' exportação(ões) registrada(s) · '+(meta.retornos||[]).length+' retorno(s) registrado(s).'));
+  }
+  const retorno=help(e('input'),'Importar CSV de retorno','Concilia por URL contra os perfis da exportação selecionada; o arquivo original é identificado por SHA-256.');retorno.type='file';retorno.accept='.csv,text/csv';retorno.setAttribute('aria-label','Importar CSV de retorno');retorno.addEventListener('change',()=>{const f=retorno.files?.[0];if(f)executar(async()=>{const coorte=(meta.exportacoes||[]).find(x=>x.id===exportacaoEscolhida);
+   if(!coorte&&!confirm('Não há exportação rastreada. Conciliar com os aprovados atuais como retorno legado, sem comprovar a coorte de envio?'))return;
+   const hash=await hashBytes(await f.arrayBuffer()),r=conciliarRetorno(await lerCsv(f),coorte?.perfis||rows.filter(x=>x.aprovacao&&prontoParaProducao(x)));
+   const anterior=(meta.retornos||[]).some(x=>x.hash===hash&&x.exportacaoId===(coorte?.id||'legado'));
+   await gravarMeta(registrarRetorno(meta,{arquivo:f.name,hash,exportacaoId:coorte?.id||'legado',data:new Date().toISOString(),autor:usuario.id,...r}));inform(anterior?'Retorno já registrado; sem duplicar.':'Retorno conciliado: '+r.conciliados+' de '+r.total+' registros.');
+  });});if(etapa==='resultados'){retorno.disabled=!m.aprovados&&!exportacoes.length;controls.append(retorno);}
   if(meta.retorno){const r=meta.retorno;root.append(e('p','Retorno '+r.arquivo+': '+r.conciliados+'/'+r.total+' registros conciliados; '+r.perfisUnicos+' perfis únicos; '+r.semCorrespondencia+' sem correspondência.'));
-   for(const [k,label] of [['convites','Convites registrados'],['mensagens','Mensagens registradas'],['respostas','Respostas registradas']]){const ind=r.indicadores?.[k];root.append(e('p',label+': '+(ind?.disponivel?ind.perfis+' perfis únicos no arquivo (A '+ind.porClasse.A+', B '+ind.porClasse.B+', C '+ind.porClasse.C+')':'Fonte indisponível neste arquivo')));}
-   root.append(e('p','Contagens observadas no retorno importado. Não representam conversão global; o denominador integral e o período precisam ser confirmados.','small muted'));
+   for(const [k,label] of [['convites','Convites registrados'],['conexoes','Conexões registradas'],['mensagens','Mensagens registradas'],['respostas','Respostas registradas']]){const ind=r.indicadores?.[k];root.append(e('p',label+': '+(ind?.disponivel?ind.perfis+' perfis únicos no arquivo (A '+ind.porClasse.A+', B '+ind.porClasse.B+', C '+ind.porClasse.C+')':'Fonte indisponível neste arquivo')));}
+   root.append(e('p','Referência: '+(r.exportacaoId&&r.exportacaoId!=='legado'?r.exportacaoId.slice(0,12)+'…':'legado, sem coorte de exportação confirmada')+'. Contagens observadas no arquivo, sem inferir atribuição temporal ou conversão global.','small muted'));if((meta.retornos||[]).length>1){const seletor=help(e('select'),'Retorno registrado','Escolha um arquivo de retorno anterior; não soma arquivos que podem se sobrepor.');seletor.setAttribute('aria-label','Retorno registrado');for(const z of meta.retornos){const o=e('option',z.arquivo+' · '+z.data);o.value=z.hash+'|'+z.exportacaoId;seletor.append(o);}seletor.value=r.hash+'|'+r.exportacaoId;seletor.addEventListener('change',()=>executar(async()=>{const z=meta.retornos.find(v=>v.hash+'|'+v.exportacaoId===seletor.value);if(z)await gravarMeta({...meta,retorno:z});}));root.append(seletor);}
    add('Baixar retorno conciliado',async()=>baixar(meta.campanhaId+'-retorno.json',JSON.stringify(meta.retorno,null,2),'application/json'),'Exporta registros conciliados e campos originais, sem inventar eventos.');
    if(analisar)add('Analisar resultados com IA',async()=>{const agregado={campanha:meta.campanhaId,total:r.total,conciliados:r.conciliados,perfisUnicos:r.perfisUnicos,semCorrespondencia:r.semCorrespondencia,indicadores:r.indicadores};await analisar(agregado);inform('Análise solicitada como rascunho estratégico.');},'Usa somente agregados observados, sem transmitir nomes ou conteúdo privado das conversas. Não altera a estratégia automaticamente.');
   }

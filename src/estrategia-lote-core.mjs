@@ -98,14 +98,49 @@ export function exportarCamposLH(rows){
 // nunca taxas de campanha total se a exportação não provar o denominador.
 export function indicadoresRetorno(header,resultados){
  const fields=header.map(normalizeHeader);
- const specs={convites:['inviteddate','inviteddateiso'],mensagens:['message1text','message1sendat','message1sendatiso'],respostas:['repliedmessage1text','repliedmessage1sendat','repliedmessage1sendatiso']};
+ const specs={convites:n=>/^inviteddate(?:iso)?$/.test(n),conexoes:n=>/^connectedat(?:iso)?$/.test(n),mensagens:n=>/^message\d+(?:text|sendat|sendatiso)$/.test(n),respostas:n=>/^repliedmessage\d+(?:text|sendat|sendatiso)$/.test(n)};
  const out={};
- for(const [key,names] of Object.entries(specs)){
-  const disponivel=names.some(n=>fields.includes(n)),ids=new Set(),porClasse={A:new Set(),B:new Set(),C:new Set()};
-  if(disponivel)for(const r of resultados)if(r.campos.some(c=>names.includes(normalizeHeader(c.campo))&&String(c.valor||'').trim())){
+ for(const [key,match] of Object.entries(specs)){
+  const disponivel=fields.some(match),ids=new Set(),porClasse={A:new Set(),B:new Set(),C:new Set()};
+  if(disponivel)for(const r of resultados)if(r.campos.some(c=>match(normalizeHeader(c.campo))&&String(c.valor||'').trim())){
     ids.add(r.id);if(Object.hasOwn(porClasse,r.classe))porClasse[r.classe].add(r.id);
   }
   out[key]={disponivel,perfis:disponivel?ids.size:null,porClasse:disponivel?Object.fromEntries(Object.entries(porClasse).map(([k,v])=>[k,v.size])):null};
  }
  return out;
+}
+
+// Auditoria transversal: identifica textos integrais repetidos e modelos idênticos
+// após substituir nome/empresa. Não atribui percentuais arbitrários de qualidade.
+const normalizarMensagem=v=>String(v||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+export function qualidadeGlobal(rows){
+ const exatos=new Map(),modelos=new Map();let total=0;
+ for(const r of rows){if(!r.baseAprovada||!elegivel(r))continue;
+  for(const m of r.mensagens||[]){if(m.estado!=='rascunho'||!m.texto?.trim())continue;
+   const t=normalizarMensagem(m.texto);if(!t)continue;total++;
+   const nomes=[r.nome,r.empresa,String(r.nome||'').split(/\s+/)[0]].map(normalizarMensagem).filter(x=>x.length>=2).sort((a,b)=>b.length-a.length);
+   let modelo=' '+t+' ';for(const nome of new Set(nomes))modelo=modelo.replaceAll(' '+nome+' ',' {campo} ');
+   for(const [map,key] of [[exatos,m.id+'\u0000'+t],[modelos,m.id+'\u0000'+modelo.trim()]]){const g=map.get(key)||{codigo:m.id,ids:[],texto:key.split('\u0000')[1]};g.ids.push(r.id);map.set(key,g);}
+  }
+ }
+ const grupos=map=>[...map.values()].filter(g=>new Set(g.ids).size>1).map(g=>({...g,ids:[...new Set(g.ids)].sort()})).sort((a,b)=>a.codigo.localeCompare(b.codigo)||a.texto.localeCompare(b.texto));
+ const repeticoes=grupos(exatos),templates=grupos(modelos);
+ return {total,repeticoes,templates,assinatura:JSON.stringify({repeticoes,templates})};
+}
+export function qualidadeRevisada(q,revisao){return !q.repeticoes.length&&!q.templates.length||!!(revisao?.motivo?.trim()&&revisao.assinatura===q.assinatura);}
+export function coorteExportada(meta,rows,tipo,hash,autor,data=new Date().toISOString()){
+ if(!/^[a-f0-9]{64}$/.test(hash)||!['auditoria','lh'].includes(tipo)||!autor)throw Error('Identificação de exportação inválida.');
+ const perfis=rows.filter(r=>r.aprovacao&&prontoParaProducao(r)).map(r=>({id:r.id,perfil:r.perfil,classificacao:{classe:r.classificacao.classe}}));
+ if(!perfis.length)throw Error('Nenhum perfil aprovado para exportar.');
+ return {id:hash,tipo,briefingId:meta.briefingId,revisao:meta.revisao,campanhaId:meta.campanhaId,hash,autor,data,perfis};
+}
+export function registrarCoorte(meta,coorte){
+ const antigas=Array.isArray(meta.exportacoes)?meta.exportacoes:[];
+ if(antigas.some(x=>x.id===coorte.id&&x.tipo===coorte.tipo))return meta;
+ return {...meta,exportacoes:[...antigas,coorte]};
+}
+export function registrarRetorno(meta,retorno){
+ const anteriores=Array.isArray(meta.retornos)?meta.retornos:[];
+ if(anteriores.some(x=>x.hash===retorno.hash&&x.exportacaoId===retorno.exportacaoId))return {...meta,retorno:anteriores.find(x=>x.hash===retorno.hash&&x.exportacaoId===retorno.exportacaoId)};
+ return {...meta,retorno,retornos:[...anteriores,retorno]};
 }
