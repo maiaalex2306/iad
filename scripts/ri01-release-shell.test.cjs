@@ -34,10 +34,12 @@ test('configuration loads before application route registration',()=>{
   assert.ok(p>=0&&q>p,'config must precede app JS');
 });
 
-test('menu segue a ordem solicitada de Cadastros até Configuração',()=>{
+test('Gestão comercial precede Hoje e o restante do menu mantém a ordem solicitada',()=>{
   const rotas=app.slice(app.indexOf('  const ROTAS = ['),app.indexOf('  /* Uma função do servidor'));
   const hashes=[...rotas.matchAll(/hash:\s*'([^']+)'/g)].map(m=>m[1]);
-  const grupo=['#/cadastros','#/estrategia','#/inteligencia','#/mercado','#/gestao-comercial','#/nutricao','#/linkedin-leads','#/revisao','#/dados'];
+  assert.deepEqual(hashes.slice(0,2),['#/gestao-comercial','#/hoje']);
+  assert.equal(hashes.filter(x=>x==='#/gestao-comercial').length,1);
+  const grupo=['#/cadastros','#/estrategia','#/inteligencia','#/mercado','#/nutricao','#/linkedin-leads','#/revisao','#/dados'];
   const pos=hashes.indexOf(grupo[0]);
   assert.ok(pos>=0);
   assert.deepEqual(hashes.slice(pos,pos+grupo.length),grupo);
