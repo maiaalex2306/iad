@@ -6672,7 +6672,14 @@
        isso que ela é digitada aqui a cada vez: são duas chaves de propósito, a
        de escrita vive no Cloudflare e a de leitura no navegador. Guardar as
        duas no mesmo lugar seria desfazer a separação que as criou. */
-    webhookDaEmpresa: function (tenantId) {
+    webhookDaEmpresa: async function (tenantId) {
+      const N=global.IADNuvem,ctx=contextoFinder(),hash=location.hash;if(!ctx||!A.ehAdmin())return;
+      const valido=()=>contextoFinder()===ctx&&location.hash===hash&&A.ehAdmin();
+      try{const rows=await N.gestaoRPC('iad_conexoes',{p_tenant:tenantId});if(!valido())return;if(!Array.isArray(rows))throw Error('Consulta de conexões inválida.');
+        const corp=rows.find(r=>r.canal==='lh'&&r.escopo==='empresa');if(corp){if(!corp.ativo||!corp.tem_segredo)throw Error('Ponte corporativa inativa ou sem credencial. Confira Acessos e conexões.');const r=await N.gestaoRPC('iad_lh_webhook',{p_tenant:tenantId,p_conexao:corp.id});if(!valido())return;if(r?.estado!=='ok'||!r.url)throw Error('Webhook automático indisponível.');try{await navigator.clipboard.writeText(r.url);if(valido())alert('Webhook corporativo copiado. Use o mesmo endereço nos Linked Helpers das SDRs desta empresa.');}catch{if(valido())prompt('Copie o webhook corporativo para o Linked Helper:',r.url);}return;}
+      }catch(e){if(valido())alert('Não foi possível copiar o webhook: '+e.message);return;}
+      // Sem conexão corporativa: preserva o fluxo legado já existente.
+      if(!valido())return;
       const I = global.IADIntegracoes;
       const c = I.config();
       /* A lista da tela de administração vem do servidor e vive em
