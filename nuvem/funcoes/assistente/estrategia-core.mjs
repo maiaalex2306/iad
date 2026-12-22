@@ -703,13 +703,25 @@ export function preservarDiretrizesCampanha(x,fontes,alvo){
  const a=preservarPesquisasCampanha(x,fontes);if(!a)return null;
  const id=codigoCampanha(alvo),referencias=new Map();
  for(const d of fontes)for(const i of d.itens||[]){
-  if(!['mensagem','post'].includes(i.categoria)||!i.codigo||!i.texto)continue;
-  const codigo=String(i.codigo).toUpperCase().trim(),escopo=String(i.campanha||'').trim();
+  if(!['mensagem','post'].includes(i.categoria)||!i.texto)continue;
+  const escopo=String(i.campanha||'').trim();
+  let codigo=String(i.codigo||'').toUpperCase().trim();
+  const continuacao=!codigo;
+  // O código pode estar no trecho anterior. Associa somente quando o
+  // conteúdo explicita uma única diretriz e o escopo é a mesma campanha.
+  if(continuacao){
+   if(!escopo||escopoComum(escopo)||codigoCampanha(escopo)!==id||codigosEscopo(escopo).length>1)continue;
+   if(codigosEscopo(i.texto).some(k=>k!==id))continue;
+   const padrao=i.categoria==='mensagem'?/\b(MSG-(?:LIKE|CONECTA|0[1-5]))\b/gi:/\b((?:POST-|P)0[1-5])\b/gi;
+   const chaves=[...new Set([...String(i.texto).matchAll(padrao)].map(m=>m[1].toUpperCase().replace(/^P(?:OST-)?/,'POST-')))];
+   if(chaves.length!==1)continue;
+   codigo=chaves[0];
+  }
   const m=codigo.match(/^(?:(C\d{2,4})-)?(MSG-(?:LIKE|CONECTA|0[1-5])|(?:POST-|P)0[1-5])$/);
   if(!m||(m[1]&&m[1]!==id)||(!m[1]&&escopo&&!escopoComum(escopo)&&codigoCampanha(escopo)!==id))continue;
   const chave=m[2].startsWith('MSG-')?m[2]:m[2].replace(/^P(?:OST-)?/,'POST-');
   if((i.categoria==='mensagem'&&!MSG_IDS.includes(chave))||(i.categoria==='post'&&!POST_IDS.includes(chave)))continue;
-  const ref=(d.titulo?d.titulo+' — ':'')+codigo+': '+i.texto;const rs=referencias.get(chave)||[];if(!rs.includes(ref))rs.push(ref);referencias.set(chave,rs);
+  const ref=(d.titulo?d.titulo+' — ':'')+(continuacao?'Continuação sem código próprio (referência '+codigo+')':codigo)+': '+i.texto;const rs=referencias.get(chave)||[];if(!rs.includes(ref))rs.push(ref);referencias.set(chave,rs);
  }
  const anexar=xs=>Array.isArray(xs)?xs.map(m=>referencias.has(m.id)?{...m,fonte_documental:referencias.get(m.id).join('\n')}:m):xs;
  return {...a,mensagens:anexar(a.mensagens),posts:anexar(a.posts)};
@@ -936,4 +948,16 @@ export function normalizarEntradaLote(acao,raw){
   out.push(l);
  }
  return new Set(out.map(x=>x.id)).size===out.length?out:null;
+}
+
+
+// A etapa operacional usa o briefing aprovado, não somente a estratégia geral.
+// Seleção de versões e verificação de tenant são feitas também na consulta RLS.
+export function contextoBriefingMaterial(acao,registro,oficial,alvo,canal,etapa){
+ const canais={email:'email',whatsapp:'whatsapp',post:'post',reuniao:'reuniao',telefone:'consulta',multicanal:'consulta',consulta:'consulta'};
+ const etapas={email:['produzir'],whatsapp:['produzir'],post:['criar'],reuniao:['diagnostico'],telefone:['roteiro'],multicanal:['planejar','coordenar'],consulta:['evidencias','alternativas']};
+ if(!Object.hasOwn(canais,canal)||canais[canal]!==acao||!etapas[canal].includes(etapa)||!registro||registro.estado!=='aprovado'||registro.tipo!=='campanha'||Number(registro.revisao)!==Number(oficial?.revisao)||registro.conteudo?.campanha_id!==codigoCampanha(alvo)||!listarCampanhas(oficial.conteudo).some(x=>x.id===registro.conteudo.campanha_id))return null;
+ const c=registro.conteudo.campanha;if(!validarCampanha(c))return null;
+ // Não inclui dados de leads nem usa um briefing enviado pelo cliente.
+ return {briefing_id:registro.id,campanha_id:registro.conteudo.campanha_id,roteiro_canal:canal,roteiro_etapa:etapa,briefing:c};
 }

@@ -155,3 +155,36 @@ test('recuperação preserva documentos e processamento atual, e não aprova a v
 test('pipeline separa etapa atual de evento realizado e ausência de dados',()=>{const r=resumoPipeline({total:10,etapas:[{etapa:'Diagnóstico',total:3},{etapa:'Proposta',total:2}],desfechos:[{tipo:'ganho',total:1}]});assert.equal(r.oportunidades,10);assert.equal(r.emDiagnostico,3);assert.equal(r.emProposta,2);assert.equal(r.ganhos,1);assert.equal(r.diagnosticosRealizados,null);assert.equal(r.respostas,null);assert.equal(r.conversao,null);assert.equal(resumoPipeline({}).ganhos,null);});
 
 test('preserva referências de pesquisas, mensagens e posts por código e não mistura campanhas',()=>{const base={pesquisas:[{codigo:'C01-A1',campo:'Cargo',expressao:'alterada',filtros:'SP'}],mensagens:[{id:'MSG-LIKE',orientacao:'Revisada'}],posts:[{id:'POST-01',orientacao:'Revisada'}]};const f=[{titulo:'Documento validado',itens:[{categoria:'pesquisa',codigo:'C01-A1',expressao:'"Controller"',texto:'Campo Cargo atual'}, {categoria:'mensagem',codigo:'C01-MSG-LIKE',campanha:'C01',texto:'Agradecer a curtida recebida'}, {categoria:'mensagem',codigo:'C02-MSG-LIKE',campanha:'C02',texto:'Não pertence à C01'}, {categoria:'post',codigo:'C01-P01',campanha:'C01',texto:'Custos reais da operação'}]}];const r=preservarDiretrizesCampanha(base,f,'C01');assert.equal(r.pesquisas[0].expressao,'"Controller"');assert.match(r.pesquisas[0].fonte_documental,/Campo Cargo atual/);assert.match(r.mensagens[0].fonte_documental,/Agradecer a curtida recebida/);assert.doesNotMatch(r.mensagens[0].fonte_documental,/Não pertence/);assert.equal(r.mensagens[0].orientacao,'Revisada');assert.match(r.posts[0].fonte_documental,/Custos reais/);});
+
+test('continuações explícitas sem código próprio preservam a diretriz e não contaminam outras campanhas',()=>{
+ const base={pesquisas:[],mensagens:[{id:'MSG-LIKE',orientacao:'Edição do gestor'},{id:'MSG-01',orientacao:'Primeiro contato'}],posts:[{id:'POST-01',orientacao:'Editorial'}]};
+ const r=preservarDiretrizesCampanha(base,[{titulo:'Fonte',itens:[
+ {categoria:'mensagem',campanha:'C05',codigo:'C05-MSG-LIKE',texto:'Cabeçalho de interação'},
+ {categoria:'mensagem',campanha:'C05',codigo:'',texto:'Diretriz MSG-LIKE da C05: agradecer a curtida real.'},
+ {categoria:'mensagem',campanha:'C06',codigo:'',texto:'Diretriz MSG-LIKE da C06: outro escopo.'},
+ {categoria:'mensagem',campanha:'C05',codigo:'',texto:'MSG-LIKE da C06: conflito de campanha.'},
+ {categoria:'mensagem',campanha:'C05',codigo:'',texto:'MSG-LIKE e MSG-01: regra com dois códigos.'},
+ {categoria:'mensagem',campanha:'C05–C06',codigo:'',texto:'MSG-LIKE: escopo múltiplo.'},
+ {categoria:'mensagem',campanha:'Geral',codigo:'',texto:'MSG-LIKE: escopo geral sem código próprio.'},
+ {categoria:'post',campanha:'C05',codigo:'',texto:'P01: complemento editorial.'}
+ ]}],'C05');
+ assert.match(r.mensagens[0].fonte_documental,/Cabeçalho de interação/);
+ assert.match(r.mensagens[0].fonte_documental,/agradecer a curtida real/);
+ assert.doesNotMatch(r.mensagens[0].fonte_documental,/outro escopo|conflito|dois códigos|múltiplo|geral/);
+ assert.equal(r.mensagens[0].orientacao,'Edição do gestor');
+ assert.equal(r.mensagens[1].fonte_documental,undefined);
+ assert.match(r.posts[0].fonte_documental,/complemento editorial/);
+});
+test('material operacional exige etapa, campanha e briefing aprovado da revisão vigente',async()=>{
+ const {contextoBriefingMaterial,normalizar}=await import('../src/estrategia-core.mjs');
+ const item=id=>({id,tema:'Tema '+id,objetivo:'Objetivo '+id,orientacao:'Orientação '+id,cta:'Pergunta '+id});
+ const campanha={titulo:'Campanha de custos',objetivo:'Avaliar custos industriais',oferta:'Diagnóstico especializado',prioridade:'Alta',icp:'Indústria com ERP',exclusoes:'Clientes atuais',mapa:'Gestor financeiro',cna:'Horas de conferência',cadencia:'Parar na resposta',indicadores:'Diagnósticos',personas:{A:'Gestor de custos',B:'Coordenador de custos',C:'Analista de custos'},pesquisas:[{codigo:'C01-A1',campo:'Cargo atual',expressao:'"Controller"',filtros:'São Paulo'}],tese:Array.from({length:9},(_,i)=>'Etapa distinta '+i),coreografia:Array.from({length:6},(_,i)=>'Movimento distinto '+i),mensagens:['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'].map(item),posts:['POST-01','POST-02','POST-03','POST-04','POST-05'].map(item),pendencias:[]};
+ const oficial={revisao:34,conteudo:normalizar({conhecimento:{'11111111-1111-4111-8111-111111111111':{titulo:'Fonte aprovada',validado:true,itens:[{categoria:'campanha',campanha:'C01',codigo:'C01',texto:'Campanha de custos industriais',tipo:'decisao',destinos:[]}]}}})};
+ const reg={id:'briefing',tipo:'campanha',estado:'aprovado',revisao:34,conteudo:{campanha_id:'C01',campanha}};
+ const c=contextoBriefingMaterial('consulta',reg,oficial,'C01','telefone','roteiro');assert.ok(c);assert.equal(c.briefing,campanha);assert.equal(c.briefing_id,'briefing');
+ for(const invalido of [{...reg,estado:'rascunho'},{...reg,revisao:33},{...reg,tipo:'post'}])assert.equal(contextoBriefingMaterial('consulta',invalido,oficial,'C01','telefone','roteiro'),null);
+ assert.equal(contextoBriefingMaterial('email',reg,oficial,'C01','telefone','roteiro'),null);
+ assert.equal(contextoBriefingMaterial('consulta',reg,oficial,'C02','telefone','roteiro'),null);
+ assert.equal(contextoBriefingMaterial('consulta',reg,oficial,'C01','telefone','priorizar'),null);
+ assert.equal(contextoBriefingMaterial('consulta',reg,oficial,'C01','__proto__','roteiro'),null);
+});
