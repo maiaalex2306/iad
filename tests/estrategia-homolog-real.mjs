@@ -33,7 +33,7 @@ async function fixtures(){
 async function serve(anon){
  const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json'};
  server=createServer(async(req,res)=>{try{const p=new URL(req.url,'http://localhost').pathname;
- if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.138",data:"2026-12-22"};');}
+ if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.139",data:"2026-12-22"};');}
  const f=resolve(root,'.'+(p==='/'?'/index.html':p));if(!f.startsWith(root+'/')||!(await stat(f)).isFile())throw Error('not found');res.setHeader('content-type',types[extname(f)]||'application/octet-stream');res.setHeader('cache-control','no-store');res.end(await readFile(f));}catch{res.writeHead(404);res.end();}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));return 'http://127.0.0.1:'+server.address().port;
 }
@@ -92,8 +92,7 @@ try{
  await area.getByLabel('Importar CSV de leads').setInputFiles({name:'lote-qa.csv',mimeType:'text/csv',buffer:Buffer.from('profile_url,original_first_name,original_last_name,current_company,current_company_position\nhttps://www.linkedin.com/in/qa-sintetico/,Ana,QA,Indústria QA,Diretora')});
  await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor({timeout:45000});
  p.on('dialog',d=>d.accept());await button('Aprovar base importada').click();await area.getByText('Base importada conferida pelo gestor.',{exact:true}).waitFor();await button('04 · Classificar e aprovar A/B/C').click();
- await button('Classificar leads pendentes').click();
- await area.getByText('Cadastre a chave de IA própria da empresa',{exact:false}).waitFor({timeout:45000});
+ await area.getByText('IA indisponível. Configure a chave própria da empresa em Configuração → IA por empresa. Você pode consultar os dados já existentes.',{exact:true}).waitFor({timeout:45000});assert.equal(await button('Classificar leads pendentes').isEnabled(),false);
  const blocked=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'classificar_lote',briefing_id:approved.data[0].id,revisao:rev,leads:[]});assert.equal(blocked.status,403);
  await button('04 · Classificar e aprovar A/B/C').click();await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  const approveButton=button('Aprovar base A/B/C');assert.equal(await approveButton.isEnabled(),false);

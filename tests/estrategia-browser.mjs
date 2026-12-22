@@ -52,7 +52,7 @@ await p.getByRole('button',{name:'Central de criação'}).click();
 await p.getByRole('heading',{name:'Sugestão de roteiro — LinkedIn'}).waitFor();
 assert.equal(await p.locator('.es-flow button').count(),8);
 await p.getByRole('button',{name:'04 · Classificar e aprovar A/B/C',exact:true}).click();
-await p.getByText('Entrega esperada: Base A/B/C aprovada',{exact:true}).waitFor();
+await p.getByRole('heading',{name:'O que falta para continuar',exact:true}).waitFor();assert.ok(await p.getByRole('button',{name:/Revisar e aprovar estratégia|Revisar e aprovar campanha|Gerar campanha|Configurar IA da empresa|Usar campanha aprovada|Revisar documentos/}).count());
 for(const [value,label] of [['telefone','Telefonemas'],['email','E-mails'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']]){await p.getByLabel('Canal / material',{exact:true}).selectOption(value);await p.getByRole('heading',{name:'Sugestão de roteiro — '+label}).waitFor();assert.ok(await p.locator('.es-flow button').count()>=5);}
 await p.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
 await p.getByText('Outros materiais e consultor IA',{exact:true}).click();
@@ -254,8 +254,8 @@ console.log('PASS: CSS real, nomes de documentos legíveis, checkboxes dimension
 // Testa os oito passos da UI, sem gastar créditos ou usar dados pessoais reais.
 await p.getByRole('button',{name:'Central de criação',exact:true}).click();
 await p.getByRole('button',{name:'Gerar filtros',exact:true}).click();await p.getByRole('heading',{name:'Perfil de empresa e lead buscado',exact:true}).waitFor();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);
-await p.getByRole('button',{name:'02 · Obter os perfis',exact:true}).click();await p.getByLabel('Quantidade de perfis efetivamente coletados').fill('6');await p.getByRole('button',{name:'Registrar coleta',exact:true}).click();await p.getByText('Quantidade informada: 6 (a confirmar na importação).',{exact:true}).waitFor();
-await p.getByRole('button',{name:'03 · Baixar e importar a base CSV',exact:true}).click();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);
+await p.getByRole('button',{name:'02 · Obter os perfis',exact:true}).click();assert.equal(await p.getByLabel('Quantidade de perfis efetivamente coletados').count(),0);assert.equal(await p.getByRole('button',{name:'Registrar coleta',exact:true}).count(),0);await p.getByRole('button',{name:'Importar meu CSV',exact:true}).waitFor();
+await p.getByRole('button',{name:'Importar meu CSV',exact:true}).click();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);for(const titulo of ['04 · Classificar e aprovar A/B/C','05 · Gerar LIKE, conexão e M1 a M5','06 · Auditar e aprovar mensagens','07 · Preparar planilha de produção','08 · Importar resultados e melhorar']){await p.getByRole('button',{name:titulo,exact:true}).click();await p.getByRole('heading',{name:'O que falta para continuar',exact:true}).waitFor();assert.equal(await p.getByRole('button',{name:/Revisar e aprovar estratégia|Revisar e aprovar campanha|Gerar campanha|Configurar IA da empresa|Usar campanha aprovada|Revisar documentos/}).count(),1);}await p.getByRole('button',{name:'03 · Baixar e importar a base CSV',exact:true}).click();
 // Fluxo com Chromium e IndexedDB reais; IA e nuvem simuladas.
 await p.evaluate(async()=>{
  const {montarLote}=await import('/src/estrategia-lote-view.mjs');
