@@ -1,7 +1,7 @@
 name: Estratégia — homologação autenticada real
 on:
   push:
-    branches: [feature/estrategia-comercial-fundacao-20261218]
+    branches: [fix/menu-gestao-comercial-20261221]
     paths:
       - '.github/workflows/estrategia-homolog-real.yml'
       - 'tests/estrategia-homolog-real.mjs'

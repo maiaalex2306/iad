@@ -7061,19 +7061,7 @@
       '</div><div id="resposta-servidor"></div></div>';
   }
 
-  /* ---------------- Configuração, em abas ----------------
-     Doze blocos numa página só, e a pessoa rolava três telas para achar o
-     botão de sincronizar. O agrupamento é por MOTIVO de entrar aqui, não por
-     natureza técnica:
-
-       Conta e nuvem   quem eu sou, para onde sincronizo, a IA está no ar?
-       Linked Helper   a ponte inteira, do endereço aos descartados
-       Dados           trazer, levar e apagar carteira
-       O aplicativo    a versão, a instalação e o diagnóstico
-
-     A primeira é a de sincronizar porque é a que se abre todo dia. A última é
-     a de quando alguma coisa parece errada — e é a única que alguém procura
-     com pressa, então tem nome de lugar e não de assunto. */
+  /* Configuração: abas agrupadas pela finalidade operacional. */
   const ABAS_CONFIG = [
     ['nuvem', 'Conta e nuvem'],
     /* A caixa de e-mail mora aqui, e não dentro da negociação, porque ela é
