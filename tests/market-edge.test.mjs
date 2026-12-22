@@ -433,12 +433,16 @@ test('piloto de producao permite gestor autenticado com quota e pesquisa',async(
  assert.equal(aiCalls(h).length,1);
  assert.ok(h.calls.some(x=>x.url.includes('/rpc/iad_market_search_reserve')));
 });
-test('piloto de producao permite administrador autenticado, respeitando quota',async()=>{
- const h=harness({supabaseUrl:'https://drhonmdffhnwamwzynrs.supabase.co',openai:true,role:'admin'});
- const res=await h.handle(request(query));
- assert.equal(res.status,200);
- assert.equal(aiCalls(h).length,1);
- assert.ok(h.calls.some(x=>x.url.includes('/rpc/iad_market_search_reserve')));
+test('administrador só pesquisa na empresa explícita e usa a cota dela',async()=>{
+ const tenant='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const h=harness({supabaseUrl:'https://drhonmdffhnwamwzynrs.supabase.co',openai:true,role:'admin',iaConfig:{modo:'byok',tenant_id:tenant,provedor:'openai',chave:'sk-test-tenant',modelo:'gpt-5'}});
+ const res=await h.handle(request({...query,tenant_id:tenant}));
+ assert.equal(res.status,200);assert.equal(aiCalls(h).length,1);
+ assert.equal(h.calls.find(x=>x.url.includes('/rpc/iad_ia_resolver')).body.p_tenant,tenant);
+ assert.equal(h.calls.find(x=>x.url.includes('/rpc/iad_market_search_reserve')).body.p_tenant,tenant);
+ assert.equal(h.calls.find(x=>x.url.includes('/rest/v1/iad_market_research_runs')&&x.method==='POST').body.tenant_id,tenant);
+ const h2=harness({openai:true,role:'admin'});assert.equal((await h2.handle(request(query))).status,403);assert.equal(aiCalls(h2).length,0);
+ const h3=harness({openai:true,role:'gestor'});assert.equal((await h3.handle(request({...query,tenant_id:tenant}))).status,403);assert.equal(aiCalls(h3).length,0);
 });
 test('ambiente de homologacao continua permitindo papel usuario com quota',async()=>{
  const h=harness({supabaseUrl:'https://bvlfzeblpewlqhssprpv.supabase.co',openai:true,role:'usuario'});

@@ -7,7 +7,7 @@ const suite=(async function suite(src){
  const check=async(n,f)=>{try{await f();results.push({name:n,ok:true})}catch(e){results.push({name:n,ok:false,error:String(e)})}};
  function env(fail=0){
   const requests=[], ctx={usuario:{id:"u1"},tenantId:"tenant-a",filtros:{tenant:"tenant-a",usuario:"todos"}}, w={console:{warn(){},log(){},error(){}},IADStore:{contexto:()=>ctx,catalogoAtivos:()=>[{nome:"Indústria"}],dados:()=>({contas:[]})},IADPlaybook:{PAPEIS:["Operações"]}};w.window=w;
-  w.IADNuvem={conectado:()=>true,chamarFuncao:async(name,body)=>{if(body.tipo!=="segmentos")return {};requests.push(body);if(fail&&requests.length===fail)return {erro:"falha sintética"};return {itens:body.contexto.nomes.map((n,i)=>({n:i+1,segmento:"Indústria",resposta:"positiva",briefing:{analise:"Leitura "+requests.length+" / "+n,hipoteses:"Hipótese a confirmar",acao:"Confirmar contexto"},insight:"Investigar"}))};}};
+  w.IADNuvem={conectado:()=>true,contextoIA:()=>({tenant:ctx.tenantId,assinatura:JSON.stringify(ctx)}),chamarFuncao:async(name,body)=>{if(body.tipo!=="segmentos")return {};requests.push(body);if(fail&&requests.length===fail)return {erro:"falha sintética"};return {itens:body.contexto.nomes.map((n,i)=>({n:i+1,segmento:"Indústria",resposta:"positiva",briefing:{analise:"Leitura "+requests.length+" / "+n,hipoteses:"Hipótese a confirmar",acao:"Confirmar contexto"},insight:"Investigar"}))};}};
   const timer=(f,ms)=>{if(ms<10000)f();return 0};
   for(const p of ["src/lh-briefing.js","src/ia.js"])new Function("window","setTimeout","console",src[p])(w,timer,w.console);
   return {w,requests,ctx};

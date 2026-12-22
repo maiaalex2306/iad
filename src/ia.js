@@ -151,38 +151,38 @@
      porque, com dois provedores configurados, "a IA falhou" manda procurar nos
      dois lugares ao mesmo tempo. */
   let provedores = null;
+  let assinaturaVerificada=null, geracaoVerificacao=0;
+  const contextoIA=()=>Nuvem?.contextoIA?.()||{tenant:null,assinatura:null};
 
   function disponivel() {
-    return !!(Nuvem && Nuvem.conectado()) && situacao === 'ok';
+    const c=contextoIA();
+    return !!(Nuvem && Nuvem.conectado() && c.tenant) && assinaturaVerificada===c.assinatura && situacao === 'ok';
   }
 
   /* Bate na função uma vez para saber se ela está publicada. Não gasta chamada
      de IA: texto curto faz o servidor responder vazio antes de falar com o
      modelo. Resolve com true quando a resposta muda o que a tela deve mostrar. */
   function verificar() {
-    if (!Nuvem || !Nuvem.conectado()) {
-      const mudou = situacao === 'ok';
-      situacao = 'desconhecido';
-      return Promise.resolve(mudou);
+    const c=contextoIA(), antes=situacao, assinaturaAnterior=assinaturaVerificada;
+    const numero=++geracaoVerificacao;
+    const atual=()=>numero===geracaoVerificacao&&contextoIA().assinatura===c.assinatura;
+    if(assinaturaVerificada!==c.assinatura){situacao='desconhecido';ultimaFalha=null;provedores=null;assinaturaVerificada=null;}
+    if (!Nuvem || !Nuvem.conectado() || !c.tenant) {
+      situacao='desconhecido';ultimaFalha=null;provedores=null;assinaturaVerificada=null;
+      return Promise.resolve(antes!=='desconhecido'||assinaturaAnterior!==null);
     }
-    const antes = situacao;
     return Nuvem.chamarFuncao('assistente', { tipo: 'classificar', texto: '' })
       .then(function () {
-        situacao = 'ok'; ultimaFalha = null;
-        /* Só depois de a função responder: perguntar a fila de provedores a uma
-           função que não está no ar devolveria o mesmo erro duas vezes. E a
-           falha aqui não derruba nada — a fila é informação, o assistente já
-           está de pé. */
-        return Nuvem.chamarFuncao('assistente', { tipo: 'diagnostico' })
-          .then(function (r) { provedores = (r && r.provedores) || null; })
-          .catch(function () { provedores = null; });
-      })
-      .catch(function (e) {
-        /* 503 é "publicada, sem chave" — para o vendedor dá no mesmo. */
-        situacao = (e && e.status === 401) ? 'desconhecido' : 'ausente';
-        ultimaFalha = { status: (e && e.status) || 0, mensagem: (e && e.message) || '' };
-      })
-      .then(function () { return situacao !== antes; });
+        if(!atual())return;
+        situacao='ok';ultimaFalha=null;assinaturaVerificada=c.assinatura;
+        return Nuvem.chamarFuncao('assistente',{tipo:'diagnostico'})
+          .then(function(r){if(atual())provedores=(r&&r.provedores)||null;})
+          .catch(function(){if(atual())provedores=null;});
+      }).catch(function(e){
+        if(!atual())return;
+        situacao=e&&e.status===401?'desconhecido':'ausente';
+        ultimaFalha={status:e?.status||0,mensagem:e?.message||''};provedores=null;assinaturaVerificada=c.assinatura;
+      }).then(function(){return atual()&&(situacao!==antes||assinaturaAnterior!==assinaturaVerificada);});
   }
 
   /* Para o vendedor, assistente ausente é ausente e pronto: nada aparece, e
@@ -195,6 +195,9 @@
       return { situacao: 'desconhecido', titulo: 'Sem servidor',
         texto: 'Entre com a sua conta do servidor para o assistente valer.' };
     }
+    const c=contextoIA();
+    if(!c.tenant)return {situacao:'desconhecido',titulo:'Selecione uma empresa',texto:'A IA exige uma empresa específica e utiliza somente a chave própria dela.'};
+    if(assinaturaVerificada!==c.assinatura)return {situacao:'desconhecido',titulo:'Verificação pendente',texto:'Verifique a IA da empresa selecionada.'};
     if (situacao === 'ok') {
       return { situacao: 'ok', titulo: 'No ar',
         texto: 'A função respondeu. As caixas ✨ e os botões de análise aparecem.',
