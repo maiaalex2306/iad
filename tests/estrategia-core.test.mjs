@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao,reconciliarDocumento} from '../src/estrategia-core.mjs';
+import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao,reconciliarDocumento,planejarConsolidacao,prepararContextoCampanha} from '../src/estrategia-core.mjs';
 import assert from 'node:assert/strict';
 import {MLV,CHALLENGER,TESE,COREOGRAFIA,normalizar,aplicarProposta,contextoAprovado,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,SCHEMA_CONHECIMENTO,SCHEMA_CAMPANHA,parametrosJSONClaude,extrairJSONClaude,LimiteSaidaEstrategica,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,converterPropostaEstruturada,converterConhecimento,incorporarConhecimento,documentosValidados,validarCampanha,textoCampanha,MSG_IDS,POST_IDS,codigoCampanha,listarCampanhas,selecionarFontesCampanha,coberturaFonte,secaoDocumento,pesquisasLiterais,preservarPesquisasCampanha,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,unidadesLeitura,avaliarDocumento,textoInformativo,RespostaEstrategicaInvalida,converterLeituraIncremental,planejarLeitura,registrarFaixaPendente} from '../src/estrategia-core.mjs';
 test('estrutura metodológica universal',()=>{assert.deepEqual([MLV.length,CHALLENGER.length,TESE.length,COREOGRAFIA.length],[13,7,9,6]);assert.equal(Object.keys(normalizar(null).mlv).length,13);});
@@ -119,4 +119,18 @@ test('reconciliação recupera somente pendência comprovada, não apaga itens n
  const base=normalizar({conhecimento:{doc:{itens:[{...item,codigo:'C04-A2',expressao:b.trim()},{...item,codigo:''}],trechos:[{inicio:0,fim:texto.length,unidades:[{inicio:0,fim:a.length,estado:'extraida'},{inicio:a.length,fim:texto.length,estado:'pendente',justificativa:'CODIGO_SEM_FONTE (itens[1].codigo)'}]}]}}});
  const r=reconciliarDocumento(base,'doc',texto);assert.equal(r.eventos.length,1);assert.equal(r.conteudo.conhecimento.doc.itens.length,2);assert.equal(avaliarDocumento(r.conteudo,'doc',texto.length).ok,true);assert.equal(reconciliarDocumento(r.conteudo,'doc',texto).eventos.length,0);
  base.conhecimento.doc.trechos[0].unidades[1].justificativa+='; OUTRA_PENDENCIA';assert.equal(reconciliarDocumento(base,'doc',texto).eventos.length,0);
+});
+
+test('contexto compacto preserva texto manual, referências e fonte literal sem duplicação',()=>{
+ const a='Indústria paulista com produção própria.',b='Campanha de integração logística.',q='("CFO" OR "Controller")';
+ const x=normalizar({mlv:{'01':{texto:a+'\n\n'+b+'\n\nObservação manual aprovada.',estado:'A'}},conhecimento:{d:{validado:true,titulo:'MLV',itens:[{categoria:'campanha',campanha:'C01',texto:a},{categoria:'campanha',campanha:'C02',texto:b},{categoria:'pesquisa',campanha:'C01',codigo:'C01-A',texto:q,expressao:q}]}}});
+ const before=JSON.stringify(x),r=prepararContextoCampanha(x,'C01'),bloco=r.estrategia.mlv['01'];
+ assert.equal(bloco.texto,'Observação manual aprovada.');assert.equal(bloco.referencias.length,1);assert.equal(bloco.paragrafos_de_outros_escopos,1);assert.ok(r.fontes[0].itens.some(i=>i.texto===q&&i.codigo==='C01-A'));assert.ok(!r.fontes[0].itens.some(i=>i.texto===b));assert.equal(JSON.stringify(x),before);
+});
+test('planejamento de consolidação limita tamanho de cada lote e preserva bloco isolado grande como pendência',()=>{
+ const items=['01','02','03'].flatMap(id=>[0,1].map(n=>({categoria:'fato',tema:'Tema '+id,texto:('Informação '+id+n+' ').repeat(600),tipo:'hipotese',destinos:['mlv:'+id],evidencias:[{documento:'d',trecho:'Fonte comprovada'}]})));
+ const base=normalizar({conhecimento:{d:{titulo:'Ata',itens:items}}}),dest=['mlv:01','mlv:02','mlv:03'];
+ const single=JSON.stringify({metodologia:METODOLOGIA_ACR,blocos:prepararConsolidacao(base,[dest[0]]).blocos}).length;
+ const plano=planejarConsolidacao(base,dest,single+1000);assert.deepEqual(plano.lotes,dest.map(x=>[x]));assert.deepEqual(plano.pendencias,[]);
+ assert.deepEqual(planejarConsolidacao(base,dest,100).pendencias,dest);
 });
