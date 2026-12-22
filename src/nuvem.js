@@ -2893,6 +2893,7 @@
       if(p.order)q.set('order',p.order);
       if(p.offset)q.set('offset',String(Math.max(0,Number(p.offset)||0)));
       for(const k of ['id','hash_texto','estado','tipo','revisao','documento_id','briefing_id'])if(p[k]!=null)q.set(k,'eq.'+String(p[k]));
+      if(p.tabela==='acoes'&&p.editorial_briefing){q.set('conteudo->>briefing_id','eq.'+String(p.editorial_briefing));q.set('conteudo->>editorial_v','eq.1');}if(p.tabela==='acoes'&&p.sem_editorial)q.set('conteudo->>editorial_v','is.null');
       return estrategiaHttp('/rest/v1/'+tabela+'?'+q);
     }
     if(op==='inserir'){
