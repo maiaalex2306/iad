@@ -105,7 +105,7 @@ const obj = x => x && typeof x==='object' && !Array.isArray(x) ? x : {};
 const str = (x,n=5000) => typeof x==='string'?x.trim().slice(0,n):'';
 export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
- const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000)};
+ const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000),sintese:str(x.sintese,80)};
 }
 // Mantém o cursor legado e checkpoints independentes por documento.
 function cursorValido(x){
@@ -147,7 +147,17 @@ const schemaStr={type:'string'};
 const schemaObj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 
 // Consolidação interdocumental com referências do inventário.
-export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr}})}});
+export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr},irrelevantes:{type:'array',items:schemaStr}})}});
+// Identidade de conteúdo para evitar chamadas redundantes; não é controle de segurança.
+function assinaturaSintese(itens){let h=2166136261;for(const ch of JSON.stringify(itens)){h=Math.imul(h^ch.charCodeAt(0),16777619);}return 'acr2:'+(h>>>0).toString(16);}
+export function estadoEstrategico(b){
+ if(b.estado==='N')return 'Não aplicável';
+ if(!b.texto)return 'Não preenchido';
+ if(b.pendencia)return 'Informação necessária';
+ if(['A','AJ'].includes(b.estado))return 'Validado';
+ if(!b.sintese&&b.evidencias?.length&&b.texto.length>1400)return 'A sintetizar';
+ return 'A revisar';
+}
 export function prepararConsolidacao(base,destinos){
  const s=normalizar(base),retirados=new Set(s.documentos_removidos),blocos=[],fontes={};
  for(const destino of [...new Set(Array.isArray(destinos)?destinos:[])]){
@@ -163,7 +173,11 @@ export function prepararConsolidacao(base,destinos){
     fontes[chave]={tipo:it.tipo,evidencias:it.evidencias.filter(ev=>ev.documento===doc)};
    }
   }
-  if(itens.length)blocos.push({destino,atual:antigo.texto,pendencia_atual:antigo.pendencia,itens});
+  if(itens.length){
+   const assinatura=assinaturaSintese(itens);
+   if(antigo.sintese===assinatura)continue;
+   blocos.push({destino,atual:antigo.texto,pendencia_atual:antigo.pendencia,itens,assinatura});
+  }
  }
  return {blocos,fontes};
 }
@@ -188,13 +202,13 @@ export function aplicarConsolidacao(base,preparado,resposta){
   const [g,id]=p.destino.split(':'),b=s[g][id];
   if(b.estado!=='P'||(b.texto&&!b.evidencias.length))continue;
   const matches=resposta.blocos.filter(r=>r?.destino===p.destino),r=matches[0];
-  const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]);
-  if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>20000||!TIPOS.includes(r.tipo)||[...esperados].some(k=>!ids.has(k))||[...ids].some(k=>!esperados.has(k))){
+  const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]),irrelevantes=new Set(Array.isArray(r?.irrelevantes)?r.irrelevantes:[]);
+  if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>1400||!TIPOS.includes(r.tipo)||!ids.size||[...esperados].some(k=>!ids.has(k)&&!irrelevantes.has(k))||[...ids].some(k=>!esperados.has(k)||irrelevantes.has(k))||[...irrelevantes].some(k=>!esperados.has(k))){
    pendencias.push(p.destino+': síntese sem cobertura de todas as fontes; conteúdo anterior preservado.');continue;
   }
   const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
   const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
-  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:[b.pendencia,r.pendencia].filter(Boolean).join(' | '),evidencias:[...ev.values()]});confirmados.push(p.destino);
+  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:r.pendencia,evidencias:[...ev.values()],sintese:p.assinatura});confirmados.push(p.destino);
  }
  return {conteudo:s,confirmados,pendencias};
 }
@@ -482,7 +496,9 @@ export function removerDocumentoAtivo(base,id){
  for(const t of s.teses)if(t.evidencias.some(ev=>ev.documento===id))t.estado='P';
  return s;
 }
-export function restaurarDocumentoAtivo(base,id){const s=normalizar(base);s.documentos_removidos=s.documentos_removidos.filter(x=>x!==id);return s;}
+export function restaurarDocumentoAtivo(base,id){const s=normalizar(base);s.documentos_removidos=s.documentos_removidos.filter(x=>x!==id);return reconciliarAvisosFontes(s);}
+export function reconciliarAvisosFontes(base){const s=normalizar(base);if(s.documentos_removidos.length)return s;for(const g of ['mlv','challenger'])for(const b of Object.values(s[g]))if(b.pendencia==='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.'&&b.evidencias.length&&b.evidencias.every(ev=>s.processamento.documentos[ev.documento]?.completo&&s.conhecimento[ev.documento])){b.pendencia='';b.sintese='';}return s;}
+export function campanhasPlanejadas(base){const s=normalizar(base);return catalogoCampanhas(Object.fromEntries(Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id))));}
 export function documentosValidados(x){const s=normalizar(x);return Object.fromEntries(Object.entries(s.conhecimento).filter(([id,d])=>d.validado&&!s.documentos_removidos.includes(id)));}
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
 // à campanha sem depender de similaridade de nomes ou da posição no documento.
@@ -761,6 +777,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  for(const grupo of ['mlv','challenger'])for(const id of Object.keys(out[grupo])){
  const novo=p[grupo][id],antigo=out[grupo][id];
  if(!novo.texto || novo.texto===antigo.texto)continue;
+ if(proposta.extracao&&antigo.texto&&!antigo.evidencias.length)continue; // edição manual permanece; novo material fica no inventário
  novo.evidencias=novo.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
  if(['fato','decisao'].includes(novo.tipo)&&!novo.evidencias.length)novo.tipo='hipotese';
  // Extrações incrementais não apagam o conteúdo anterior nem suas fontes.

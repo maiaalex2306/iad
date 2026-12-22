@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao,reconciliarDocumento,planejarConsolidacao,prepararContextoCampanha} from '../src/estrategia-core.mjs';
+import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao,reconciliarDocumento,planejarConsolidacao,prepararContextoCampanha,estadoEstrategico,reconciliarAvisosFontes,campanhasPlanejadas} from '../src/estrategia-core.mjs';
 import assert from 'node:assert/strict';
 import {MLV,CHALLENGER,TESE,COREOGRAFIA,normalizar,aplicarProposta,contextoAprovado,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,SCHEMA_CONHECIMENTO,SCHEMA_CAMPANHA,parametrosJSONClaude,extrairJSONClaude,LimiteSaidaEstrategica,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,converterPropostaEstruturada,converterConhecimento,incorporarConhecimento,documentosValidados,validarCampanha,textoCampanha,MSG_IDS,POST_IDS,codigoCampanha,listarCampanhas,selecionarFontesCampanha,coberturaFonte,secaoDocumento,pesquisasLiterais,preservarPesquisasCampanha,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,unidadesLeitura,avaliarDocumento,textoInformativo,RespostaEstrategicaInvalida,converterLeituraIncremental,planejarLeitura,registrarFaixaPendente} from '../src/estrategia-core.mjs';
 test('estrutura metodológica universal',()=>{assert.deepEqual([MLV.length,CHALLENGER.length,TESE.length,COREOGRAFIA.length],[13,7,9,6]);assert.equal(Object.keys(normalizar(null).mlv).length,13);});
@@ -134,3 +134,14 @@ test('planejamento de consolidação limita tamanho de cada lote e preserva bloc
  const plano=planejarConsolidacao(base,dest,single+1000);assert.deepEqual(plano.lotes,dest.map(x=>[x]));assert.deepEqual(plano.pendencias,[]);
  assert.deepEqual(planejarConsolidacao(base,dest,100).pendencias,dest);
 });
+
+test('síntese distingue informação pertinente e inventário, limita extensão e evita repetição',()=>{
+ const item=(txt,categoria)=>({categoria,tema:'Mercado',texto:txt,tipo:'decisao',destinos:['mlv:01'],evidencias:[{documento:'a',trecho:txt}]});
+ const b=normalizar({conhecimento:{a:{titulo:'Ata',itens:[item('Indústria paulista','decisao'),item('MSG-01 deve agradecer','mensagem')]}}});
+ const p=prepararConsolidacao(b,['mlv:01']);
+ const raw={blocos:[{destino:'mlv:01',texto:'Indústria paulista',tipo:'decisao',pendencia:'',origens:['a:0'],irrelevantes:['a:1']}]};
+ const r=aplicarConsolidacao(b,p,raw);assert.deepEqual(r.confirmados,['mlv:01']);assert.equal(r.conteudo.conhecimento.a.itens.length,2);assert.equal(estadoEstrategico(r.conteudo.mlv['01']),'A revisar');assert.equal(prepararConsolidacao(r.conteudo,['mlv:01']).blocos.length,0);
+ raw.blocos[0].texto='x'.repeat(1401);assert.equal(aplicarConsolidacao(b,p,raw).confirmados.length,0);
+ raw.blocos[0].texto='Indústria paulista';raw.blocos[0].irrelevantes=['a:0','a:1'];assert.equal(aplicarConsolidacao(b,p,raw).confirmados.length,0);
+});
+test('estados gerenciais distinguem conteúdo, lacuna e validação',()=>{assert.equal(estadoEstrategico({estado:'P',texto:''}),'Não preenchido');assert.equal(estadoEstrategico({estado:'P',texto:'Mercado',pendencia:'Confirmar região'}),'Informação necessária');assert.equal(estadoEstrategico({estado:'A',texto:'Mercado'}),'Validado');});
