@@ -998,6 +998,8 @@ export function validarPostEditorial(texto,plano,outros=[]){
  if(outros.some(x=>norm(x)===norm(t)))problemas.push('Texto integral repetido em outro post.');
  return {ok:!problemas.length,caracteres,hashtags:tags.length,problemas,avisos:linhas.filter(x=>x.length>350).length?['Confira os parágrafos longos.']:[]};
 }
+/** @param {any} a @param {any} briefing
+ * @param {string|null} [planoId] @param {string|null} [tipo] */
 export function registroEditorial(a,briefing,planoId=null,tipo=null){
  const v=a?.conteudo;return !!(a?.tipo==='post'&&v?.editorial_v===EDITORIAL_V&&v.briefing_id===briefing?.id&&v.campanha_id===briefing?.conteudo?.campanha_id&&Number(a.revisao)===Number(briefing?.revisao)&&(planoId===null||v.plano_id===planoId)&&(!tipo||v.editorial_tipo===tipo));
 }
