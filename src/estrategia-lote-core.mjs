@@ -20,7 +20,9 @@ export function importarLote(texto){
   seen.add(found.profile);
   const read=(k,n)=>fields[k]>=0?val(cells[fields[k]],n):'';
   const interacaoIndex=header.findIndex(h=>['interacaoreal','interacao','comentariodolead','comentariolead'].includes(normalizeHeader(h)));
-  const contexto=val(header.map((h,j)=>h+': '+cells[j]).join('\n'),3500);
+  // Somente campos profissionais pertinentes entram no contexto da IA.
+  const pertinentes=/^(nome|name|fullname|firstname|lastname|cargo|funcao|jobtitle|position|headline|role|empresa|company|companyname|organizacao|account|industry|setor|segmento|localizacao|location|city|cidade|state|estado|country|pais|porte|employees|headcount|tamanhodaempresa|companysize|erp|tecnologia|technology|resumoperfil|about|summary|descricao|evidencia|evidencias|contexto|observacoesprofissionais|website|site|posttexto|postcontent|interacaoreal|interacao|comentariolead|comentariodolead)$/;
+  const contexto=val(header.flatMap((h,j)=>pertinentes.test(normalizeHeader(h))?[h+': '+cells[j]]:[]).join('\n'),3500);
   leads.push({linha,id:String(linha),perfil:found.profile,nome:read('nome',160),empresa:read('empresa',240),cargo:read('cargo',240),contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
@@ -50,13 +52,13 @@ export function prontoParaProducao(r){
 }
 export function indicadoresLote(rows){
  const c=Object.fromEntries(CLASSES_LOTE.map(k=>[k,0]));let semClassificacao=0,base=0,gerados=0,auditados=0,prontos=0,aprovados=0;
- for(const r of rows){const k=r.classificacao?.classe;if(k in c)c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
+ for(const r of rows){const k=r.classificacao?.classe;if(Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
  return {...c,semClassificacao,base,gerados,auditados,prontos,aprovados,total:rows.length};
 }
 const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
- const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO']);
+ const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const extras=tipo==='producao'?[...baseHeaders,...msgHeaders]:baseHeaders;
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
  const used=new Set(meta.header.map(normalizeHeader));const names=extras.map(n=>{let h=n,i=1;while(used.has(normalizeHeader(h)))h=n+'_'+(++i);used.add(normalizeHeader(h));return h;});
@@ -65,7 +67,7 @@ export function exportarLote(meta,rows,tipo){
  const lines=[[...meta.header,...names].map(csvCell).join(',')];
  for(const r of selecionados){
   const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao.classe,r.classificacao.score,r.classificacao.justificativa];
-  if(tipo==='producao')for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao);}
+  if(tipo==='producao')for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao,m.estado);}
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
  return '\ufeff'+lines.join('\r\n')+'\r\n';

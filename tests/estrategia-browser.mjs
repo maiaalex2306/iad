@@ -224,6 +224,30 @@ for(const width of [1366,1024,390]){
 }
 await p.setViewportSize({width:1366,height:850});
 console.log('PASS: CSS real, nomes de documentos legíveis, checkboxes dimensionados, sem sobreposição/overflow em 1366, 1024 e 390 px.');
+// Fluxo de lote com Chromium e IndexedDB reais, IA simulada e revisão humana.
+await p.evaluate(async()=>{
+ const {montarLote}=await import('/src/estrategia-lote-view.mjs');
+ const {MSG_IDS}=await import('/src/estrategia-core.mjs');
+ const raiz=document.createElement('section');raiz.id='qa-lote';document.getElementById('iad-estrategia-root').append(raiz);
+ window.qaLoteChamadas=[];await montarLote({root:raiz,usuario:{id:'qa-g',tenantId:'qa-t'},briefing:{id:'qa-briefing',revisao:1,conteudo:{campanha_id:'C01'}},valido:()=>true,etapa:'resultados',ia:async pedido=>{qaLoteChamadas.push(pedido.acao);return {briefing_id:'qa-briefing',revisao:1,conteudo:{itens:pedido.leads.map(l=>pedido.acao==='classificar_lote'?{id:l.id,classe:'A',score:'',justificativa:'Direção industrial comprovada no CSV',evidencias:[l.cargo]}:pedido.acao==='mensagens_lote'?{id:l.id,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'pendente':'rascunho',texto:id==='MSG-LIKE'?'':'Mensagem específica '+l.nome+' '+id,condicao:'Usar apenas quando condição confirmada'}))}:{id:l.id,estado:'apto',problemas:[]})}};}});
+});
+const lote=p.locator('#qa-lote');p.on('dialog',dialog=>dialog.accept());
+await lote.getByLabel('Importar CSV de leads').setInputFiles({name:'qa.csv',mimeType:'text/csv',buffer:Buffer.from('profileUrl,nome,cargo,empresa\nhttps://www.linkedin.com/in/qa-lead/,Ana,Diretora,Empresa QA\n')});
+await lote.getByText('qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
+await lote.getByRole('button',{name:'Classificar leads pendentes',exact:true}).click();
+await lote.getByRole('button',{name:'Aprovar base A/B/C',exact:true}).click();
+await lote.getByRole('button',{name:'Gerar mensagens pendentes',exact:true}).click();
+await lote.getByText('Ana · Empresa QA · A',{exact:true}).click();
+await lote.getByRole('button',{name:'Confirmar LIKE não aplicável',exact:true}).click();
+await lote.getByRole('button',{name:'Auditar mensagens pendentes',exact:true}).click();
+await lote.getByRole('button',{name:'Aprovar mensagens aptas',exact:true}).click();
+const downloadLote=p.waitForEvent('download');await lote.getByRole('button',{name:'Baixar planilha final',exact:true}).click();const finalCsv=await readFile(await (await downloadLote).path(),'utf8');assert.match(finalCsv,/Mensagem específica Ana MSG-05/);assert.match(finalCsv,/nao_aplicavel/);
+await lote.getByLabel('Importar CSV de retorno').setInputFiles({name:'retorno.csv',mimeType:'text/csv',buffer:Buffer.from('profileUrl,event\nhttps://www.linkedin.com/in/qa-lead/,reply\n')});
+await lote.getByText('Retorno retorno.csv: 1/1 registros conciliados; 1 perfis únicos; 0 sem correspondência.',{exact:true}).waitFor();
+assert.deepEqual(await p.evaluate(()=>qaLoteChamadas),['classificar_lote','mensagens_lote','auditar_lote']);
+await lote.getByRole('button',{name:'Limpar lote local',exact:true}).click();
+await lote.getByLabel('Importar CSV de leads').waitFor();
+console.log('PASS: CSV real, classificação, aprovação, mensagens, auditoria, exportação e retorno com IndexedDB real e IA simulada.');
 assert.deepEqual(errors,[]);
 console.log('PASS: sem BYOK, zero chamadas de IA; atas, indicadores e rascunhos disponíveis.');
 console.log('PASS: Chromium real, serviços simulados; ata, MLV, aprovação, criação, proteção XSS.');
