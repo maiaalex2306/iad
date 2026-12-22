@@ -2354,7 +2354,7 @@
       if(!tenant||!usuario||conexoes.size>1||listaCruaComRepetidos.some(l=>l._tenantLH&&l._tenantLH!==tenant))throw Error('Empresa ou conexão LH divergente.');
       espera.querySelector('h2').textContent='Conferindo importações anteriores…';
       const r=await prepararEntregasLH(listaCruaComRepetidos,{tenant,usuario,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,conexao:conexoes.values().next().value||null},ativo);
-      if(!ativo())return;
+      if(!ativo())throw Error('Importação cancelada ou sessão alterada.');
       listaCruaComRepetidos=r.lista;
       if(r.confirmados)avisoRecibos=r.confirmados+' entrega(s) já gravada(s) — sem nova análise de IA. '+(r.baixaPendente?'Baixa na ponte ainda não confirmada.':'Baixa confirmada na ponte.');
       if(!listaCruaComRepetidos.length){espera.close();espera.remove();alert(avisoRecibos||'Nenhuma entrega nova para importar.');return;}
@@ -2515,6 +2515,7 @@
     __idsDosLeads: function (lista) { return idsDosLeads(lista); },
     __processarLoteLH: function(escolhas,origem){return processarLoteLH(escolhas,origem);},
     __prepararEntregasLH: prepararEntregasLH,
+    __janelaDeEsperaLH: janelaDeEspera,
     __contaCandidata: function (lead) { return contaCandidata(lead); },
     __contaJaExistente: function (lead) { return contaJaExistente(lead); },
     __oportunidadeJaExistente: function (contaId, lead) { return oportunidadeJaExistente(contaId, lead); },
