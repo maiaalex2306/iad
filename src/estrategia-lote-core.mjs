@@ -19,11 +19,15 @@ export function importarLote(texto){
   if(seen.has(found.profile)){duplicados++;problemas.push({linha,motivo:'Perfil duplicado'});continue;}
   seen.add(found.profile);
   const read=(k,n)=>fields[k]>=0?val(cells[fields[k]],n):'';
+  const field=(keys,n)=>{for(const k of keys){const j=header.findIndex(h=>normalizeHeader(h)===k);if(j>=0&&val(cells[j],n))return val(cells[j],n);}return '';};
+  const nome=field(['fullname','nomecompleto','name','nome'],160)||val([field(['customfirstname','originalfirstname','firstname'],80),field(['customlastname','originallastname','lastname'],80)].filter(Boolean).join(' '),160)||read('nome',160);
+  const empresa=field(['currentcompany','companyname','empresa','company'],240)||read('empresa',240);
+  const cargo=field(['currentcompanyposition','jobtitle','cargo','position'],240)||read('cargo',240);
   const interacaoIndex=header.findIndex(h=>['interacaoreal','interacao','comentariodolead','comentariolead'].includes(normalizeHeader(h)));
   // Somente campos profissionais pertinentes entram no contexto da IA.
-  const pertinentes=/^(nome|name|fullname|firstname|lastname|cargo|funcao|jobtitle|position|headline|role|empresa|company|companyname|organizacao|account|industry|setor|segmento|localizacao|location|city|cidade|state|estado|country|pais|porte|employees|headcount|tamanhodaempresa|companysize|erp|tecnologia|technology|resumoperfil|about|summary|descricao|evidencia|evidencias|contexto|observacoesprofissionais|website|site|posttexto|postcontent|interacaoreal|interacao|comentariolead|comentariodolead)$/;
+  const pertinentes=/^(nome|name|fullname|nomecompleto|firstname|lastname|customfirstname|customlastname|originalfirstname|originallastname|currentcompany|currentcompanyposition|locationname|staffcount|staffcountrangestart|staffcountrangeend|cargo|funcao|jobtitle|position|headline|role|empresa|company|companyname|organizacao|account|industry|setor|segmento|localizacao|location|city|cidade|state|estado|country|pais|porte|employees|headcount|tamanhodaempresa|companysize|erp|tecnologia|technology|resumoperfil|about|summary|descricao|evidencia|evidencias|contexto|observacoesprofissionais|website|site|posttexto|postcontent|interacaoreal|interacao|comentariolead|comentariodolead)$/;
   const contexto=val(header.flatMap((h,j)=>pertinentes.test(normalizeHeader(h))?[h+': '+cells[j]]:[]).join('\n'),3500);
-  leads.push({linha,id:String(linha),perfil:found.profile,nome:read('nome',160),empresa:read('empresa',240),cargo:read('cargo',240),contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
+  leads.push({linha,id:String(linha),perfil:found.profile,nome,empresa,cargo,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
 }
@@ -79,5 +83,29 @@ export function conciliarRetorno(texto,rows){
  const header=csv[0],fields=columnsFromCsvHeader(header),byPerfil=new Map(rows.map(r=>[r.perfil,r]));
  const resultados=[];let semCorrespondencia=0;
  for(const cells of csv.slice(1)){const p=findLinkedInProfileInCells(cells,fields);const r=byPerfil.get(p.profile);if(!r){semCorrespondencia++;continue;}resultados.push({id:r.id,perfil:r.perfil,classe:r.classificacao?.classe||'',campos:header.map((h,i)=>({campo:h,valor:cells[i]||''}))});}
- return {total:csv.length-1,conciliados:resultados.length,perfisUnicos:new Set(resultados.map(r=>r.id)).size,semCorrespondencia,resultados};
+ return {total:csv.length-1,conciliados:resultados.length,perfisUnicos:new Set(resultados.map(r=>r.id)).size,semCorrespondencia,resultados,indicadores:indicadoresRetorno(header,resultados)};
+}
+
+// Arquivo de campos personalizados, separado do CSV original com checksum.
+// Referência: https://support.linkedhelper.com/hc/en-us/articles/9035773558034-Custom-template-variables-plug-in
+export function exportarCamposLH(rows){
+ const chaves=['cs_msg_like','cs_msg_conecta','cs_m1','cs_m2','cs_m3','cs_m4','cs_m5'];
+ const aprovados=rows.filter(r=>r.aprovacao&&prontoParaProducao(r));
+ if(!aprovados.length)throw Error('Nenhum lead aprovado para exportar.');
+ return '\ufeff'+[['profile_url',...chaves],...aprovados.map(r=>[r.perfil,...MSG_IDS.map(id=>r.mensagens.find(m=>m.id===id).texto)])].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+}
+// Campos explicitamente documentados do LH. Contagens de evidências no arquivo,
+// nunca taxas de campanha total se a exportação não provar o denominador.
+export function indicadoresRetorno(header,resultados){
+ const fields=header.map(normalizeHeader);
+ const specs={convites:['inviteddate','inviteddateiso'],mensagens:['message1text','message1sendat','message1sendatiso'],respostas:['repliedmessage1text','repliedmessage1sendat','repliedmessage1sendatiso']};
+ const out={};
+ for(const [key,names] of Object.entries(specs)){
+  const disponivel=names.some(n=>fields.includes(n)),ids=new Set(),porClasse={A:new Set(),B:new Set(),C:new Set()};
+  if(disponivel)for(const r of resultados)if(r.campos.some(c=>names.includes(normalizeHeader(c.campo))&&String(c.valor||'').trim())){
+    ids.add(r.id);if(Object.hasOwn(porClasse,r.classe))porClasse[r.classe].add(r.id);
+  }
+  out[key]={disponivel,perfis:disponivel?ids.size:null,porClasse:disponivel?Object.fromEntries(Object.entries(porClasse).map(([k,v])=>[k,v.size])):null};
+ }
+ return out;
 }
