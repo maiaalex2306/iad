@@ -104,7 +104,7 @@ try{
  const second=await login(origin,g2);const p2=second.page;await p2.locator('nav.tabs a[href="#/estrategia"]').click({timeout:45000});const a2=p2.locator('#iad-estrategia-root');const b2=name=>a2.getByRole('button',{name,exact:true});
  await b2('Central de criação').click();await a2.getByText('Briefing aprovado na revisão vigente',{exact:true}).waitFor({timeout:45000});await b2('03 · Baixar e importar a base CSV').click();await a2.getByLabel('Importar CSV de leads').waitFor();
  p2.on('dialog',d=>d.accept());await a2.getByText('Cópias compartilhadas na empresa',{exact:true}).click();await b2('Consultar cópias da empresa').click();await a2.getByText('1 cópia(s) disponível(is) para este briefing.',{exact:true}).waitFor({timeout:45000});
- const details=a2.locator('details').filter({has:a2.getByText('Cópias compartilhadas na empresa',{exact:true})});if(!await details.evaluate(n=>n.open))await details.locator('summary').click();
+ const details=a2.getByText('Cópias compartilhadas na empresa',{exact:true}).locator('..');if(!await details.evaluate(n=>n.open))await details.locator('summary').click();
  await b2('Recuperar cópia selecionada').click();await a2.getByText('Cópia recuperada integralmente; versão original preservada na empresa.',{exact:true}).waitFor({timeout:60000});await a2.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();assert.equal(await b2('Aprovar base A/B/C').isEnabled(),false);
  await second.context.close();pass('copia privada imutavel e recuperacao em outro gestor',{linhas:cp.manifesto.linhas,partes:cp.manifesto.partes.length,sha256:cp.sha256});
  await button('Limpar lote local').click();await area.getByLabel('Importar CSV de leads').waitFor();
