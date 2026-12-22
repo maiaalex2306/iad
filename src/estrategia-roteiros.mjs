@@ -89,12 +89,13 @@ export function tituloCampanha(id,titulo){const t=String(titulo||id),k=String(id
 
 // Prévia determinística a partir dos dados já analisados; nunca inventa
 // região, porte ou ERP. Rascunhos são explicitamente não aprovados.
-export function filtrosSalesNavigator(base,alvo,briefing){
+export function filtrosSalesNavigator(base,alvo,briefing,somenteValidados=false){
  const id=codigoCampanha(alvo),s=normalizar(base),itens=[];
  for(const [doc,d] of Object.entries(s.conhecimento)){
-  if(s.documentos_removidos.includes(doc))continue;
+  if(s.documentos_removidos.includes(doc)||somenteValidados&&!d.validado)continue;
   for(const v of d.itens||[]){
    const esc=String(v.campanha||''),ids=[...new Set(esc.toUpperCase().match(/\bC\d{2,4}\b/g)||[])],codigo=String(v.codigo||'').toUpperCase();
+   const codigoExplicito=codigo.match(/^(C\d{2,4})(?:[-_]|$)/)?.[1];if(codigoExplicito&&codigoExplicito!==id)continue;
    if(ids.length===1&&codigoCampanha(esc)===id||!ids.length&&v.categoria==='pesquisa'&&/^MASTER[-_]/.test(codigo)||/^(?:geral|todas?|todos|regras universais)(?:\s*\([^)]*\))?$/i.test(esc)&&['icp','regra'].includes(v.categoria))itens.push({...v,fonte:d.titulo,validado:!!d.validado});
   }
  }

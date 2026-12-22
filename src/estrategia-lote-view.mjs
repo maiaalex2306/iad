@@ -3,7 +3,7 @@ import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,addLeadBatch,pageOf,putLead,deleteCampaign,recuperarCopiaLocal} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,LOTE_TAMANHOS} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,assinaturaProducao,respostasConferidas} from './estrategia-lote-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
@@ -38,9 +38,9 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
  };
  const gravarMeta=async m=>{alive();await saveMeta(db,scope,m);meta=m;};
  const exportar=async(tipo)=>{
-  const q=qualidadeGlobal(rows);if(!qualidadeRevisada(q,meta.qualidade))throw Error('Revise as repetições do lote antes de exportar.');if(meta.producao?.assinatura!==await hashBytes(new TextEncoder().encode(assinaturaProducao(meta,rows))))throw Error('Confira e aprove a planilha final desta versão antes de exportar.');
+  const q=qualidadeGlobal(rows);if(!qualidadeRevisada(q,meta.qualidade))throw Error('Revise as repetições do lote antes de exportar.');
   const texto=tipo==='lh'?exportarCamposLH(rows):exportarLote(meta,rows,'producao');
-  const hash=await hashBytes(new TextEncoder().encode(texto));
+  const hash=await hashBytes(new TextEncoder().encode(texto));if(meta.producao?.hashes?.[tipo]!==hash)throw Error('Confira e aprove a planilha final desta versão antes de exportar.');
   const coorte=coorteExportada(meta,rows,tipo,hash,usuario.id);
   await gravarMeta(registrarCoorte(meta,coorte));exportacaoEscolhida=coorte.id;
   baixar(meta.campanhaId+'-'+(tipo==='lh'?'campos-LH':'producao-auditoria')+'.csv',texto);inform('Exportação registrada com SHA-256 e perfis aprovados.');
@@ -97,7 +97,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   if(etapa==='mensagens'){
    root.append(e('h4','Jornada Challenger — sete diretrizes'),...JORNADA_MENSAGENS.map(([id,t,d])=>e('p',id+' · '+t+' — '+d)));
    const ids=meta.amostra?.ids||[],assinatura=assinaturaAmostra(rows,ids);
-   add('Gerar 5 exemplos',async()=>{const atuais=selecionarAmostra(rows);if(!atuais.length)throw Error('Aprove a base A/B/C primeiro.');const escolhidos=meta.amostra?.ids?.every(id=>atuais.includes(id))?meta.amostra.ids:atuais;await gravarMeta({...meta,amostra:{ids:escolhidos,aprovacao:null}});await processar('mensagens_lote',escolhidos);},'Amostra A/A, B/B, C quando disponíveis; completa com as outras classes. Se houver menos de cinco, usa todos.',!m.base||aprovAmostra);
+   add('Gerar 5 exemplos',async()=>{const atuais=selecionarAmostra(rows);if(!atuais.length)throw Error('Aprove a base A/B/C primeiro.');const escolhidos=meta.amostra?.ids?.length===atuais.length&&meta.amostra.ids.every(id=>atuais.includes(id))?meta.amostra.ids:atuais;await gravarMeta({...meta,amostra:{ids:escolhidos,aprovacao:null}});await processar('mensagens_lote',escolhidos);},'Amostra A/A, B/B, C quando disponíveis; completa com as outras classes. Se houver menos de cinco, usa todos.',!m.base||aprovAmostra);
    add('Aprovar amostra',async()=>{const sig=assinaturaAmostra(rows,meta.amostra?.ids);if(!sig)throw Error('Amostra incompleta.');if(!confirm('Confirma que revisou as mensagens da amostra? A geração em massa ainda é uma ação separada.'))return;await gravarMeta({...meta,amostra:{...meta.amostra,aprovacao:{assinatura:sig,autor:usuario.id,data:new Date().toISOString()}}});inform('Amostra aprovada. Geração em massa liberada.');},'A aprovação depende dos textos e contexto exatos; edição posterior invalida a amostra.',!assinatura||aprovAmostra);
    root.append(e('p',aprovAmostra?'Amostra aprovada — geração em massa liberada.':ids.length?ids.length+' exemplos selecionados. Revise todos antes de aprovar.':'Gere primeiro até cinco exemplos representativos.','es-delivery'));
   }
@@ -118,7 +118,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   if(etapa==='auditoria'){const redacao=rows.filter(r=>r.mensagens).flatMap(r=>verificarRedacao(r).map(v=>({...v,idLead:r.id})));root.append(e('p','Controle de redação: '+redacao.length+' mensagens com pontos de conferência. Os avisos de faixa, CTA e parágrafo não substituem a auditoria semântica.'));for(const r of redacao.slice(0,20))root.append(e('p','Linha '+r.idLead+' · '+r.id+' · '+r.caracteres+' caracteres · '+r.avisos.join(' | '),'small muted'));}
   if(etapa==='producao'){
    root.append(e('h4','Conferência final'),e('p',m.aprovados+' leads aptos e aprovados · '+(m.total-m.aprovados)+' fora da exportação. Colunas originais preservadas; M1–M5 antigas são identificadas como legado. CSV de campos personalizados separado do arquivo de auditoria.'),e('p','A compatibilidade é estrutural. Valide o mapeamento e a execução na ferramenta externa; o IaD não envia mensagens.'));
-   add('Aprovar planilha final',async()=>{if(!qualidadeRevisada(qualidadeGlobal(rows),meta.qualidade))throw Error('Revise a auditoria global primeiro.');exportarLote(meta,rows,'producao');exportarCamposLH(rows);if(!confirm('Confirma a planilha final com os leads efetivamente aprovados?'))return;await gravarMeta({...meta,producao:{assinatura:await hashBytes(new TextEncoder().encode(assinaturaProducao(meta,rows))),autor:usuario.id,data:new Date().toISOString()}});inform('Planilha final conferida e aprovada.');},'Confere a estrutura dos dois formatos e registra a versão exata da produção.',!m.aprovados||!globalOK);
+   add('Aprovar planilha final',async()=>{if(!qualidadeRevisada(qualidadeGlobal(rows),meta.qualidade))throw Error('Revise a auditoria global primeiro.');const auditoria=await hashBytes(new TextEncoder().encode(exportarLote(meta,rows,'producao'))),lh=await hashBytes(new TextEncoder().encode(exportarCamposLH(rows)));if(!confirm('Confirma a planilha final com os leads efetivamente aprovados?'))return;await gravarMeta({...meta,producao:{hashes:{auditoria,lh},autor:usuario.id,data:new Date().toISOString()}});inform('Planilha final conferida e aprovada.');},'Confere a estrutura dos dois formatos e registra a versão exata da produção.',!m.aprovados||!globalOK);
    if(meta.producao)root.append(e('p','Aprovação registrada. Alterações nos leads aprovados exigem nova aprovação antes de baixar.'));
   }
   add('Baixar planilha final',()=>exportar('auditoria'),'Planilha de auditoria com campos, estados e condições. Não reimporte como CSV original do LH com checksum.',!m.aprovados||!globalOK||!meta.producao);
