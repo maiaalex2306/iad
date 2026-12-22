@@ -210,6 +210,33 @@ for(const aba of ['Atas e conhecimento','MLV Canvas','Challenger Sales','Visão 
  assert.deepEqual(semAjuda,[],aba+' controles sem ajuda');
 }
 assert.equal(await p.evaluate(()=>window.iaChamadas),0);
+// Testa as oito abas com a paleta institucional real, nos dois temas e três larguras.
+const abasVisuais=['Atas e conhecimento','MLV Canvas','Challenger Sales','Visão estratégica','Central de criação','Radar estratégico','Prospecção e pipeline','Histórico e aprovações'];
+for(const tema of ['claro','escuro']){
+ await p.evaluate(t=>document.documentElement.setAttribute('data-tema',t),tema);
+ for(const width of [1366,1024,390]){
+  await p.setViewportSize({width,height:850});
+  for(const aba of abasVisuais){
+   await p.getByRole('button',{name:aba,exact:true}).click();
+   const layout=await p.locator('#iad-estrategia-root').evaluate(root=>{
+    const rgb=t=>{const n=document.createElement('span');n.style.color=t;root.append(n);const c=getComputedStyle(n).color;n.remove();return c;};
+    const style=getComputedStyle(root),rect=root.getBoundingClientRect(),hero=root.querySelector('.es-hero'),cards=[...root.querySelectorAll('.es-card')].filter(n=>n.getClientRects().length),tabs=root.querySelector('nav.es-tabs');
+    const surface=rgb('var(--surface)'),text=rgb('var(--text)');
+    return {surface,text,rootColor:style.color,heroBg:getComputedStyle(hero).backgroundImage,heroColor:getComputedStyle(hero.querySelector('h2')).color,tabBg:getComputedStyle(tabs).backgroundColor,cards:cards.map(n=>({bg:getComputedStyle(n).backgroundColor,w:n.getBoundingClientRect().width})),rootW:rect.width,inner:innerWidth,scroll:document.documentElement.scrollWidth,rootScroll:root.scrollWidth};
+   });
+   assert.equal(layout.rootColor,layout.text,JSON.stringify({tema,width,aba,layout}));
+   assert.equal(layout.tabBg,layout.surface,JSON.stringify({tema,width,aba,layout}));
+   assert.ok(layout.cards.length>0,aba+' sem cartões');
+   assert.ok(layout.cards.every(c=>c.bg===layout.surface&&c.w<=layout.rootW+1),JSON.stringify({tema,width,aba,layout}));
+   assert.match(layout.heroBg,/linear-gradient/);
+   assert.equal(layout.heroColor,'rgb(255, 255, 255)');
+   assert.ok(layout.scroll<=layout.inner+1&&layout.rootScroll<=layout.rootW+1,JSON.stringify({tema,width,aba,layout}));
+  }
+ }
+}
+await p.evaluate(()=>document.documentElement.removeAttribute('data-tema'));
+await p.setViewportSize({width:1366,height:850});
+console.log('PASS: oito abas, 48 combinações de tema/largura, superfícies/tipografia ACP e ausência de overflow.');
 // Regressão visual: folhas reais, seletor real, nomes longos e larguras desktop/mobile.
 await p.evaluate(()=>{const removidos=new Set(db.revisoes.at(-1)?.conteudo?.documentos_removidos||[]);const ativos=db.documentos.filter(d=>!removidos.has(d.id));if(ativos.length<2)throw Error('Fixture exige dois documentos ativos');ativos[0].titulo='GASS_System_MLV_Completo_2027.docx';ativos[1].titulo='GASS_System_Challenger_Sales_Completo_2027.docx';return window.remount()});
 await p.getByRole('heading',{name:'GASS_System_MLV_Completo_2027.docx',exact:true}).waitFor();
