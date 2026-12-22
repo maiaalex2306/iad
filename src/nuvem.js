@@ -2886,13 +2886,13 @@
   }
   function estrategiaDados(op,params) {
     const ident=estrategiaIdentidade(),p=params||{},tenant=ident.tenant;
-    const tabelas={documentos:'iad_estrategia_documentos',revisoes:'iad_estrategia_revisoes',acoes:'iad_estrategia_acoes',anexos:'iad_estrategia_anexos',monitor:'iad_estrategia_monitor_execucoes'};
+    const tabelas={documentos:'iad_estrategia_documentos',revisoes:'iad_estrategia_revisoes',acoes:'iad_estrategia_acoes',anexos:'iad_estrategia_anexos',monitor:'iad_estrategia_monitor_execucoes',copias_lote:'iad_estrategia_lotes_copias'};
     const tabela=tabelas[p.tabela];if(!tabela)throw Error('Tabela estratégica inválida.');
     if(op==='listar'){
       const q=new URLSearchParams({tenant_id:'eq.'+tenant,select:p.select||'*',limit:String(Math.min(100,Math.max(1,Number(p.limit)||50)))});
       if(p.order)q.set('order',p.order);
       if(p.offset)q.set('offset',String(Math.max(0,Number(p.offset)||0)));
-      for(const k of ['id','hash_texto','estado','tipo','revisao','documento_id'])if(p[k]!=null)q.set(k,'eq.'+String(p[k]));
+      for(const k of ['id','hash_texto','estado','tipo','revisao','documento_id','briefing_id'])if(p[k]!=null)q.set(k,'eq.'+String(p[k]));
       return estrategiaHttp('/rest/v1/'+tabela+'?'+q);
     }
     if(op==='inserir'){
@@ -2904,8 +2904,10 @@
   function estrategiaStatusIA(){
     return estrategiaHttp('/rest/v1/rpc/iad_ia_config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant})});
   }
-  function estrategiaIndicadores(){
-    return estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant,p_dias:90})});
+  async function estrategiaIndicadores(){
+    const o={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant,p_dias:90})};
+    const p=await estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',o);
+    try{return {...p,atividade:await estrategiaHttp('/rest/v1/rpc/iad_estrategia_atividade',o)};}catch(e){if(e.status===401||e.status===403||e.message==='Sessão alterada.')throw e;return {...p,atividade_indisponivel:true};}
   }
   function estrategiaIA(pedido){
     return estrategiaHttp('/functions/v1/estrategia-ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pedido,tipo:'estrategia'}),timeout:145000});

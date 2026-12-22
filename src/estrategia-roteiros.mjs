@@ -1,5 +1,5 @@
 // Roteiros operacionais: configuração declarativa sem chamada de IA, sem disparos.
-import {validarCampanha,promptsCampanha} from './estrategia-core.mjs';
+import {validarCampanha,promptsCampanha,normalizar,codigoCampanha} from './estrategia-core.mjs';
 export const CANAIS_CRIACAO=Object.freeze([
  ['linkedin','LinkedIn'],['email','E-mails'],['telefone','Telefonemas'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']
 ]);
@@ -85,3 +85,27 @@ export function campanhaOperacional(acao,oficial,ids){
  return !!(acao?.estado==='aprovado'&&oficial&&Number(acao.revisao)===Number(oficial.revisao)&&ids.includes(acao.conteudo?.campanha_id)&&validarCampanha(acao.conteudo?.campanha));
 }
 export function tituloCampanha(id,titulo){const t=String(titulo||id),k=String(id);if(t.toUpperCase()===k.toUpperCase())return k;return t.slice(0,k.length).toUpperCase()===k.toUpperCase()&&/^[\s·—:-]/.test(t.slice(k.length))?t.slice(k.length).replace(/^[\s·—:-]+/,'').trim()||k:t;}
+
+
+// Prévia determinística a partir dos dados já analisados; nunca inventa
+// região, porte ou ERP. Rascunhos são explicitamente não aprovados.
+export function filtrosSalesNavigator(base,alvo,briefing,somenteValidados=false){
+ const id=codigoCampanha(alvo),s=normalizar(base),itens=[];
+ for(const [doc,d] of Object.entries(s.conhecimento)){
+  if(s.documentos_removidos.includes(doc)||somenteValidados&&!d.validado)continue;
+  for(const v of d.itens||[]){
+   const esc=String(v.campanha||''),ids=[...new Set(esc.toUpperCase().match(/\bC\d{2,4}\b/g)||[])],codigo=String(v.codigo||'').toUpperCase();
+   const codigoExplicito=codigo.match(/^(C\d{2,4})(?:[-_]|$)/)?.[1];if(codigoExplicito&&codigoExplicito!==id)continue;
+   if(ids.length===1&&codigoCampanha(esc)===id||!ids.length&&v.categoria==='pesquisa'&&/^MASTER[-_]/.test(codigo)||/^(?:geral|todas?|todos|regras universais)(?:\s*\([^)]*\))?$/i.test(esc)&&['icp','regra'].includes(v.categoria))itens.push({...v,fonte:d.titulo,validado:!!d.validado});
+  }
+ }
+ const x=validarCampanha(briefing)?briefing:null,by=new Map();
+ for(const v of itens.filter(v=>v.categoria==='pesquisa'&&v.expressao&&v.codigo)){
+  const k=v.codigo.toUpperCase(),p=by.get(k)||{codigo:k,campo:v.tema||'Campo a conferir',expressoes:[],orientacoes:[],fontes:[]};
+  if(!p.expressoes.includes(v.expressao))p.expressoes.push(v.expressao);if(!p.orientacoes.includes(v.texto))p.orientacoes.push(v.texto);if(!p.fontes.includes(v.fonte))p.fontes.push(v.fonte);by.set(k,p);
+ }
+ for(const v of x?.pesquisas||[]){const k=v.codigo.toUpperCase(),p=by.get(k)||{codigo:k,campo:v.campo,expressoes:[],orientacoes:[],fontes:[]};p.campo=v.campo;if(!p.expressoes.includes(v.expressao))p.expressoes.push(v.expressao);if(!p.orientacoes.includes(v.filtros))p.orientacoes.push(v.filtros);if(!p.fontes.includes('Briefing selecionado'))p.fontes.push('Briefing selecionado');by.set(k,p);}
+ const pesquisas=[...by.values()].sort((a,b)=>a.codigo.localeCompare(b.codigo));
+ const extrair=cat=>[...new Set(itens.filter(v=>v.categoria===cat).map(v=>v.texto).filter(Boolean))];
+ return {id,icp:x?.icp||extrair('icp').join('\n\n'),exclusoes:x?.exclusoes||extrair('regra').filter(t=>/exclu|não incl|não prioriz/i.test(t)).join('\n\n'),oferta:x?.oferta||extrair('oferta').join('\n\n'),personas:x?.personas||null,perfis:extrair('persona'),pesquisas,conflitos:pesquisas.filter(p=>p.expressoes.length!==1).map(p=>p.codigo)};
+}
