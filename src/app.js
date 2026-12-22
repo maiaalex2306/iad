@@ -76,6 +76,7 @@
       ? JSON.stringify([s.user.id,u.tenantId,n.config().url]) : '';
   }
   const ROTAS = [
+    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     { hash: '#/hoje', ico: '⚡', nome: 'Hoje', render: V.hoje,
       ajuda: 'O que precisa de você agora, em ordem de urgência. Comece o dia por aqui.' },
     { hash: '#/painel', ico: '📊', nome: 'Painel', render: V.painel,
@@ -123,7 +124,6 @@
       },
       ajuda: 'BUSCAR empresas externas por territorio e segmento, revisar contatos e conferir duplicidades. Importacao somente com aprovacao.'
     }] : []),
-    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     /* Logo abaixo de Gestão comercial, e fora de Cadastros. Era uma aba lá dentro, entre
        Oportunidades e Segmentos, e aba de cadastro é lugar de lista que
        quase não muda. Isto aqui é trabalho de todo mês: decidir quem sai da
@@ -589,7 +589,7 @@
         }
       }
     } else {
-      const rota = ROTAS.find(function (r) { return r.hash === hash; }) || ROTAS[0];
+      const rota = ROTAS.find(function (r) { return r.hash === hash; }) || ROTAS.find(r=>r.hash==='#/hoje');
       const perf = global.IADPerformance;
       const html = perf ? perf.medir('tela.' + rota.hash, function () { return rota.render(); }) : rota.render();
       conteudo.innerHTML = faixa + html;
@@ -1666,9 +1666,9 @@
     const falha=err=>{if(valido())el.textContent='Não foi possível carregar gestão: '+err.message;};
     N.empresasParaFinders().then(empresas=>{
       if(!valido())return;if(!empresas.length){el.textContent='Nenhuma empresa ativa.';return;}
-      el.innerHTML='<p>Origem do negócio e responsável comercial são informações independentes.</p><div class="row"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('')+'</select></label></div><div data-gestao-corpo></div>';
+      el.innerHTML='<div class="gc-intro"><h2>Carteiras comerciais</h2><p>Localize oportunidades e distribua responsáveis. A origem do negócio permanece independente.</p></div><div class="row gc-filter"><label>Empresa <select data-empresa>'+empresas.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('')+'</select></label></div><div data-gestao-corpo></div>';
       const emp=el.querySelector('[data-empresa]'),corpo=el.querySelector('[data-gestao-corpo]');
-      const local=A.atual();if(local&&empresas.some(t=>t.id===local.tenantId))emp.value=local.tenantId;
+      const local=A.atual(),preferida=A.ehAdmin()&&A.filtros?.().tenant!=='todas'?A.filtros?.().tenant:local?.tenantId;if(empresas.some(t=>t.id===preferida))emp.value=preferida;
       let seq=0;
       async function abrir(){
         const tenant=emp.value,versao=++seq,atual=()=>valido()&&seq===versao&&emp.value===tenant;
@@ -1678,7 +1678,7 @@
           let finders=primeiros;for(let off=500;finders.length===off;off+=500){if(!atual())return;const lote=await N.findersParaGestao(tenant,off);finders=finders.concat(lote);if(lote.length<500)break;}
           if(!atual())return;
           const nomes=(arr)=>arr.map(t=>'<option value="'+e(t.id)+'">'+e(t.nome)+'</option>').join('');
-          corpo.innerHTML='<form class="row" data-filtro><label>Carteira <select name="filtro"><option value="todos">Todas</option><option value="finders">Todos os Finders (origem)</option><option value="sem_finder">Sem origem Finder</option><option value="finder">Um Finder</option><option value="responsavel">Um responsável</option></select></label><label>Finder <select name="finder"><option value="">Selecione</option>'+nomes(finders)+'</select></label><label>Responsável <select name="dono"><option value="">Selecione</option>'+nomes(equipe)+'</select></label><input name="busca" placeholder="Buscar oportunidade"><button class="btn mini" type="submit">Filtrar</button></form><div data-resultado></div>';
+          corpo.innerHTML='<form class="row gc-filter" data-filtro><label>Carteira <select name="filtro"><option value="todos">Todas</option><option value="finders">Todos os Finders (origem)</option><option value="sem_finder">Sem origem Finder</option><option value="finder">Um Finder</option><option value="responsavel">Um responsável</option></select></label><label>Finder <select name="finder"><option value="">Selecione</option>'+nomes(finders)+'</select></label><label>Responsável <select name="dono"><option value="">Selecione</option>'+nomes(equipe)+'</select></label><input name="busca" placeholder="Buscar oportunidade"><button class="btn mini" type="submit">Filtrar</button></form><div data-resultado></div>';
           const form=corpo.querySelector('form'),out=corpo.querySelector('[data-resultado]');let consulta=0;
           async function listar(off=0){
             const v=++consulta,ok=()=>atual()&&v===consulta;out.textContent='Carregando carteira…';
