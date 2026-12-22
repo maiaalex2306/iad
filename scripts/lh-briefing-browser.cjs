@@ -44,6 +44,7 @@ const server=http.createServer((req,res)=>{
    Y.agendar=()=>{};window.__ack=[];window.__commitOK=true;window.__receipts=[];window.__reserved=false;
    const salvar=S.salvar;S.salvar=function(){const r=salvar.apply(S,arguments);if(window.__reserved)window.__commitOK=false;return r;};
    N.puxar=async()=>0;
+   N.reconciliarEntregasLH=async(t,ids)=>{if(t!=='tenant-a')throw Error('tenant incorreto');return ids.filter(id=>window.__receipts.includes(id));};
    N.reservarImportacaoLH=async(t,token,grupos)=>{window.__reserved=true;return grupos.map(g=>({i:g.i,estado:'reservado',refs:null}));};
    N.concluirImportacaoLH=async(t,token,grupos)=>{if(!window.__commitOK)throw Error('recibo prematuro');if(!grupos.every(g=>g.destino==='excluido'||S.obter().oportunidades.some(o=>o.id===g.op&&(o.eventos||[]).some(e=>e.lhRecibo&&g.ids.every(id=>e.lhRecibo.ids.includes(id))))))throw Error('prova específica ausente');window.__reserved=false;window.__receipts.push(...grupos.flatMap(g=>g.ids));return grupos.map(g=>({i:g.i,estado:'concluido'}));};
    I.marcarProcessados=async(ids,strict)=>{if(!window.__commitOK||!ids.every(id=>window.__receipts.includes(id)))throw Error('baixa prematura');window.__ack.push({ids,strict});return {ok:true,removidos:ids.length};};

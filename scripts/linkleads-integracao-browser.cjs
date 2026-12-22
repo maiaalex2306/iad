@@ -48,7 +48,7 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
     const u=new URL(url);
     assert.equal(u.searchParams.get('token'),'leitura-teste');
     assert.equal(u.searchParams.get('e'),'tenant-a');
-    if(route.request().method()==='POST'){baixas.push(...JSON.parse(route.request().postData()).marcar);return route.fulfill({json:{ok:true}});}
+    if(route.request().method()==='POST'){const ids=JSON.parse(route.request().postData()).marcar;baixas.push(...ids);return route.fulfill({json:{ok:true,removidos:ids.length}});}
     leituras.push(url);
     return route.fulfill({json:{itens:[lh,ll].filter(i=>!baixas.includes(i.id))}});
    }
@@ -60,6 +60,7 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
    const S=window.IADStore,A=window.IADAuth,N=window.IADNuvem;
    N.mandaNoAcesso=()=>false;N.conectado=()=>false;N.configurada=()=>false;
    N.chamarFuncao=async()=>({});            // IA indisponível: o app segue pela regra
+   N.reconciliarEntregasLH=async(t,ids)=>{if(t!=='tenant-a'||!ids.every(id=>id==='lh-1'))throw Error('escopo da consulta divergente');return [];};
    window.__protocolos=[];window.IADAbrirProtocolo=u=>window.__protocolos.push(u);
    const user={id:'ll-e2e-gestor',nome:'Gestor sintético',login:'ll_e2e',papel:'gestor',ativo:true,tenantId:'tenant-a'};
    const d=S.obter();
@@ -124,6 +125,17 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
   const tlh=await dlh.textContent();
   assert.match(tlh,/Carlos Lima/);assert.doesNotMatch(tlh,/Ana Silva/);
   await dlh.getByRole('button',{name:'Cancelar'}).click();
+  await dlh.waitFor({state:'hidden',timeout:5000});
+  assert.equal(await page.locator('dialog[open]').count(),0,'Cancelar libera o navegador');
+  assert.deepEqual(baixas,['ll-1'],'Cancelar não baixa o lead pendente');
+  assert.equal(await page.evaluate(()=>window.IADStore.obter().oportunidades.length),1);
+  // Replay de entrega já persistida: só baixa o recibo comprovado, sem IA nem novo registro.
+  await page.evaluate(()=>{window.IADNuvem.reconciliarEntregasLH=async()=>['lh-1'];window.__iaReentrega=0;window.IADIA.classificarSegmentos=async()=>{window.__iaReentrega++;return {mapa:{},motivo:''};};});
+  await page.getByRole('button',{name:'Importar LH',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('dialog[open]').length===0,null,{timeout:10000});
+  assert.deepEqual(baixas,['ll-1','lh-1']);
+  assert.equal(await page.evaluate(()=>window.__iaReentrega),0);
+  assert.equal(await page.evaluate(()=>window.IADStore.obter().oportunidades.length),1);
 
   assert.deepEqual(outside,[],'nenhuma requisição externa além da ponte simulada');
   assert.deepEqual(errors,[],'sem erros de página');
