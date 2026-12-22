@@ -890,3 +890,50 @@ export function calcularCNA({volume=0,minutos=0,custoHora=0,percentual=0,investi
  const liquido=economia-num(mensalidade),custoAnual=num(investimento)+12*num(mensalidade);
  return {horas,capacidade,economia,liquido,payback:liquido>0?num(investimento)/liquido:null,roi:custoAnual>0?(12*economia-custoAnual)/custoAnual*100:null};
 }
+
+/* Produção assistida em lote: apenas proposta da IA, nunca aprovação ou envio. */
+export const CLASSES_LOTE=['A','B','C','EXCLUIDO','PENDENTE'];
+export const ACOES_LOTE=['classificar_lote','mensagens_lote','auditar_lote'];
+export const LOTE_TAMANHOS={classificar_lote:10,mensagens_lote:4,auditar_lote:4};
+const listaLote=x=>({type:'array',items:x});
+const textoLote=v=>typeof v==='string'&&v.trim().length>0;
+const msgLoteSchema=schemaObj({id:{type:'string',enum:MSG_IDS},estado:{type:'string',enum:['rascunho','pendente']},texto:schemaStr,condicao:schemaStr});
+export const SCHEMAS_LOTE={
+ classificar_lote:schemaObj({itens:listaLote(schemaObj({id:schemaStr,classe:{type:'string',enum:CLASSES_LOTE},score:schemaStr,justificativa:schemaStr,evidencias:listaLote(schemaStr)}))}),
+ mensagens_lote:schemaObj({itens:listaLote(schemaObj({id:schemaStr,mensagens:listaLote(msgLoteSchema)}))}),
+ auditar_lote:schemaObj({itens:listaLote(schemaObj({id:schemaStr,estado:{type:'string',enum:['apto','revisar']},problemas:listaLote(schemaStr)}))})
+};
+export function mensagensLoteValidas(ms,permitirNaoAplicavel=false){
+ return Array.isArray(ms)&&ms.length===MSG_IDS.length&&MSG_IDS.every(id=>ms.filter(m=>m?.id===id).length===1)&&ms.every(m=>textoLote(m.condicao)&&m.condicao.length<=600&&typeof m.texto==='string'&&m.texto.length<=3000&&(
+ m.estado==='rascunho'&&textoLote(m.texto)||m.estado==='pendente'&&!m.texto.trim()||permitirNaoAplicavel&&m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel'&&!m.texto.trim()));
+}
+export function validarResultadoLote(acao,res,leads){
+ if(!ACOES_LOTE.includes(acao)||!Array.isArray(leads)||!leads.length||!Array.isArray(res?.itens)||res.itens.length!==leads.length)return false;
+ const ids=new Set(leads.map(l=>l.id));if(ids.size!==leads.length||new Set(res.itens.map(l=>l?.id)).size!==ids.size||res.itens.some(i=>!ids.has(i?.id)))return false;
+ return res.itens.every(i=>{
+  const l=leads.find(v=>v.id===i.id);
+  if(acao==='classificar_lote'){
+   const contexto=[l.nome,l.empresa,l.cargo,l.contexto].join('\n');
+   return CLASSES_LOTE.includes(i.classe)&&typeof i.score==='string'&&(i.score===''||/^(?:100|[0-9]{1,2})$/.test(i.score))&&textoLote(i.justificativa)&&i.justificativa.length<=1000&&Array.isArray(i.evidencias)&&i.evidencias.length<=6&&i.evidencias.every(e=>textoLote(e)&&e.length<=350&&contexto.includes(e))&&(!['A','B','C'].includes(i.classe)||(textoLote(l.empresa)&&textoLote(l.cargo)&&i.evidencias.length>0));
+  }
+  if(acao==='mensagens_lote')return mensagensLoteValidas(i.mensagens)&&((textoLote(l.interacao))||i.mensagens.find(m=>m.id==='MSG-LIKE').estado==='pendente');
+  return ['apto','revisar'].includes(i.estado)&&Array.isArray(i.problemas)&&i.problemas.length<=14&&i.problemas.every(p=>textoLote(p)&&p.length<=700)&&(i.estado==='apto'?i.problemas.length===0:i.problemas.length>0);
+ });
+}
+export function normalizarEntradaLote(acao,raw){
+ const n=(v,max)=>typeof v==='string'&&v.length<=max?v.trim():null;
+ if(!ACOES_LOTE.includes(acao)||!Array.isArray(raw)||!raw.length||raw.length>LOTE_TAMANHOS[acao])return null;
+ const out=[];
+ for(const x of raw){
+  if(!x||typeof x.id!=='string'||!/^\d{1,8}$/.test(x.id))return null;
+  const l={id:x.id,nome:n(x.nome,160),empresa:n(x.empresa,240),cargo:n(x.cargo,240),contexto:n(x.contexto,3500),interacao:n(x.interacao,1800)};
+  if(Object.values(l).some(v=>v===null))return null;
+  if(acao!=='classificar_lote'){
+   if(!['A','B','C'].includes(x.classe)||!textoLote(l.empresa)||!textoLote(l.cargo))return null;
+   l.classe=x.classe;l.justificativa=n(x.justificativa,1000);if(!l.justificativa)return null;
+  }
+  if(acao==='auditar_lote'){if(!mensagensLoteValidas(x.mensagens,true))return null;l.mensagens=x.mensagens.map(m=>({id:m.id,estado:m.estado,texto:m.texto,condicao:m.condicao}));}
+  out.push(l);
+ }
+ return new Set(out.map(x=>x.id)).size===out.length?out:null;
+}

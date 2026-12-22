@@ -1,7 +1,7 @@
 name: Estratégia — homologação autenticada real
 on:
   push:
-    branches: [fix/menu-gestao-comercial-20261221]
+    branches: [feature/central-criacao-roteiros-20261222]
     paths:
       - '.github/workflows/estrategia-homolog-real.yml'
       - 'tests/estrategia-homolog-real.mjs'
