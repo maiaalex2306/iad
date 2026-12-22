@@ -33,7 +33,7 @@ async function fixtures(){
 async function serve(anon){
  const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json'};
  server=createServer(async(req,res)=>{try{const p=new URL(req.url,'http://localhost').pathname;
- if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.123",data:"2026-12-18"};');}
+ if(p==='/src/config.js'){res.setHeader('content-type','application/javascript');return res.end('window.IADConfig='+JSON.stringify({supabase:{url:base,chave:anon}})+';window.IAD_ESTRATEGIA_ENABLED=true;window.IAD_RI_ENABLED=true;window.IAD_MARKET_ENABLED=true;window.IAD_LINKEDIN_LEADS_ENABLED=true;window.IADVersao={numero:"v286.137",data:"2026-12-22"};');}
  const f=resolve(root,'.'+(p==='/'?'/index.html':p));if(!f.startsWith(root+'/')||!(await stat(f)).isFile())throw Error('not found');res.setHeader('content-type',types[extname(f)]||'application/octet-stream');res.setHeader('cache-control','no-store');res.end(await readFile(f));}catch{res.writeHead(404);res.end();}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));return 'http://127.0.0.1:'+server.address().port;
 }
@@ -71,6 +71,34 @@ try{
  await button('Visão estratégica').click();await button('Aprovar estratégia').click();await button('Selecionar todos os conteúdos elegíveis').click();await button('Confirmar aprovação').click();await area.getByText('Versão oficial aprovada e gravada.').waitFor({timeout:45000});
  const app=await direct(p,'/rest/v1/iad_estrategia_revisoes?tenant_id=eq.'+g.tenant+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');assert.equal(app.status,200);assert.equal(app.data.length,1);const official=app.data[0];assert.ok(Object.values(official.conteudo.mlv).some(x=>x.estado==='A'&&x.texto));
  await p.reload({waitUntil:'domcontentloaded'});await p.waitForFunction(id=>window.IADNuvem?.sessao()?.user?.id===id&&window.IADAuth?.atual()?.id===id,g.id,{timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').waitFor({timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').click();await button('Central de criação').waitFor({timeout:45000});await button('Visão estratégica').click();await area.getByText(String(official.revisao),{exact:true}).waitFor({timeout:20000});const depois=await direct(p,'/rest/v1/iad_estrategia_revisoes?tenant_id=eq.'+g.tenant+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');assert.equal(depois.status,200);assert.equal(depois.data[0].revisao,official.revisao);pass('aprovacao manual e persistencia real apos recarga',{revisao:official.revisao});
+ stage='central_campanha_sintetica';
+ // Dados declarados exclusivamente para QA, no tenant efêmero. Não são resultados do provedor.
+ const source=await direct(p,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id,titulo&limit=1');
+ const conhecimento={...official.conteudo.conhecimento,[source.data[0].id]:{titulo:source.data[0].titulo,tipo:'manual_campanhas',validado:true,itens:[{categoria:'campanha',campanha:'C01 — Custos QA',texto:'Campanha sintética para testar a interface.'}]}};
+ const rev=official.revisao+1;
+ const nr=await direct(p,'/rest/v1/iad_estrategia_revisoes','POST',{tenant_id:g.tenant,revisao:rev,revisao_base:official.revisao,estado:'aprovado',conteudo:{...official.conteudo,conhecimento}});
+ assert.equal(nr.status,201);
+ const item=id=>({id,tema:'Abordagem '+id,objetivo:'Avaliar processo '+id,orientacao:'Investigar o fluxo associado a '+id,cta:'Perguntar pelo indicador'});
+ const msg=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-04','MSG-05'],posts=['POST-01','POST-02','POST-03','POST-04','POST-05'];
+ const campanha={titulo:'Custos QA',objetivo:'Investigar custos industriais',oferta:'Revisão de custos industriais',prioridade:'Alta',icp:'Indústria',exclusoes:'Clientes',personas:{A:'Gestor',B:'Coordenador',C:'Analista'},pesquisas:[{codigo:'P01',campo:'Cargo',expressao:'"Gestor"',filtros:'SP'}],tese:Array.from({length:9},(_,i)=>'Etapa de diagnóstico '+(i+1)),coreografia:Array.from({length:6},(_,i)=>'Movimento consultivo '+(i+1)),mapa:'Decisor',cna:'Medir esforço',mensagens:msg.map(item),posts:posts.map(item),cadencia:'Parar na resposta',indicadores:'Reuniões',pendencias:[]};
+ const conteudo={titulo:campanha.titulo,campanha_id:'C01',campanha,texto:'Briefing sintético'};
+ const draft=await direct(p,'/rest/v1/iad_estrategia_acoes','POST',{tenant_id:g.tenant,revisao:rev,tipo:'campanha',estado:'rascunho',conteudo});assert.equal(draft.status,201);
+ const approved=await direct(p,'/rest/v1/iad_estrategia_acoes','POST',{tenant_id:g.tenant,revisao:rev,tipo:'campanha',estado:'aprovado',anterior_id:draft.data[0].id,conteudo});assert.equal(approved.status,201);
+ await p.reload({waitUntil:'domcontentloaded'});await p.waitForFunction(id=>window.IADNuvem?.sessao()?.user?.id===id&&window.IADAuth?.atual()?.id===id,g.id,{timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').click({timeout:45000});
+ await button('Central de criação').click();await area.getByText('Briefing aprovado na revisão vigente',{exact:true}).waitFor({timeout:45000});
+ assert.equal(await area.locator('.es-flow button').count(),8);
+ await button('03 · Baixar e importar a base CSV').click();
+ await area.getByLabel('Importar CSV de leads').setInputFiles({name:'lote-qa.csv',mimeType:'text/csv',buffer:Buffer.from('profile_url,original_first_name,original_last_name,current_company,current_company_position\nhttps://www.linkedin.com/in/qa-sintetico/,Ana,QA,Indústria QA,Diretora')});
+ await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor({timeout:45000});
+ await button('Classificar leads pendentes').click();
+ await area.getByText('Cadastre a chave de IA própria da empresa',{exact:false}).waitFor({timeout:45000});
+ const blocked=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'classificar_lote',briefing_id:approved.data[0].id,revisao:rev,leads:[]});assert.equal(blocked.status,403);
+ await button('04 · Classificar e aprovar A/B/C').click();await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
+ const approveButton=button('Aprovar base A/B/C');assert.equal(await approveButton.isEnabled(),false);
+ p.on('dialog',d=>d.accept());await button('Limpar lote local').click();await area.getByLabel('Importar CSV de leads').waitFor();
+ for(const canal of ['email','telefone','whatsapp','post','reuniao','consulta','multicanal']){await area.getByLabel('Canal / material',{exact:true}).selectOption(canal);assert.ok(await area.locator('.es-flow button').count()>=5);}
+ await area.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
+ pass('central real, briefing aprovado, CSV local persistente por etapa, canais e bloqueio sem BYOK');
  stage='indicadores';await button('Prospecção e pipeline').click();await button('Consultar indicadores').click();await area.getByText('Indicadores atualizados.').waitFor({timeout:45000});const ind=await direct(p,'/rest/v1/rpc/iad_estrategia_indicadores','POST',{p_tenant:g.tenant,p_dias:90});assert.equal(ind.status,200);assert.equal(ind.data.total,0);pass('indicadores reais sem IA',{total:ind.data.total});
  stage='isolamento';const docs=await direct(p,'/rest/v1/iad_estrategia_documentos?tenant_id=eq.'+g.tenant+'&select=id');assert.equal(docs.data.length,2);const attachments=await direct(p,'/rest/v1/iad_estrategia_anexos?tenant_id=eq.'+g.tenant+'&select=caminho');assert.equal(attachments.data.length,2);
  const dup=await direct(p,'/rest/v1/iad_estrategia_revisoes','POST',{tenant_id:g.tenant,revisao:official.revisao,revisao_base:official.revisao===1?null:official.revisao-1,estado:'rascunho',conteudo:{}});assert.ok(dup.status>=400);pass('revisao duplicada recusada',{http:dup.status});
