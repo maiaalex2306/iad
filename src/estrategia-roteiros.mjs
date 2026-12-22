@@ -126,13 +126,21 @@ export function organizarPesquisas(pesquisas){
  for(const p of pesquisas){
   const contexto=[p.campo,...p.orientacoes.map(t=>String(t).replace(/"[^"]*"/g,''))].join(' ');
   const grupo=/pesquisa p[uú]blica|consultar vagas|pesquisa web/i.test(contexto)?'publica':/^MASTER[-_]/i.test(p.codigo)||/keywords|palavras.chave/i.test(contexto)?'tecnologia':/cargo atual|current job title/i.test(contexto)?'cargos':'conferir';
-  grupos[grupo].push({...p,campoDestino:grupo==='publica'?'Busca pública (fora do Sales Navigator)':/cargo atual|current job title/i.test(contexto)?'Cargo atual':/keywords|palavras.chave/i.test(contexto)?'Palavras-chave':p.campo});
+  const titulo=String(p.campo||'').replace(/^Booleana\s*/i,'').replace(p.codigo,'').replace(/^Pesquisa\s*[-—:· ]*/i,'').replace(/^[\s—:·-]+/,'').trim()||p.campo;
+  grupos[grupo].push({...p,titulo,campoDestino:grupo==='publica'?'Busca pública (fora do Sales Navigator)':/cargo atual|current job title/i.test(contexto)?'Cargo atual':/keywords|palavras.chave/i.test(contexto)?'Palavras-chave':p.campo});
  }
  return grupos;
 }
 // Mantém as frases de origem: não deduz valores de filtros não informados.
 export function resumoConta(plano){
  const linhas=[...new Set(String(plano.icp||'').split(/\n+|(?<=\.)\s+/).map(s=>s.trim()).filter(Boolean))];
- const campos=[['Localização da empresa',/localiza|sede|unidades em|regi[aã]o|DDD|S[aã]o Paulo|geografi/i],['Setores',/^(?:setores?|segmentos?)\s*:/i],['Porte',/funcion[aá]rios|headcount|porte|colaboradores/i],['Tecnologia / ERP',/ERP|Protheus|Microsiga|SAP|TOTVS|sistema de gest[aã]o/i]];
+ const campos=[['Localização da empresa',/localiza|sede|unidades em|regi[aã]o|DDD|geografi/i],['Setores',/^(?:setores?|segmentos?)\s*:/i],['Porte',/funcion[aá]rios|headcount|porte|colaboradores/i],['Tecnologia / ERP',/ERP|Protheus|Microsiga|SAP|TOTVS|sistema de gest[aã]o/i]];
  return campos.map(([titulo,padrao])=>({titulo,valores:linhas.filter(s=>padrao.test(s)).slice(0,2)}));
+}
+
+export function organizarPersonas(plano){
+ const r={A:[],B:[],C:[],outros:[]};
+ if(plano.personas){for(const k of ['A','B','C'])if(plano.personas[k])r[k].push(plano.personas[k]);return r;}
+ for(const p of plano.perfis||[]){const m=String(p).match(/^(?:classe|persona|lead)\s+([ABC])\b(?:\s*\([^)]*\))?\s*[:—-]?\s*/i);if(m){const t=p.slice(m[0].length).trim();if(t&&!r[m[1].toUpperCase()].includes(t))r[m[1].toUpperCase()].push(t);}else if(!r.outros.includes(p))r.outros.push(p);}
+ return r;
 }
