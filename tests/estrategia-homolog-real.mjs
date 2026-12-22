@@ -87,15 +87,16 @@ try{
  await p.reload({waitUntil:'domcontentloaded'});await p.waitForFunction(id=>window.IADNuvem?.sessao()?.user?.id===id&&window.IADAuth?.atual()?.id===id,g.id,{timeout:45000});await p.locator('nav.tabs a[href="#/estrategia"]').click({timeout:45000});
  await button('Central de criação').click();await area.getByText('Briefing aprovado na revisão vigente',{exact:true}).waitFor({timeout:45000});
  assert.equal(await area.locator('.es-flow button').count(),8);
+ await button('Gerar filtros').click();await area.getByRole('heading',{name:'Perfil de empresa e lead buscado',exact:true}).waitFor();assert.equal(await area.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);
  await button('03 · Baixar e importar a base CSV').click();
  await area.getByLabel('Importar CSV de leads').setInputFiles({name:'lote-qa.csv',mimeType:'text/csv',buffer:Buffer.from('profile_url,original_first_name,original_last_name,current_company,current_company_position\nhttps://www.linkedin.com/in/qa-sintetico/,Ana,QA,Indústria QA,Diretora')});
  await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor({timeout:45000});
+ p.on('dialog',d=>d.accept());await button('Aprovar base importada').click();await area.getByText('Base importada conferida pelo gestor.',{exact:true}).waitFor();await button('04 · Classificar e aprovar A/B/C').click();
  await button('Classificar leads pendentes').click();
  await area.getByText('Cadastre a chave de IA própria da empresa',{exact:false}).waitFor({timeout:45000});
  const blocked=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'classificar_lote',briefing_id:approved.data[0].id,revisao:rev,leads:[]});assert.equal(blocked.status,403);
  await button('04 · Classificar e aprovar A/B/C').click();await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  const approveButton=button('Aprovar base A/B/C');assert.equal(await approveButton.isEnabled(),false);
- p.on('dialog',d=>d.accept());
  stage='copia_compartilhada';await area.getByText('Cópias compartilhadas na empresa',{exact:true}).click();
  await button('Salvar cópia na empresa').click();await area.getByText('Cópia versionada salva na empresa.',{exact:true}).waitFor({timeout:60000});
  const copies=await direct(p,'/rest/v1/iad_estrategia_lotes_copias?tenant_id=eq.'+g.tenant+'&select=*');assert.equal(copies.status,200);assert.equal(copies.data.length,1);const cp=copies.data[0];assert.equal(cp.manifesto.linhas,1);assert.equal(cp.criado_por,g.id);
@@ -105,9 +106,9 @@ try{
  await b2('Central de criação').click();await a2.getByText('Briefing aprovado na revisão vigente',{exact:true}).waitFor({timeout:45000});await b2('03 · Baixar e importar a base CSV').click();await a2.getByLabel('Importar CSV de leads').waitFor();
  p2.on('dialog',d=>d.accept());await a2.getByText('Cópias compartilhadas na empresa',{exact:true}).click();await b2('Consultar cópias da empresa').click();await a2.getByText('1 cópia(s) disponível(is) para este briefing.',{exact:true}).waitFor({timeout:45000});
  const details=a2.getByText('Cópias compartilhadas na empresa',{exact:true}).locator('..');if(!await details.evaluate(n=>n.open))await details.locator('summary').click();
- await b2('Recuperar cópia selecionada').click();await a2.getByText('Cópia recuperada integralmente; versão original preservada na empresa.',{exact:true}).waitFor({timeout:60000});await a2.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();assert.equal(await b2('Aprovar base A/B/C').isEnabled(),false);
+ await b2('Recuperar cópia selecionada').click();await a2.getByText('Cópia recuperada integralmente; versão original preservada na empresa.',{exact:true}).waitFor({timeout:60000});await a2.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();await b2('04 · Classificar e aprovar A/B/C').click();assert.equal(await b2('Aprovar base A/B/C').isEnabled(),false);
  await second.context.close();pass('copia privada imutavel e recuperacao em outro gestor',{linhas:cp.manifesto.linhas,partes:cp.manifesto.partes.length,sha256:cp.sha256});
- await button('Limpar lote local').click();await area.getByLabel('Importar CSV de leads').waitFor();
+ await button('03 · Baixar e importar a base CSV').click();await button('Limpar lote local').click();await area.getByLabel('Importar CSV de leads').waitFor();
  for(const canal of ['email','telefone','whatsapp','post','reuniao','consulta','multicanal']){await area.getByLabel('Canal / material',{exact:true}).selectOption(canal);assert.ok(await area.locator('.es-flow button').count()>=5);}
  await area.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
  pass('central real, briefing aprovado, CSV local persistente por etapa, canais e bloqueio sem BYOK');
