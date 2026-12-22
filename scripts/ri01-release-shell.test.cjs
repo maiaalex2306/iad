@@ -34,10 +34,10 @@ test('configuration loads before application route registration',()=>{
   assert.ok(p>=0&&q>p,'config must precede app JS');
 });
 
-test('menu de inteligência fica imediatamente abaixo de Nutrição e antes de Gestão comercial',()=>{
+test('menu segue a ordem solicitada de Cadastros até Configuração',()=>{
   const rotas=app.slice(app.indexOf('  const ROTAS = ['),app.indexOf('  /* Uma função do servidor'));
   const hashes=[...rotas.matchAll(/hash:\s*'([^']+)'/g)].map(m=>m[1]);
-  const grupo=['#/nutricao','#/estrategia','#/inteligencia','#/mercado','#/gestao-comercial','#/dados'];
+  const grupo=['#/cadastros','#/estrategia','#/inteligencia','#/mercado','#/gestao-comercial','#/nutricao','#/linkedin-leads','#/revisao','#/dados'];
   const pos=hashes.indexOf(grupo[0]);
   assert.ok(pos>=0);
   assert.deepEqual(hashes.slice(pos,pos+grupo.length),grupo);
