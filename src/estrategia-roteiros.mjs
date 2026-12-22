@@ -84,4 +84,4 @@ export function promptsRoteiro(campanha,canal){
 export function campanhaOperacional(acao,oficial,ids){
  return !!(acao?.estado==='aprovado'&&oficial&&Number(acao.revisao)===Number(oficial.revisao)&&ids.includes(acao.conteudo?.campanha_id)&&validarCampanha(acao.conteudo?.campanha));
 }
-export function tituloCampanha(id,titulo){return String(titulo||id).replace(new RegExp('^'+String(id).replace(/[^a-zA-Z0-9-]/g,'')+'(?:\\s+|\\s*[·—:-]\\s*)','i'),'').trim()||String(id);}
+export function tituloCampanha(id,titulo){const t=String(titulo||id),k=String(id);if(t.toUpperCase()===k.toUpperCase())return k;return t.slice(0,k.length).toUpperCase()===k.toUpperCase()&&/^[\s·—:-]/.test(t.slice(k.length))?t.slice(k.length).replace(/^[\s·—:-]+/,'').trim()||k:t;}
