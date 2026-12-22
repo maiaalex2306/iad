@@ -29,3 +29,8 @@
 #iad-estrategia-root .es-card>details{margin-top:.8rem}
 #iad-estrategia-root .es-card>details>summary{cursor:pointer;font-size:.9rem}
 @media(max-width:520px){#iad-estrategia-root .es-doc-row{grid-template-columns:minmax(0,1fr) auto;gap:.35rem .65rem}#iad-estrategia-root .es-doc-state{grid-column:1;padding-left:1.65rem}#iad-estrategia-root .es-doc-row>.btn{grid-column:2;grid-row:1 / 3}}
+
+#iad-estrategia-root .es-grid{align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+#iad-estrategia-root .es-resumo{white-space:pre-wrap;line-height:1.5}
+#iad-estrategia-root .es-block details{margin:.5rem 0}
+#iad-estrategia-root .es-label:has(input[type=checkbox]){display:flex;gap:.5rem;align-items:center;justify-content:space-between}

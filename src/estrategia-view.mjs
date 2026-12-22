@@ -1,5 +1,7 @@
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao} from './estrategia-core.mjs';
-const tabs=[['visao','Visão estratégica'],['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['criacao','Central de criação'],['historico','Histórico e aprovações']];
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao,METODOLOGIA_ACR,estadoEstrategico,reconciliarAvisosFontes,campanhasPlanejadas} from './estrategia-core.mjs';
+const tabs=[['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['visao','Visão estratégica'],['criacao','Central de criação'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['historico','Histórico e aprovações']];
+const ajudaAbas={atas:'Carregue, selecione e analise os documentos. A IA preserva as fontes e consolida o planejamento.',mlv:'Os 13 blocos descrevem mercado, dor, valor, aquisição e economia. Revise as conclusões.',challenger:'Os sete conceitos transformam a estratégia em argumentos e decisões. Consulte as teses por campanha.',visao:'Confira prioridades e lacunas. Aprovar torna a versão a referência oficial, sem disparar mensagens.',criacao:'Prepare as campanhas da estratégia aprovada. Os materiais ficam em rascunho.',radar:'Escolha temas públicos e consulte mudanças que afetam a estratégia.',analise:'Consulte oportunidades reais e recomendações. Ausência de dados não significa resultado zero.',historico:'Consulte versões aprovadas. Os checkpoints técnicos ficam no Log.'};
+function ajuda(n,t,desc){n.dataset.ajudaTitulo=t;n.dataset.ajuda=desc;return n;}
 const nomes={campanha:'Campanha completa',post:'Post',email:'E-mail',linkedin:'LinkedIn',whatsapp:'WhatsApp',consulta:'Consultor estratégico',reuniao:'Roteiro de reunião'};
 const mime={pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',txt:'text/plain',md:'text/markdown',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',csv:'text/csv',vtt:'text/vtt',srt:'application/x-subrip'};
 function e(tag,text='',cls=''){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
@@ -19,7 +21,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const perfil=await nuvem.meuPerfil();if(!valido())return;
  if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
  if(!document.getElementById('iad-estrategia-css')){const link=e('link');link.id='iad-estrategia-css';link.rel='stylesheet';link.href=new URL('assets/estrategia.css',document.baseURI).href;document.head.append(link);}
- const state={tab:'visao',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',campanhaAlvo:'',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{},iaAtiva:false,imports:[],selectedDocs:new Set(),progress:null,logs:[]};
+ const state={tab:'atas',working:normalizar(null),latest:null,oficial:null,docs:[],history:[],actions:[],dirty:false,busy:false,message:'',docId:null,ataTitulo:'',ataTexto:'',file:null,termos:'',objetivo:'',tipoAcao:'campanha',campanhaAlvo:'',monitor:[],docOffset:0,actOffset:0,historyOffset:0,baseRevision:0,actionEdits:{},cna:{},iaAtiva:false,imports:[],selectedDocs:new Set(),progress:null,logs:[]};
  const logKey='iad:estrategia:log:'+usuario.tenantId+':'+usuario.id;
  try{const l=JSON.parse(sessionStorage.getItem(logKey)||'[]');if(Array.isArray(l))state.logs=l.slice(-500);}catch{}
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
@@ -27,7 +29,15 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const atualizarIA=async()=>{try{const c=await nuvem.estrategiaStatusIA();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;}catch{state.iaAtiva=false;}};
  const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');return nuvem.estrategiaIA(p);};
  const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
- const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações não gravadas';};
+ let autosaveTimer=null;
+ const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações a salvar';agendarSalvar();};
+ function agendarSalvar(){
+  clearTimeout(autosaveTimer);
+  autosaveTimer=setTimeout(()=>{if(!valido()||!state.dirty||state.busy)return;const el=document.activeElement;if(root.contains(el)&&el.matches('textarea,input:not([type=checkbox]),select')){agendarSalvar();return;}run(()=>save('rascunho'));},900);
+ }
+ root.addEventListener('focusout',()=>{if(state.dirty&&!state.busy)agendarSalvar();});
+ async function mudarAba(id){if(state.dirty)await save('rascunho');state.tab=id;state.message='';}
+
  async function load(reset=true){
  const [docs,last,approved,history,actions,monitor]=await Promise.all([
  q('documentos',{select:'id,titulo,criado_em,hash_texto',order:'criado_em.desc',limit:100,offset:state.docOffset}),
@@ -66,12 +76,12 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  catch(err){if(valido()){log('Erro',err?.message||'Falha na operação.',{codigo:err?.code||'',status:err?.status||null});state.message='Operação com pendências. Consulte o Log.';}}
  finally{state.busy=false;if(valido())render();}}
  async function save(estado){
- log('Gravação iniciada',estado,{revisao:state.baseRevision+1});
+ clearTimeout(autosaveTimer);log('Gravação iniciada',estado,{revisao:state.baseRevision+1});
  if(estado==='aprovado'&&!temValidacao(state.working))throw Error('Valide pelo menos um bloco antes de aprovar a versão.');
  const r=state.baseRevision+1;
  try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.baseRevision||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length)throw Error('Não houve confirmação de gravação.');state.baseRevision=rows[0].revisao;state.latest=rows[0];state.working=normalizar(rows[0].conteudo);state.dirty=false;if(estado==='aprovado')state.oficial=rows[0];}
  catch(err){if(err.status===409||err.code==='23505')throw Error('Outro gestor criou uma revisão. Seu texto foi preservado nesta tela; copie ou compare com a revisão nova antes de reaplicar.');throw err;}
- await load(false);log('Revisão gravada',estado,{revisao:state.baseRevision});show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Rascunho gravado.');
+ await load(false);log('Revisão gravada',estado,{revisao:state.baseRevision});show(estado==='aprovado'?'Versão oficial aprovada e gravada.':'Alterações salvas.');
  }
  function validarArquivo(file){
  const ext=file.name.split('.').pop().toLowerCase();if(!mime[ext]||file.size>20971520||!file.size)throw Error('Arquivo não suportado, vazio ou maior que 20 MB.');return ext;
@@ -133,7 +143,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const h=e('h3',p.running?'Análise estratégica com IA':p.erros.length?'Análise finalizada com pendências':'Análise concluída');h.id='es-progress-title';
  const total=e('p',p.ok+' de '+p.total+' documentos concluídos','small muted');
  const bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;bar.setAttribute('aria-label','Documentos concluídos com sucesso');
- const etapa=e('p',p.running?'Analisando…':p.erros.length?'Consulte o Log.':'','es-progress-stage');etapa.setAttribute('role','status');
+ const etapa=e('p',p.running?(p.etapa?.startsWith('Consolidando')?'Consolidando estratégia…':'Analisando…'):p.erros.length?'Consulte o Log.':'','es-progress-stage');etapa.setAttribute('role','status');
  const atual=e('p',p.titulo?'Documento: '+p.titulo:'Preparando documentos…','small muted');
  const tempo=e('p','Tempo decorrido: '+Math.floor(((p.fim||Date.now())-p.inicio)/1000)+' s','small muted');tempo.dataset.esTempo='1';
  const partes=e('progress');partes.max=Math.max(1,p.caracteres);partes.value=p.gravados;partes.setAttribute('aria-label','Caracteres com checkpoint confirmado do documento atual');
@@ -209,7 +219,12 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   // rascunho local. Pendências de IA em outros documentos são independentes.
   if(state.dirty)break;
  }
- if(!p.erros.length&&p.ok===p.total){state.tab='mlv';show('Análise concluída.');}
+ if(!p.erros.length&&p.ok===p.total){
+   progresso({etapa:'Consolidando estratégia…'});
+   try{const resultado=await consolidarEstrategia();if(resultado?.falhas)p.erros.push('Síntese com pendências.');}
+   catch(err){check();log('Consolidação não confirmada',err.message||'Falha');p.erros.push('Síntese não confirmada.');}
+   state.tab=p.erros.length?'atas':'mlv';show(p.erros.length?'Análise documental concluída; síntese com pendências. Consulte o Log.':'Análise concluída.');
+  }
  else{state.tab='atas';log('Resultado do lote',p.ok+' concluídos; '+p.erros.length+' com pendências; '+(p.total-p.finalizados)+' não iniciados.');show('Análise com pendências. Consulte o Log.');}
  }finally{clearInterval(timer);p.running=false;p.fim=Date.now();p.etapa=p.erros.length?'Confira as pendências. Retome os documentos selecionados sem reenviar os originais.':'Processamento finalizado.';if(valido())desenharProgresso();}
  }
@@ -224,11 +239,12 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  }
  async function consolidarEstrategia(){
  if(state.dirty)await save('rascunho');else await load(true);
+ const revisto=reconciliarAvisosFontes(state.working);if(JSON.stringify(revisto)!==JSON.stringify(state.working)){state.working=revisto;mark();await save('rascunho');}
  const destinos=[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])];
  const plano=planejarConsolidacao(state.working,destinos),fila=plano.lotes.flat();
  let ok=0,falhas=plano.pendencias.length;log('Consolidação iniciada',fila.length+' blocos elegíveis.');
  for(const d of plano.pendencias)log('Pendência de consolidação',d+': contexto individual excede o limite; fontes preservadas.');
- if(!fila.length){show(plano.pendencias.length?'Consolidação com pendências. Consulte o Log.':'Não há blocos com fontes elegíveis para consolidação.');return;}
+ if(!fila.length){show(plano.pendencias.length?'Consolidação com pendências. Consulte o Log.':'Estratégia atualizada.');return {ok:0,falhas:plano.pendencias.length};}
  for(let i=0;i<plano.lotes.length;i++){
   const lote=plano.lotes[i];check();show('Consolidando estratégia '+(i+1)+'/'+plano.lotes.length+'…');
   let r;
@@ -239,7 +255,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   falhas+=(r.pendencias||[]).length;
   if(r.confirmados?.length){state.working=normalizar(r.conteudo);state.docId=null;mark();await save('rascunho');ok+=r.confirmados.length;log('Consolidação gravada',r.confirmados.join(', '),{revisao:state.baseRevision});}
  }
- show('Consolidação: '+ok+' bloco(s) atualizado(s). '+(falhas?'Pendências no Log.':'Revise antes de aprovar.'));
+ show(falhas?'Síntese com pendências. Consulte o Log.':'Estratégia atualizada. Revise antes de aprovar.');return {ok,falhas};
  }
  async function gerarTodasCampanhas(){
  await load(false);const oficial=state.oficial;if(!oficial)throw Error('Aprove a estratégia antes de gerar campanhas.');
@@ -265,21 +281,22 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  await load(false);state.selecionada=rows[0].id;show('Resultado gravado como rascunho. Nenhum conteúdo foi enviado.');
  }
  function bloco(grupo,b){
- const id=b[0],v=state.working[grupo][id],d=e('details','','es-block');d.append(e('summary',id+' · '+b[b.length-1]+' — '+status[v.estado]));
- const official=state.oficial?.conteudo?.[grupo]?.[id];
- if(official?.texto&&official.texto!==v.texto)d.append(e('p','Versão oficial: '+official.texto,'es-prev'));
- add(d,field('Conteúdo',area(v.texto,x=>{v.texto=x;v.estado='P';v.evidencias=[];mark();d.querySelector('summary').textContent=id+' · '+b[b.length-1]+' — Pendente';d.querySelectorAll('select')[1].value='P';})),field('Natureza',select(TIPOS.map(t=>[t,tipo[t]]),v.tipo,x=>{v.tipo=x;v.estado='P';mark();d.querySelector('summary').textContent=id+' · '+b[b.length-1]+' — Pendente';d.querySelectorAll('select')[1].value='P';})),
- field('Validação do gestor',select(ESTADOS.map(t=>[t,status[t]]),v.estado,x=>{v.estado=x;mark();d.querySelector('summary').textContent=id+' · '+b[b.length-1]+' — '+status[x];})),
- field('Pendência / responsável / prazo',input(v.pendencia,x=>{v.pendencia=x;mark();})));
- if(v.evidencias.length){const list=e('ul');for(const ev of v.evidencias)list.append(e('li',ev.trecho+' · ata '+ev.documento));d.append(e('strong','Evidências da ata'),list);}
+ const id=b[0],v=state.working[grupo][id],d=e('details','','es-block');const nome=b[b.length-1],def=METODOLOGIA_ACR[grupo].blocos[id].interpretacao;
+ const summary=ajuda(e('summary',id+' · '+nome+' — '+estadoEstrategico(v)),nome,def);d.append(summary);
+ const resumo=e('p',v.texto.length>1400&&!v.sintese?'Síntese estratégica necessária.':v.texto||'Ainda não há informação.','es-resumo');d.append(resumo);
+ if(v.pendencia)d.append(e('p',v.pendencia,'small muted'));
+ const editar=e('details');editar.append(e('summary','Editar'));const mudou=()=>{v.estado='P';v.sintese='';mark();summary.textContent=id+' · '+nome+' — '+estadoEstrategico(v);resumo.textContent=v.texto.length>1400?'Consulte o conteúdo na edição.':v.texto;};
+ add(editar,field('Conteúdo',area(v.texto,x=>{v.texto=x;v.evidencias=[];mudou();})),field('Natureza',select(TIPOS.map(t=>[t,tipo[t]]),v.tipo,x=>{v.tipo=x;mudou();})),field('Informação necessária',input(v.pendencia,x=>{v.pendencia=x;mudou();})),field('Validação do gestor',select(ESTADOS.map(t=>[t,status[t]]),v.estado,x=>{v.estado=x;mark();summary.textContent=id+' · '+nome+' — '+estadoEstrategico(v);})));
+ d.append(editar);
+ if(v.evidencias.length){const fontes=e('details');fontes.append(e('summary','Consultar fontes'));const list=e('ul');for(const ev of v.evidencias)list.append(e('li',ev.trecho));fontes.append(list);d.append(fontes);}
  return d;
  }
  function tese(t,i){
- const d=e('details','','es-block');d.append(e('summary',(t.campanha?t.campanha+' · ':'')+(t.titulo||'Nova tese')+' — '+status[t.estado]));
+ const d=e('details','','es-block');d.append(ajuda(e('summary',(t.campanha?t.campanha+' · ':'')+(t.titulo||'Nova tese')+' — '+(t.estado==='P'?'A revisar':status[t.estado])),'Tese comercial','Nove etapas da tese e seis movimentos Challenger aplicados à campanha.'));
  for(const [k,label] of [['titulo','Título'],['oferta','Oferta'],['segmento','Segmento'],['persona','Persona'],['decisao','Mapa decisório / próximo compromisso']])d.append(field(label,input(t[k],x=>{t[k]=x;t.estado='P';mark();})));
- d.append(e('h4','Decision Map'));for(const [k,label] of [['dono','Dono do problema'],['mobilizador','Mobilizador'],['validador','Validador técnico'],['patrocinador','Patrocinador'],['decisor','Decisor econômico'],['bloqueador','Influenciadores e bloqueadores']])d.append(field(label,input(t.mapa?.[k],x=>{t.mapa=t.mapa||{};t.mapa[k]=x;t.estado='P';mark();})));if(t.evidencias?.length)d.append(e('p',t.evidencias.map(v=>v.trecho+' · ata '+v.documento).join('\n')));
- d.append(e('h4','9 etapas da tese ACR'));TESE.forEach((k,j)=>d.append(field((j+1)+'. '+k,area(t.etapas[j],x=>{t.etapas[j]=x;t.estado='P';mark();},2))));
- d.append(e('h4','6 movimentos da conversa'));COREOGRAFIA.forEach((k,j)=>d.append(field((j+1)+'. '+k,area(t.coreografia[j],x=>{t.coreografia[j]=x;t.estado='P';mark();},2))));
+ d.append(e('h4','Decision Map'));for(const [k,label] of [['dono','Dono do problema'],['mobilizador','Mobilizador'],['validador','Validador técnico'],['patrocinador','Patrocinador'],['decisor','Decisor econômico'],['bloqueador','Influenciadores e bloqueadores']])d.append(field(label,input(t.mapa?.[k],x=>{t.mapa=t.mapa||{};t.mapa[k]=x;t.estado='P';mark();})));if(t.evidencias?.length){const fontes=e('details');fontes.append(e('summary','Consultar fontes'),e('p',t.evidencias.map(v=>v.trecho).join('\n')));d.append(fontes);}
+ d.append(e('h4','9 etapas da tese ACR'));TESE.forEach((k,j)=>d.append(ajuda(field((j+1)+'. '+k,area(t.etapas[j],x=>{t.etapas[j]=x;t.estado='P';mark();},2)),k,METODOLOGIA_ACR.challenger.tese[j].interpretacao)));
+ d.append(e('h4','6 movimentos da conversa'));COREOGRAFIA.forEach((k,j)=>d.append(ajuda(field((j+1)+'. '+k,area(t.coreografia[j],x=>{t.coreografia[j]=x;t.estado='P';mark();},2)),k,METODOLOGIA_ACR.challenger.coreografia[j].interpretacao)));
  d.append(field('Validação',select(ESTADOS.map(x=>[x,status[x]]),t.estado,x=>{t.estado=x;mark();})));
  d.append(btn('Remover do rascunho',()=>{state.working.teses.splice(i,1);mark();render();},'btn ghost'));return d;
  }
@@ -301,6 +318,23 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  }
  return c;
  }
+ function abrirAprovacao(){
+ const d=e('dialog','','es-progress');d.setAttribute('aria-label','Revisar e aprovar estratégia');d.append(e('h3','Revisar e aprovar estratégia'),e('p','Selecione somente o conteúdo que você conferiu. A aprovação não envia mensagens.'));
+ const escolhidos=[],docs=[],teses=[];
+ for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(state.working[g])){
+  if(!b.texto||b.pendencia||b.estado==='N'||(!b.sintese&&b.texto.length>1400))continue;
+  const cb=e('input');cb.type='checkbox';cb.checked=['A','AJ'].includes(b.estado);escolhidos.push([g,id,cb]);d.append(field(METODOLOGIA_ACR[g].blocos[id].nome,cb));
+ }
+ for(const [id,k] of Object.entries(state.working.conhecimento)){
+  const p=state.working.processamento.documentos[id];if(state.working.documentos_removidos.includes(id)||!p?.completo||!avaliarDocumento(state.working,id,p.total).ok)continue;
+  const cb=e('input');cb.type='checkbox';cb.checked=k.validado;docs.push([id,cb]);d.append(field('Conhecimento: '+k.titulo,cb));
+ }
+ state.working.teses.forEach((t,i)=>{if(!t.etapas.every(Boolean)||!t.coreografia.every(Boolean))return;const cb=e('input');cb.type='checkbox';cb.checked=['A','AJ'].includes(t.estado);teses.push([i,cb]);d.append(field('Tese: '+t.titulo,cb));});
+ const todos=btn('Selecionar todos os conteúdos elegíveis',()=>{[...escolhidos.map(x=>x[2]),...docs.map(x=>x[1]),...teses.map(x=>x[1])].forEach(cb=>cb.checked=true);},'btn ghost');d.append(todos);
+ const fechar=()=>{d.close();d.remove();};d.addEventListener('cancel',ev=>{ev.preventDefault();fechar();});
+ const erro=e('p','','small muted');d.append(erro);
+ add(d,btn('Cancelar',fechar,'btn ghost'),btn('Confirmar aprovação',()=>{if(!escolhidos.some(x=>x[2].checked)){erro.textContent='Selecione pelo menos um bloco estratégico.';return;}const escolha=escolhidos.map(([g,id,cb])=>[g,id,cb.checked]);const fontes=docs.map(([id,cb])=>[id,cb.checked]);const ts=teses.map(([i,cb])=>[i,cb.checked]);fechar();run(async()=>{for(const [g,id,sim] of escolha)state.working[g][id].estado=sim?'A':'P';for(const [id,sim] of fontes)state.working.conhecimento[id].validado=sim;for(const [i,sim] of ts)state.working.teses[i].estado=sim?'A':'P';mark();await save('aprovado');});}));root.append(d);d.showModal();
+ }
  function revisaoFontes(){
  const painel=e('details');painel.append(e('summary','Revisar documentos'));
  for(const d of state.docs){
@@ -317,14 +351,17 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(state.arquivos?.length||state.consulta)painel.open=true;return painel;
  }
  function render(){
- if(!valido())return;root.replaceChildren();const dirty=e('span',state.dirty?'Alterações não gravadas':'Rascunho sincronizado','small muted');dirty.dataset.esDirty='1';
- const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')));if(state.tab!=='atas')add(controls,dirty,btn('Gravar rascunho',()=>run(()=>save('rascunho'))),btn('Aprovar estratégia',()=>run(()=>save('aprovado'))));controls.append(btn('Log',abrirLog,'btn ghost'));
+ if(!valido())return;root.replaceChildren();const dirty=e('span',state.dirty?'Alterações a salvar':'Alterações salvas','small muted');dirty.dataset.esDirty='1';
+ const controls=e('div','','es-row');add(controls,e('strong','Empresa: '+(perfil.tenants?.nome||'autorizada')));add(controls,dirty,ajuda(btn('Log',abrirLog,'btn ghost'),'Log','Consultar e exportar eventos técnicos, erros, fontes e revisões.'));if(state.dirty)controls.append(btn('Tentar salvar',()=>run(()=>save('rascunho')),'btn ghost'));
  root.append(controls);
  if(!state.iaAtiva)root.append(e('p','IA indisponível: configure a chave própria da empresa em Configuração → IA por empresa. Atas, MLV, Challenger, cálculos e histórico continuam disponíveis.','small muted'));
- const nav=e('nav','','es-tabs');for(const [id,t] of tabs){const b=btn(t,()=>{state.tab=id;render();},'btn '+(state.tab===id?'':'ghost'));b.setAttribute('aria-pressed',String(state.tab===id));nav.append(b);}root.append(nav);
+ const nav=e('nav','','es-tabs');for(const [id,t] of tabs){const b=ajuda(btn(t,()=>{if(id!==state.tab)run(()=>mudarAba(id));},'btn '+(state.tab===id?'':'ghost')),t,ajudaAbas[id]);b.setAttribute('aria-pressed',String(state.tab===id));nav.append(b);}root.append(nav);
  const msg=e('p',state.message,'es-status');msg.dataset.esStatus='1';msg.setAttribute('role','status');root.append(msg);
  if(state.tab==='visao'){
- const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g,btn('Consolidar estratégia com IA',()=>run(consolidarEstrategia)),revisaoFontes(),card('Como começar','Insira atas e documentos, analise com IA, valide os blocos do MLV e do Challenger e aprove uma versão. Use somente a estratégia aprovada para conteúdos e diagnóstico. A IA não envia mensagens.'));
+ const g=e('div','','es-grid');for(const [label,val] of [['MLV validados',Object.values(state.working.mlv).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 13'],['Challenger validados',Object.values(state.working.challenger).filter(v=>['A','AJ','N'].includes(v.estado)).length+' / 7'],['Teses',state.working.teses.length],['Versão oficial',state.oficial?.revisao||'Pendente']]){const c=card(label);c.append(e('strong',String(val),'es-metric'));g.append(c);}root.append(g);
+ const p=card('Decisão comercial');const campanhas=campanhasPlanejadas(state.working);p.append(e('p',campanhas.length+' campanhas planejadas'));for(const c of campanhas)p.append(e('p',c.id+' · '+c.titulo));
+ if(state.working.mlv['08'].texto.length<=1400)p.append(e('p',state.working.mlv['08'].texto,'es-resumo'));
+ add(p,ajuda(btn('Aprovar estratégia',abrirAprovacao),'Aprovação','Escolha o conteúdo revisado que passará a orientar a operação. Não envia mensagens.'),btn('Atualizar síntese',()=>run(consolidarEstrategia),'btn ghost'));root.append(p,revisaoFontes());
  }else if(state.tab==='atas'){
  const c=card('Documentos');
  const fi=e('input');fi.type='file';fi.multiple=true;fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.hidden=true;fi.setAttribute('aria-label','Carregar documentos');fi.addEventListener('change',()=>{const files=[...(fi.files||[])];if(files.length)run(()=>selecionarArquivos(files));});
@@ -360,26 +397,28 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const atualizar=()=>{const x=calcularCNA(state.cna);result.textContent='Horas/mês: '+x.horas.toFixed(1)+' · Capacidade: '+moeda(x.capacidade)+' · Economia: '+moeda(x.economia)+' · Benefício líquido: '+moeda(x.liquido)+' · Payback: '+(x.payback===null?'Não atingido':x.payback.toFixed(1)+' meses')+' · ROI 12m: '+(x.roi===null?'N/D':x.roi.toFixed(1)+'%');};
  const campos=e('div','','es-grid');for(const [k,l] of [['volume','Operações/mês'],['minutos','Minutos evitáveis'],['custoHora','Custo/hora R$'],['percentual','Conversão em economia %'],['investimento','Investimento R$'],['mensalidade','Custo mensal R$']]){const n=e('input');n.type='number';n.min='0';n.value=state.cna[k]||'';n.addEventListener('input',()=>{state.cna[k]=n.value;atualizar();});campos.append(field(l,n));}cna.append(campos,result);atualizar();root.append(cna);
  }else if(state.tab==='radar'){
- const c=card('Radar de mercado','A pesquisa envia somente termos públicos ao provedor web. Notícias exigem URL citada e data recente.');const cb=e('input');cb.type='checkbox';cb.checked=state.working.radar.automatico;cb.addEventListener('change',()=>{state.working.radar.automatico=cb.checked;mark();});
+ const c=card('Radar de mercado');const sugestoes=[...new Set(Object.values(state.working.conhecimento).flatMap(d=>d.itens.filter(i=>i.destinos.includes('mlv:13')||i.categoria==='oferta').map(i=>i.tema)).filter(Boolean))].slice(0,8);if(sugestoes.length){c.append(e('h4','Temas sugeridos — confirme que são públicos'));const s=e('div','','es-row');for(const tema of sugestoes)s.append(btn(tema,()=>{state.termos=tema.slice(0,250);render();},'btn ghost'));c.append(s);}const cb=e('input');cb.type='checkbox';cb.checked=state.working.radar.automatico;cb.addEventListener('change',()=>{state.working.radar.automatico=cb.checked;mark();});
  add(c,field('Temas públicos a monitorar',input(state.working.radar.termos,x=>{state.working.radar.termos=x;mark();},'Setor, tecnologia, legislação…')),field('Solicitar monitoramento periódico após aprovação',cb),
  field('Pesquisa pontual (termos públicos)',input(state.termos,x=>state.termos=x)),
  btn('Pesquisar notícias agora',()=>run(()=>gerar('mercado',{termos:state.termos}))));
- const monitor=card('Monitoramento em servidor',state.oficial?.conteudo?.radar?.automatico?'Ativado na versão oficial; notícias diárias e análise semanal, conforme disponibilidade da IA.':'Desativado. Configure temas públicos e aprove a estratégia para ativar.');for(const j of state.monitor)monitor.append(e('p',j.tipo+' · '+j.status+' · '+dataBR(j.criado_em)+(j.erro?' · '+j.erro:'')));root.append(c,monitor);state.actions.filter(a=>a.tipo==='mercado').forEach(a=>root.append(actionView(a)));
+ const monitor=card('Monitoramento em servidor',state.oficial?.conteudo?.radar?.automatico?'Ativado na versão oficial; notícias diárias e análise semanal, conforme disponibilidade da IA.':'Desativado. Configure temas públicos e aprove a estratégia para ativar.');for(const j of state.monitor)log('Monitoramento',j.tipo+' · '+j.status+(j.erro?' · '+j.erro:''));root.append(c,monitor);state.actions.filter(a=>a.tipo==='mercado').forEach(a=>root.append(actionView(a)));
  }else if(state.tab==='analise'){
- const c=card('Prospecção e pipeline','Oportunidades registradas no período de 90 dias, agrupadas por campanha e etapa. Não equivale à taxa de resposta ou conversão.');
+ const c=card('Desempenho comercial','Oportunidades reais dos últimos 90 dias.');
  add(c,btn('Consultar indicadores',()=>run(()=>gerar('indicadores'))),btn('Analisar e recomendar com IA',()=>run(()=>gerar('analise'))));
- if(state.indicadores){const p=state.indicadores;c.append(e('p','Total: '+p.total+' · '+p.inicio+' a '+p.fim));for(const s of p.etapas||[])c.append(e('p',s.etapa+': '+s.total));for(const s of p.campanhas||[])c.append(e('p',s.campanha+': '+s.total+' oportunidades / '+s.contas+' contas'));}
+ if(state.indicadores){const p=state.indicadores;const met=card('Oportunidades',p.inicio+' a '+p.fim);met.append(e('strong',String(p.total??'—'),'es-metric'));c.append(met);if(p.total===0)c.append(e('p','Nenhuma oportunidade registrada no período. Prepare as campanhas e inicie a prospecção autorizada.'));c.append(e('p','Taxas de resposta e conversão: indisponíveis sem denominadores comprovados.','small muted'));for(const s of p.etapas||[])c.append(e('p',s.etapa+': '+s.total));for(const s of p.campanhas||[])c.append(e('p',s.campanha+': '+s.total+' oportunidades / '+s.contas+' contas'));}
  root.append(c);state.actions.filter(a=>a.tipo==='analise').forEach(a=>root.append(actionView(a)));
  }else if(state.tab==='criacao'){
- const c=card('Central de criação e consultor IA','Utiliza a última estratégia oficial e os documentos validados. Gere uma campanha por vez com ICP, pesquisas, sete diretrizes de mensagens e cinco temas de posts. Não publica nem dispara.');
- const campanhas=listarCampanhas(state.oficial?.conteudo);
- add(c,field('Tipo de material',select(ACOES.map(k=>[k,nomes[k]]),state.tipoAcao,x=>{state.tipoAcao=x;render();})));
- if(state.tipoAcao==='campanha'&&campanhas.length){if(!campanhas.some(x=>x.id===state.campanhaAlvo))state.campanhaAlvo=campanhas[0].id;add(c,field('Campanha identificada nos documentos validados',select(campanhas.map(x=>[x.id,x.titulo]),state.campanhaAlvo,x=>state.campanhaAlvo=x)));}
- add(c,field('Objetivo e contexto',area(state.objetivo,x=>state.objetivo=x,5)),btn('Gerar com IA',()=>run(()=>gerar(state.tipoAcao,{objetivo:state.objetivo||(state.tipoAcao==='campanha'&&state.campanhaAlvo?'Desenvolver campanha '+state.campanhaAlvo+' conforme os documentos validados':''),...(state.tipoAcao==='campanha'&&campanhas.length?{campanha:state.campanhaAlvo}:{})}))));
- if(campanhas.length)c.append(btn('Gerar todas as campanhas',()=>run(gerarTodasCampanhas)));root.append(c);state.actions.filter(a=>ACOES.includes(a.tipo)).forEach(a=>root.append(actionView(a)));
+ const c=card('Campanhas comerciais');
+ const campanhas=listarCampanhas(state.oficial?.conteudo);const planejadas=campanhasPlanejadas(state.working);
+ if(!state.oficial)c.append(e('p','Revise e aprove a estratégia para gerar campanhas.'));for(const item of [...new Map([...planejadas,...campanhas].map(x=>[x.id,x])).values()]){const r=e('div','','es-row');r.append(e('strong',item.id+' · '+item.titulo));const oficial=campanhas.find(x=>x.id===item.id);if(oficial)r.append(btn('Gerar campanha',()=>run(()=>gerar('campanha',{objetivo:'Desenvolver campanha '+item.id,campanha:item.id,revisao:state.oficial.revisao})),'btn ghost'));c.append(r);}
+ if(campanhas.length)c.append(btn('Gerar todas as campanhas',()=>run(gerarTodasCampanhas)));const livre=e('details');livre.append(e('summary','Outros materiais e consultor IA'));c.append(livre);
+ add(livre,field('Tipo de material',select(ACOES.map(k=>[k,nomes[k]]),state.tipoAcao,x=>{state.tipoAcao=x;render();})));
+ if(state.tipoAcao==='campanha'&&campanhas.length){if(!campanhas.some(x=>x.id===state.campanhaAlvo))state.campanhaAlvo=campanhas[0].id;add(livre,field('Campanha identificada nos documentos validados',select(campanhas.map(x=>[x.id,x.titulo]),state.campanhaAlvo,x=>state.campanhaAlvo=x)));}
+ add(livre,field('Objetivo e contexto',area(state.objetivo,x=>state.objetivo=x,5)),btn('Gerar com IA',()=>run(()=>gerar(state.tipoAcao,{objetivo:state.objetivo||(state.tipoAcao==='campanha'&&state.campanhaAlvo?'Desenvolver campanha '+state.campanhaAlvo+' conforme os documentos validados':''),...(state.tipoAcao==='campanha'&&campanhas.length?{campanha:state.campanhaAlvo}:{})}))));
+ root.append(c);state.actions.filter(a=>ACOES.includes(a.tipo)).forEach(a=>root.append(actionView(a)));
  }else if(state.tab==='historico'){
- const c=card('Histórico de revisões','A versão oficial é a última aprovada. Abrir uma versão anterior cria um rascunho local; não sobrescreve histórico.');
- for(const h of state.history){const r=e('div','','es-row');add(r,e('span','Versão '+h.revisao+' · '+h.estado+' · '+dataBR(h.criado_em)),btn('Abrir para comparar',()=>run(async()=>{if(state.dirty)throw Error('Grave o rascunho antes de abrir outra versão.');const a=await q('revisoes',{revisao:h.revisao,limit:1});check();if(!a.length)throw Error('Revisão não encontrada.');state.working=normalizar(a[0].conteudo);for(const id of normalizar(state.latest?.conteudo).documentos_removidos)state.working=removerDocumentoAtivo(state.working,id);state.baseRevision=state.latest?.revisao||0;state.docId=a[0].documento_id;mark();state.tab='mlv';show('Versão histórica aberta como rascunho, sem alteração da oficial.');}),'btn ghost'));c.append(r);}
+ const c=card('Histórico gerencial','Versões aprovadas. Gravações técnicas e checkpoints estão no Log.');if(!state.oficial)c.append(e('p','Nenhuma estratégia aprovada.'));else c.append(e('p','Estratégia vigente: revisão '+state.oficial.revisao+' · '+dataBR(state.oficial.criado_em)));if(state.latest&&state.latest.estado==='rascunho')c.append(e('p','Alterações salvas, aguardando aprovação.'));
+ for(const h of state.history.filter(h=>h.estado==='aprovado')){const r=e('div','','es-row');add(r,e('span','Versão '+h.revisao+' · '+h.estado+' · '+dataBR(h.criado_em)),btn('Abrir para comparar',()=>run(async()=>{if(state.dirty)throw Error('Grave o rascunho antes de abrir outra versão.');const a=await q('revisoes',{revisao:h.revisao,limit:1});check();if(!a.length)throw Error('Revisão não encontrada.');state.working=normalizar(a[0].conteudo);for(const id of normalizar(state.latest?.conteudo).documentos_removidos)state.working=removerDocumentoAtivo(state.working,id);state.baseRevision=state.latest?.revisao||0;state.docId=a[0].documento_id;mark();state.tab='mlv';show('Versão histórica aberta como rascunho, sem alteração da oficial.');}),'btn ghost'));c.append(r);}
  add(c,btn('Atualizar histórico',()=>run(async()=>{if(state.dirty)throw Error('Grave o rascunho primeiro.');await load(true);show('Histórico atualizado.');}),'btn ghost'),btn('Mais revisões',()=>run(async()=>{state.historyOffset+=100;await load(false);}),'btn ghost'));
  root.append(c);
  }
