@@ -13,7 +13,7 @@ async function lerCsv(f){if(!f||f.size>MAX_LOTE_BYTES)throw Error('Selecione CSV
 export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar,nuvem}){
  const scope={userId:usuario.id,tenantId:usuario.tenantId,role:'gestor-estrategia-lote',ownerFilter:briefing.id};
  const live=()=>valido()&&root.isConnected;
- const cloud=nuvem?clienteCopias(nuvem,usuario,briefing):null;let copias=[],copiaEscolhida='',cloudMsg='';
+ const cloud=nuvem?clienteCopias(nuvem,usuario,briefing):null;let copias=[],copiaEscolhida='',cloudMsg='',cloudAberta=false;
  let db,meta,rows=[],busy=false,stop=false,page=0,msg='',exportacaoEscolhida='';
  const alive=()=>{if(!valido())throw Error('Sessão alterada.');};
  const load=async()=>{meta=await metaOf(db,scope);rows=[];if(meta?.campaign){let from=0;while(true){alive();const rs=await pageOf(db,scope,meta.campaign,from,100);if(!rs.length)break;rows.push(...rs);from=rs.at(-1).linha+1;}}};
@@ -57,7 +57,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   const add=(t,fn,h=t,disabled=false)=>{const n=b(t,()=>executar(fn),h);n.disabled=busy||disabled;controls.append(n);return n;};
   if(busy){controls.append(b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada.');},'Finaliza apenas a requisição atual e preserva os checkpoints.'));return;}
   if(cloud){
-   const box=e('details','','es-block');box.append(e('summary','Cópias compartilhadas na empresa'),e('p','Somente gestores ativos desta empresa podem acessar as cópias. Cada versão é imutável; contém a base original e resultados do lote. Confira a legitimidade dos dados antes de compartilhar.'),e('p',cloudMsg,'small muted'));
+   const box=e('details','','es-block');box.open=cloudAberta;box.addEventListener('toggle',()=>{cloudAberta=box.open;});box.append(e('summary','Cópias compartilhadas na empresa'),e('p','Somente gestores ativos desta empresa podem acessar as cópias. Cada versão é imutável; contém a base original e resultados do lote. Confira a legitimidade dos dados antes de compartilhar.'),e('p',cloudMsg,'small muted'));
    const carregar=b('Consultar cópias da empresa',()=>executar(atualizarCopias),'Lista versões deste briefing, sem consumir IA.');box.append(carregar);
    if(meta?.campaign){box.append(b('Salvar cópia na empresa',()=>executar(async()=>{if(!confirm('Salvar uma versão integral deste lote na área privada da empresa, disponível a seus gestores autorizados?'))return;inform('Compactando e salvando cópia…');const x=await cloud.salvar(meta,rows);if(!x?.id)throw Error('Cópia não confirmada pelo servidor.');await atualizarCopias();inform('Cópia versionada salva na empresa.');}),'Salva todos os registros e aprovações atuais em versão separada, sem sobrescrever outras versões.'));}
    if(copias.length){const sel=help(e('select'),'Cópia compartilhada','Selecione versão por data, autor e total de linhas.');sel.setAttribute('aria-label','Cópia compartilhada');for(const x of copias){const o=e('option',new Date(x.criado_em).toLocaleString('pt-BR')+' · '+x.manifesto.linhas+' leads · '+x.criado_por.slice(0,8));o.value=x.id;sel.append(o);}if(!copias.some(x=>x.id===copiaEscolhida))copiaEscolhida=copias[0].id;sel.value=copiaEscolhida;sel.addEventListener('change',()=>{copiaEscolhida=sel.value;});box.append(sel);

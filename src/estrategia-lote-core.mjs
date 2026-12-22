@@ -140,7 +140,7 @@ export function registrarCoorte(meta,coorte){
  return {...meta,exportacoes:[...antigas,coorte]};
 }
 export function registrarRetorno(meta,retorno){
- const anteriores=Array.isArray(meta.retornos)?meta.retornos:[];
+ const anteriores=Array.isArray(meta.retornos)?meta.retornos:meta.retorno?[{...meta.retorno,hash:null,exportacaoId:'legado',data:meta.retorno.data||'Data não registrada'}]:[];
  if(anteriores.some(x=>x.hash===retorno.hash&&x.exportacaoId===retorno.exportacaoId))return {...meta,retorno:anteriores.find(x=>x.hash===retorno.hash&&x.exportacaoId===retorno.exportacaoId)};
  return {...meta,retorno,retornos:[...anteriores,retorno]};
 }

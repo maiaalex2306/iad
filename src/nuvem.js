@@ -2907,7 +2907,7 @@
   async function estrategiaIndicadores(){
     const o={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant,p_dias:90})};
     const p=await estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',o);
-    try{return {...p,atividade:await estrategiaHttp('/rest/v1/rpc/iad_estrategia_atividade',o)};}catch(e){if(e.status!==404)throw e;return p;}
+    try{return {...p,atividade:await estrategiaHttp('/rest/v1/rpc/iad_estrategia_atividade',o)};}catch(e){if(e.status===401||e.status===403||e.message==='Sessão alterada.')throw e;return {...p,atividade_indisponivel:true};}
   }
   function estrategiaIA(pedido){
     return estrategiaHttp('/functions/v1/estrategia-ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pedido,tipo:'estrategia'}),timeout:145000});
