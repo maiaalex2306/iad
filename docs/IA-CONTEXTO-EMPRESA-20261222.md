@@ -1,0 +1,3 @@
+# IaD v286.145 — contexto autorizado da IA
+
+A aplicação envia o tenant concreto selecionado; não usa o tenant cadastral do administrador nem a primeira empresa quando o filtro é Todas. A RPC de duas entradas é exclusiva do servidor, exige perfil e empresa ativos e restringe gestores/vendedores à empresa própria. A RPC anterior permanece para clientes antigos e monitor estratégico. A alteração da empresa invalida diagnóstico/respostas e impede retry com sessão trocada. Mercado usa tenant autorizado para catálogo, cota e diário. Não amplia a permissão de Estratégia Comercial (gestor da própria empresa). Mantém credenciais, modelos, pontes e dados. Instalação: migração, Edge Functions compatíveis e frontend após testes. Não liberar com falhas de CI.
