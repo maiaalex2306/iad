@@ -2287,13 +2287,56 @@
 
   /* A janela de espera da importação, num lugar só: dois caminhos chegam à
      mesma tela e a diferença entre eles é só de onde a lista veio. */
-  function janelaDeEspera() {
+  function janelaDeEspera(cancelavel = true) {
     const espera = document.createElement('dialog');
     espera.innerHTML = '<div class="corpo"><h2>Buscando na ponte…</h2>' +
-      '<p class="small muted">Procurando quem respondeu no LinkedIn.</p></div>';
+      '<p class="small muted" role="status" aria-live="polite">Procurando quem respondeu no LinkedIn.</p></div>' +
+      (cancelavel?'<div class="rodape"><button type="button" class="btn ghost" data-cancelar-espera>Cancelar</button></div>':'');
+    const cancelar=function(){if(!cancelavel)return;espera._cancelada=true;espera.close();espera.remove();};
+    espera.addEventListener('cancel',function(e){e.preventDefault();cancelar();});
+    const botao=espera.querySelector('[data-cancelar-espera]');if(botao)botao.addEventListener('click',cancelar);
     document.body.appendChild(espera);
     espera.showModal();
     return espera;
+  }
+
+  // Consultar recibos ANTES de pagar IA. Somente IDs comprovados recebem baixa.
+  async function prepararEntregasLH(lista,origem,ativo) {
+    const I=global.IADIntegracoes,N=global.IADNuvem;
+    const lh=lista.filter(l=>l.origem!=='linkleads');
+    const ids=Array.from(new Set(idsDosLeads(lh).map(String)));
+    const confirmados=new Set();
+    let baixaPendente=0;
+    if(!ids.length)return {lista,confirmados:0,baixaPendente:0};
+    if(!N||!N.reconciliarEntregasLH)throw Error('Controle de recibos indisponível; nenhuma nova análise iniciada.');
+    const conferir=()=>{if(!ativo())throw Error('Importação cancelada ou sessão alterada.');};
+    conferir();
+    for(let i=0;i<ids.length;i+=500){
+      const lote=ids.slice(i,i+500);
+      const resposta=await N.reconciliarEntregasLH(origem.tenant,lote);
+      conferir();
+      if(!Array.isArray(resposta)||resposta.some(x=>typeof x!=='string'||!lote.includes(x)))throw Error('Consulta de recibos não confirmada.');
+      resposta.forEach(x=>confirmados.add(x));
+    }
+    if(confirmados.size){
+      const prontos=Array.from(confirmados);
+      conferir();
+      try{
+        if(origem.conexao){const baixa=await N.chamarFuncao('lh-conexao',{conexao:origem.conexao,acao:'baixar',ids:prontos});if(baixa?.estado!=='ok'||baixa.confirmados!==prontos.length)throw Error('Baixa não confirmada.');}
+        else await (origem.antigo?I.marcarNoBalde(prontos,origem.balde,true):I.marcarProcessados(prontos,true));
+      }catch(e){baixaPendente=prontos.length;}
+      conferir();
+    }
+    // Uma entrega nova da mesma pessoa é válida. Não descartá-la por nome/empresa.
+    const novos=lista.flatMap(l=>{
+      if(l.origem==='linkleads')return [l];
+      const antigos=idsDosLeads([l]).map(String);
+      const restantes=antigos.filter(id=>!confirmados.has(id));
+      if(!antigos.length||restantes.length===antigos.length)return [l];
+      if(!restantes.length)return [];
+      return [Object.assign({},l,{id:restantes[0],idsIrmaos:restantes.slice(1)})];
+    });
+    return {lista:novos,confirmados:confirmados.size,baixaPendente};
   }
 
   /* Da lista em mãos até a tela de revisão. Era o corpo de importarLeads;
@@ -2301,7 +2344,21 @@
      uma lista vinda de outro lugar, e duplicar isto seria duplicar a
      classificação de segmento, o casamento de contas e a leitura das
      recusas — três coisas que precisam ser iguais nos dois caminhos. */
-  function classificarEEntregar(listaCruaComRepetidos, espera) {
+  async function classificarEEntregar(listaCruaComRepetidos, espera) {
+    if(espera._cancelada)return;
+    const I=global.IADIntegracoes,tenant=I.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
+    const ativo=()=>!espera._cancelada&&I.empresaAtual()===tenant&&(Store.contexto().usuario||{}).id===usuario;
+    const conexoes=new Set(listaCruaComRepetidos.map(l=>l._conexaoLH||null));
+    let avisoRecibos='';
+    try{
+      if(!tenant||!usuario||conexoes.size>1||listaCruaComRepetidos.some(l=>l._tenantLH&&l._tenantLH!==tenant))throw Error('Empresa ou conexão LH divergente.');
+      espera.querySelector('h2').textContent='Conferindo importações anteriores…';
+      const r=await prepararEntregasLH(listaCruaComRepetidos,{tenant,usuario,antigo:vindosDoBaldeAntigo,balde:baldeDeOrigem,conexao:conexoes.values().next().value||null},ativo);
+      if(!ativo())return;
+      listaCruaComRepetidos=r.lista;
+      if(r.confirmados)avisoRecibos=r.confirmados+' entrega(s) já gravada(s) — sem nova análise de IA. '+(r.baixaPendente?'Baixa na ponte ainda não confirmada.':'Baixa confirmada na ponte.');
+      if(!listaCruaComRepetidos.length){espera.close();espera.remove();alert(avisoRecibos||'Nenhuma entrega nova para importar.');return;}
+    }catch(e){espera.close();espera.remove();if(!espera._cancelada)alert('Importação preservada: '+e.message);return;}
     /* Repetidos saem primeiro. A mesma pessoa chega mais de uma vez quando
        responde de novo ou quando a campanha é lida duas vezes, e cada entrega
        tem id próprio — a tela mostrava a mesma pessoa duas e três vezes, cada
@@ -2309,7 +2366,7 @@
        uma por conta própria. */
     const listaCrua = juntarLeadsRepetidos(listaCruaComRepetidos);
     const escopoImportacao=global.IADIntegracoes.empresaAtual(),usuarioImportacao=(Store.contexto().usuario||{}).id;
-    const escopoValido=function(){return global.IADIntegracoes.empresaAtual()===escopoImportacao&&(Store.contexto().usuario||{}).id===usuarioImportacao;};
+    const escopoValido=function(){return !espera._cancelada&&global.IADIntegracoes.empresaAtual()===escopoImportacao&&(Store.contexto().usuario||{}).id===usuarioImportacao;};
     if(!escopoImportacao||!usuarioImportacao||listaCrua.some(function(l){return l._tenantLH&&l._tenantLH!==escopoImportacao;})){espera.close();espera.remove();alert('Sessão ou empresa alterada. Busque novamente.');return;}
 
     /* LinkLeads: o papel no grupo comprador já vem do app desktop, na
@@ -2379,7 +2436,7 @@
         espera.close(); espera.remove();
         if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
         marcarContasCandidatas(lista);
-        return App.revisarImportacao(lista, 'Nenhum lead veio com empresa identificada — não há o que classificar.');
+        return App.revisarImportacao(lista, [avisoRecibos,'Nenhum lead veio com empresa identificada — não há o que classificar.'].filter(Boolean).join(' '));
       });
     }
     espera.querySelector('h2').textContent = 'Classificando os segmentos…';
@@ -2406,7 +2463,8 @@
       }), function (aviso) {
         const linha = espera.querySelector('p');
         if (linha) linha.textContent = aviso;
-      }).then(function (r) {
+      },escopoValido).then(function (r) {
+        if(espera._cancelada)return;
         comEmpresa.forEach(function (l, i) {
           const achado = r.mapa[i];
           if (!achado) return;
@@ -2442,11 +2500,11 @@
           espera.close(); espera.remove();
           if(!escopoValido()){alert('Sessão ou empresa alterada. Busque novamente.');return;}
           marcarContasCandidatas(lista);
-          App.revisarImportacao(lista, r.motivo);
+          App.revisarImportacao(lista, [avisoRecibos,r.motivo].filter(Boolean).join(' '));
         });
     }).catch(function (e) {
       espera.close(); espera.remove();
-      alert(e.message);
+      if(!espera._cancelada)alert(e.message);
     });
   }
 
@@ -2456,6 +2514,7 @@
     __juntarLeadsRepetidos: function (lista) { return juntarLeadsRepetidos(lista); },
     __idsDosLeads: function (lista) { return idsDosLeads(lista); },
     __processarLoteLH: function(escolhas,origem){return processarLoteLH(escolhas,origem);},
+    __prepararEntregasLH: prepararEntregasLH,
     __contaCandidata: function (lead) { return contaCandidata(lead); },
     __contaJaExistente: function (lead) { return contaJaExistente(lead); },
     __oportunidadeJaExistente: function (contaId, lead) { return oportunidadeJaExistente(contaId, lead); },
@@ -7470,6 +7529,7 @@
       const empresaLeitura=global.IADIntegracoes.empresaAtual();
       const espera = janelaDeEspera();
       global.IADIntegracoes.buscar(doLinkLeads ? 'linkleads' : 'lh').then(function (lista) {
+        if(espera._cancelada)return;
         if(global.IADIntegracoes.empresaAtual()!==empresaLeitura){espera.close();espera.remove();alert('Empresa alterada durante a leitura. Busque novamente.');return;}
         lista.forEach(function(l){l._tenantLH=empresaLeitura;});
         leads = lista;
@@ -7542,7 +7602,10 @@
       avisoDeDescartados = 0;
       document.body.appendChild(dlg);
       ligarMarcacaoEmLote(dlg, lista, origemRevisao);
-      guardarRecusas(lista);
+      const cancelar=function(){dlg.close('cancelar');dlg.remove();};
+      const botaoCancelar=dlg.querySelector('[data-cancelar-lh]');
+      if(botaoCancelar)botaoCancelar.addEventListener('click',cancelar);
+      dlg.addEventListener('cancel',function(e){e.preventDefault();cancelar();});
 
       dlg.addEventListener('close', function () {
         if (dlg.returnValue === 'ok') {
@@ -7553,6 +7616,7 @@
                ou não, não entra. */
             return marca && !marca.closest('.achado').hidden && (l.origem !== 'linkleads' || marca.checked);
           });
+          guardarRecusas(selecionados);
           const feitos = [], processados = [], escolhasLH=[];
           const ordem=new Map(lista.map(function(l,i){const m=dlg.querySelector('[data-lead="'+i+'"]');return [l,m&&m.checked&&!global.IADLHBriefing.classify(l,true).blocked?1:0];}));
           selecionados.sort(function(a,b){return ordem.get(b)-ordem.get(a);});
@@ -7580,10 +7644,14 @@
           });
           if(escolhasLH.length){
             dlg.remove();
-            processarLoteLH(escolhasLH,origemRevisao).then(function(r){
-              alert('Importação LH — '+r.importados+' importado(s), '+r.nutridos+' para Nutrição, '+r.jaConcluidos+' já concluído(s), '+r.pendentes+' preservado(s) para revisão.'+(r.erros.length?'\n'+r.erros.join('\n'):''));
+            const gravando=janelaDeEspera(false);
+            gravando.querySelector('h2').textContent='Confirmando importação no banco…';
+            const progresso=t=>{const p=gravando.querySelector('p');if(p)p.textContent=t;};
+            processarLoteLH(escolhasLH,origemRevisao,progresso).then(function(r){
+              gravando.close();gravando.remove();
+              alert('Resultado da importação LH (recibos do servidor):\n'+(r.importados-r.nutridos)+' no Pipeline; '+r.nutridos+' na Nutrição.\n'+r.jaConcluidos+' já gravado(s); '+r.pendentes+' sem prova confirmada.\n'+r.ids.length+' entrega(s) com baixa confirmada; '+r.baixaPendente+' com baixa pendente.'+(r.erros.length?'\n'+r.erros.join('\n'):''));
               location.hash='#/pipeline';render();
-            }).catch(function(e){alert('Importação LH preservada na ponte: '+e.message);render();});
+            }).catch(function(e){gravando.close();gravando.remove();alert('Conclusão da importação ainda não confirmada; entregas preservadas: '+e.message);render();});
             if(!feitos.length)return;
           }
           if (feitos.length) {
@@ -8356,7 +8424,7 @@
     });
   }
 
-  async function processarLoteLH(escolhas,origem){
+  async function processarLoteLH(escolhas,origem,avisar=()=>{}){
     const N=global.IADNuvem,I=global.IADIntegracoes;
     const escopo=function(){return I.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;};
     if(escolhas.some(x=>(x.lead._conexaoLH||null)!==(origem.conexao||null)))throw Error('Conexão LH divergente; nenhuma baixa executada.');
@@ -8379,12 +8447,15 @@
         return {i:i,key:await hash(identidade),ids:ids,contaKeys:await Promise.all(chaves.map(hash)),pessoa:pessoa?await hash(pessoa):''};
       }));
       if(!escopo())throw Error('Sessão ou empresa mudou.');
+      avisar('Reservando '+grupos.length+' contato(s) no servidor…');
       const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
       if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
-      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,erros:[],ids:[]},conclusoes=[],ja=[];
+      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,baixaPendente:0,erros:[],ids:[]},conclusoes=[],ja=[];
       const temReserva=reservados.some(function(a){return a.estado==='reservado';});
       if(importar&&temReserva){if(N.haMudancas())await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      let numero=0;
       for(const a of reservados){
+        avisar('Preparando registro '+(++numero)+' de '+reservados.length+'…');
         const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
         if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
         if(a.estado!=='reservado'){r.pendentes++;r.erros.push('Entrega ocupada ou identidade exige revisão.');continue;}
@@ -8405,14 +8476,29 @@
         }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
       }
       if(conclusoes.length){
-        if(conclusoes.some(function(x){return x.destino==='importado';}))await aguardarGravacaoLH(origem);
+        if(conclusoes.some(function(x){return x.destino==='importado';})){
+          avisar('Aguardando gravação dos registros…');
+          // O estado global de sincronização pode falhar por um registro independente.
+          // A RPC de conclusão confere a prova específica de CADA entrega no banco.
+          try{await aguardarGravacaoLH(origem);}catch(e){if(!escopo())throw e;r.erros.push('Sincronização geral não confirmou tudo; verificação individual dos recibos executada.');}
+        }
         if(!escopo())throw Error('Sessão ou empresa mudou.');
+        avisar('Verificando recibos persistidos no banco…');
         const fim=await N.concluirImportacaoLH(origem.tenant,token,conclusoes);
         if(!escopo()||!Array.isArray(fim))throw Error('Recibo de gravação não confirmado.');
         const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
         for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
       }
-      const ids=Array.from(new Set(ja));if(ids.length){if(!escopo())throw Error('Sessão ou empresa mudou.');if(origem.conexao){const baixa=await N.chamarFuncao('lh-conexao',{conexao:origem.conexao,acao:'baixar',ids});if(baixa?.estado!=='ok'||baixa.confirmados!==ids.length)throw Error('Baixa da conexão não confirmada; recibos preservados.');}else await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));r.ids=ids;leads=(leads||[]).filter(function(l){return !ids.includes(l.id);});}
+      const ids=Array.from(new Set(ja));if(ids.length){
+        if(!escopo())throw Error('Sessão ou empresa mudou.');
+        avisar('Gravação comprovada. Confirmando baixa de '+ids.length+' entrega(s) na ponte…');
+        try{
+          if(origem.conexao){const baixa=await N.chamarFuncao('lh-conexao',{conexao:origem.conexao,acao:'baixar',ids});if(baixa?.estado!=='ok'||baixa.confirmados!==ids.length)throw Error('Baixa da conexão não confirmada.');}
+          else await(origem.antigo?I.marcarNoBalde(ids,origem.balde,true):I.marcarProcessados(ids,true));
+          r.ids=ids;
+          if(escopo())leads=(leads||[]).filter(l=>!ids.includes(l.id));
+        }catch(e){r.baixaPendente=ids.length;r.erros.push('Registros gravados; baixa na ponte não confirmada: '+e.message);}
+      }
       return r;
     });
   }

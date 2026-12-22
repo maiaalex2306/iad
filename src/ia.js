@@ -566,11 +566,11 @@
     });
   }
 
-  function classificarSegmentos(empresas, avisar) {
+  function classificarSegmentos(empresas, avisar, continuar) {
     const Store = global.IADStore;
     const P = global.IADPlaybook;
     const escopo=function(){const c=Store.contexto?Store.contexto():null;return c?JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant,c.filtros&&c.filtros.usuario]):'';};
-    const contextoInicial=escopo();const checarEscopo=function(){if(escopo()!==contextoInicial)throw Error('Sessão, empresa ou carteira mudou durante a análise. Busque novamente.');};
+    const contextoInicial=escopo();const checarEscopo=function(){if(typeof continuar==='function'&&!continuar())throw Error('Análise cancelada.');if(escopo()!==contextoInicial)throw Error('Sessão, empresa ou carteira mudou durante a análise. Busque novamente.');};
     /* O catálogo vai com o mapa que cada segmento carrega — subsegmentos,
        oportunidades, personas. Mandar só o nome era pedir para o modelo
        adivinhar o que "Químicos" quer dizer nesta empresa: quem escreveu
