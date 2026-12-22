@@ -1,5 +1,5 @@
 import test from 'node:test';
-import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao} from '../src/estrategia-core.mjs';
+import {removerDocumentoAtivo,restaurarDocumentoAtivo,documentosValidados as fontesAtivas,METODOLOGIA_ACR,contextoInterdocumental,prepararConsolidacao,aplicarConsolidacao,reconciliarDocumento} from '../src/estrategia-core.mjs';
 import assert from 'node:assert/strict';
 import {MLV,CHALLENGER,TESE,COREOGRAFIA,normalizar,aplicarProposta,contextoAprovado,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,SCHEMA_CONHECIMENTO,SCHEMA_CAMPANHA,parametrosJSONClaude,extrairJSONClaude,LimiteSaidaEstrategica,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,converterPropostaEstruturada,converterConhecimento,incorporarConhecimento,documentosValidados,validarCampanha,textoCampanha,MSG_IDS,POST_IDS,codigoCampanha,listarCampanhas,selecionarFontesCampanha,coberturaFonte,secaoDocumento,pesquisasLiterais,preservarPesquisasCampanha,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,unidadesLeitura,avaliarDocumento,textoInformativo,RespostaEstrategicaInvalida,converterLeituraIncremental,planejarLeitura,registrarFaixaPendente} from '../src/estrategia-core.mjs';
 test('estrutura metodológica universal',()=>{assert.deepEqual([MLV.length,CHALLENGER.length,TESE.length,COREOGRAFIA.length],[13,7,9,6]);assert.equal(Object.keys(normalizar(null).mlv).length,13);});
@@ -28,7 +28,7 @@ test('acréscimos com inventário preservam informação anterior',()=>{const ba
 test('campanha exige sete diretrizes distintas e cinco posts, com tese e coreografia',()=>{const item=id=>({id,tema:'Abordagem '+id,objetivo:'Avaliar processo '+id,orientacao:'Investigar o fluxo associado a '+id,cta:'Perguntar pelo indicador'});const x={titulo:'Campanha de custos',objetivo:'Investigar custos industriais',oferta:'Oferta',prioridade:'Alta',icp:'Indústria',exclusoes:'Clientes',personas:{A:'Gestor',B:'Coordenador',C:'Analista'},pesquisas:[{codigo:'P01',campo:'Cargo',expressao:'"Gestor"',filtros:'SP'}],tese:Array.from({length:9},(_,i)=>'Etapa de diagnóstico '+(i+1)),coreografia:Array.from({length:6},(_,i)=>'Movimento consultivo '+(i+1)),mapa:'Decisor',cna:'Medir',mensagens:MSG_IDS.map(item),posts:POST_IDS.map(item),cadencia:'Parar na resposta',indicadores:'Reuniões',pendencias:[]};assert.ok(validarCampanha(x));assert.ok(textoCampanha(x).includes('MSG-CONECTA'));assert.ok(textoCampanha(x).includes('POST-05'));assert.equal(validarCampanha({...x,mensagens:x.mensagens.slice(1)}),false);assert.equal(validarCampanha({...x,posts:Array(5).fill(x.posts[0])}),false);});
 
 test('cobertura detecta pesquisa e post identificados no cabeçalho do documento',()=>{const fonte='C01-A1 | Direção e controladoria\n("CFO" OR "Controller")\nC01-P01 | DESPERTAR\nTema\nTexto menciona C02-P01';assert.deepEqual(coberturaFonte(fonte,[{codigo:'C01-A1'}]).ausentes,['C01-P01']);assert.deepEqual(coberturaFonte(fonte,[{codigo:'C01-A1'},{codigo:'C01-P01'}]).ausentes,[]);});
-test('campanha selecionada por ID utiliza regras gerais e somente os itens correspondentes',()=>{const x={conhecimento:{d:{titulo:'Manual',tipo:'manual_campanhas',validado:true,itens:[{campanha:'C01 — Custos',categoria:'campanha',texto:'Custos'},{campanha:'C01',texto:'Pesquisa'},{campanha:'C02',texto:'Não pertence'},{texto:'Regra geral'}]}}};assert.equal(codigoCampanha('C01 — Custos'),'C01');assert.deepEqual(listarCampanhas(x).map(c=>c.id),['C01','C02']);assert.deepEqual(selecionarFontesCampanha(x,'C01')[0].itens.map(i=>i.texto),['Custos','Pesquisa','Regra geral']);});
+test('campanha selecionada por ID utiliza regras gerais e somente os itens correspondentes',()=>{const x={conhecimento:{d:{titulo:'Manual',tipo:'manual_campanhas',validado:true,itens:[{campanha:'C01 — Custos',categoria:'campanha',texto:'Custos'},{campanha:'C01',texto:'Pesquisa'},{campanha:'C02',texto:'Não pertence'},{texto:'Regra geral'}]}}};assert.equal(codigoCampanha('C01 — Custos'),'C01');assert.deepEqual(listarCampanhas(x).map(c=>c.id),['C01']);assert.deepEqual(selecionarFontesCampanha(x,'C01')[0].itens.map(i=>i.texto),['Custos','Pesquisa','Regra geral']);});
 
 test('mensagens em tabelas DOCX achatadas mantêm campanha mesmo em novo trecho',()=>{const s=secaoDocumento('C01 / 04 — CONVERSAS\nSete orientações');const fonte='MSG-01\nConhecer a realidade\nMSG-LIKE\nAgradecer';assert.deepEqual(coberturaFonte(fonte,[{codigo:'C01-MSG-01'}],s).ausentes,['C01-MSG-LIKE']);});
 test('preserva expressão booleana literal sem depender da reformulação da IA',()=>{const fonte='C01-A1 | Direção\n("CFO" OR "Controller")';const raw={classificacao:{tipo:'manual_campanhas',finalidade:'Campanhas'},blocos:[],teses:[],itens:[],sem_informacao:'Nenhum outro dado'};const p=converterConhecimento(raw,'d',fonte);assert.ok(p);assert.equal(p.extracao.itens[0].texto,'("CFO" OR "Controller")');assert.equal(p.extracao.itens[0].campanha,'C01');assert.equal(p.extracao.itens[0].codigo,'C01-A1');});
@@ -97,4 +97,26 @@ test('mesma campanha complementa tese ainda que título mude',()=>{
  const a=normalizar({teses:[{campanha:'C01',titulo:'Custos',etapas:['Fato inicial']}]});
  const b=aplicarProposta(a,{teses:[{campanha:'C01',titulo:'Custo industrial',etapas:['','Paradoxo']}],extracao:{}},'doc','texto').conteudo;
  assert.equal(b.teses.length,1);assert.equal(b.teses[0].etapas[0],'Fato inicial');assert.equal(b.teses[0].etapas[1],'Paradoxo');
+});
+
+test('catálogo exclui produto, regra geral e referências múltiplas; mantém nome explícito',()=>{
+ const item=(campanha,categoria,texto)=>({campanha,categoria,texto});
+ const x={conhecimento:{d:{validado:true,itens:[item('C01 — Custos','campanha','Oferta de custos'),item('C01, C02','campanha','Resumo'),item('C02','campanha','Integração'),item('Geral','regra','Parar na resposta'),item('Produto X','oferta','Escopo'),item('Todas (regras universais)','mensagem','Agradecer'),item('Expansão regional','campanha','Nova campanha')]}}};
+ assert.deepEqual(listarCampanhas(x).map(c=>c.id),['C01','C02','expansão regional']);
+ const f=selecionarFontesCampanha(x,'C01')[0];assert.ok(f.itens.some(i=>i.texto==='Parar na resposta'));assert.ok(f.contexto_nao_classificado.some(i=>i.campanha==='Produto X'));assert.ok(!f.itens.some(i=>i.campanha==='C02'));
+});
+test('continuação de cabeçalho comprovado preserva referência sem falso erro',()=>{
+ const fonte='Foco da pergunta/CTA: Controle que deve ser preservado.';
+ const r=leitura(fonte,[info('MSG-04: investigar o controle a preservar.',[],{categoria:'mensagem',campanha:'C04',codigo:'MSG-04'})]);
+ const p=converterLeituraIncremental(r,'doc',fonte,'C04 / 04 — CONVERSAS','MSG-04\nRelacionar responsabilidades aos objetivos.\n');
+ assert.equal(p.extracao.unidades[0].estado,'extraida');assert.deepEqual(p.extracao.itens[0].referencias,['C04-MSG-04']);
+ const q=converterLeituraIncremental(r,'doc',fonte,'C04 / 04 — CONVERSAS','MSG-03\nDimensionar volume.\n');
+ assert.equal(q.extracao.unidades[0].estado,'pendente');
+});
+test('reconciliação recupera somente pendência comprovada, não apaga itens nem pendências independentes',()=>{
+ const a='C04 / 02 — PESQUISAS\nC04-A2 | Compras\n',b='("Compras" OR "Procurement") AND ("Gerente" OR "Diretor")\n',texto=a+b;
+ const item={categoria:'pesquisa',campanha:'C04',texto:b.trim(),evidencias:[{documento:'doc',trecho:b.trim()}]};
+ const base=normalizar({conhecimento:{doc:{itens:[{...item,codigo:'C04-A2',expressao:b.trim()},{...item,codigo:''}],trechos:[{inicio:0,fim:texto.length,unidades:[{inicio:0,fim:a.length,estado:'extraida'},{inicio:a.length,fim:texto.length,estado:'pendente',justificativa:'CODIGO_SEM_FONTE (itens[1].codigo)'}]}]}}});
+ const r=reconciliarDocumento(base,'doc',texto);assert.equal(r.eventos.length,1);assert.equal(r.conteudo.conhecimento.doc.itens.length,2);assert.equal(avaliarDocumento(r.conteudo,'doc',texto.length).ok,true);assert.equal(reconciliarDocumento(r.conteudo,'doc',texto).eventos.length,0);
+ base.conhecimento.doc.trechos[0].unidades[1].justificativa+='; OUTRA_PENDENCIA';assert.equal(reconciliarDocumento(base,'doc',texto).eventos.length,0);
 });

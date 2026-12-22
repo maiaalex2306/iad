@@ -89,7 +89,7 @@ export function contextoInterdocumental(base,documento){
  for(const [id,d] of Object.entries(s.conhecimento)){
   if(id===documento||retirados.has(id))continue;
   if(documentos.length<24)documentos.push({id,titulo:d.titulo,tipo:d.tipo,finalidade:str(d.finalidade,400),validado:d.validado});
-  for(const i of d.itens){if(!i.campanha)continue;const k=codigoCampanha(i.campanha);if(!k)continue;
+  for(const i of d.itens){if(i.categoria!=='campanha'||escopoComum(i.campanha)||codigosEscopo(i.campanha).length>1)continue;const k=codigoCampanha(i.campanha);if(!k)continue;
    const anterior=campanhas.get(k);if(anterior&&i.categoria!=='campanha')continue;
    if(campanhas.size>=40&&!anterior)continue;
    campanhas.set(k,{id:k,nome:i.campanha,referencia:str(i.texto,450),documento:id,tipo:i.tipo,validado:d.validado});
@@ -283,7 +283,7 @@ export function avaliarDocumento(base,id,total){
 // estruturalmente legível pode conter itens válidos e pendências independentes.
 // O conversor estrito anterior permanece disponível para auditoria/regressão.
 /** @param {any} x @param {string} documento @param {string} fonte @param {string} [secaoAnterior] */
-export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
+export function converterLeituraIncremental(x,documento,fonte,secaoAnterior='',contextoAnterior=''){
  const cls=x?.classificacao;
  if(!cls||!TIPOS_DOCUMENTO.includes(cls.tipo)||!textoInformativo(cls.finalidade)||!Array.isArray(x.cobertura)||!Array.isArray(x.itens)||!Array.isArray(x.teses))return null;
  const us=unidadesLeitura(fonte),porId=new Map(us.map(u=>[u.id,u])),declarada=new Map(),usados=new Set(),pend=new Map(),diagnosticos=[],itens=[],teses=[];
@@ -336,6 +336,9 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
      const pos=fonte.search(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/m);
      if(categoria==='regra'&&refMensagem&&!secaoAnterior&&mencoes.every(p=>pos<0||p<pos))campanha='';
      diagnostico('REFERENCIA_NAO_E_CABECALHO',campo+'.codigo',ids,false);
+    }else if(ehContinuacaoCodigo(fonte,porId.get(ids[0])?.inicio||0,candidato,secaoAnterior,contextoAnterior)){
+     referencias=[candidato];campanha=candidato.match(/^(C\d{2,4})-/)?.[1]||campanha;
+     diagnostico('CONTINUACAO_CABECALHO',campo+'.codigo',ids,false);
     }else diagnostico('CODIGO_SEM_FONTE',campo+'.codigo',ids);
 
    }
@@ -349,7 +352,8 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior=''){
   if(!Array.isArray(t.origens)||t.origens.some(id=>!porId.has(id)))diagnostico('ORIGEM_INVALIDA',campo+'.origens',ids);
   const etapas=Array.isArray(t.etapas)?t.etapas:[],coreografia=Array.isArray(t.coreografia)?t.coreografia:[];
   const literal=evidencia(ids).map(e=>e.trecho).join('\n'),candidato=codigoCampanha(t.campanha||t.titulo),codigo=/^C\d{2,4}$/.test(candidato)?candidato:'';
-  const campanha=codigo&&(new RegExp('\\b'+codigo+'\\b','i').test(literal)||codigoCampanha(secaoAnterior)===codigo)?codigo:'';
+  const inferidos=[...new Set(ids.map(id=>codigoCampanha(secaoDocumento(fonte.slice(0,porId.get(id).inicio))||secaoAnterior)).filter(id=>/^C\d{2,4}$/.test(id)))];
+  const campanha=codigo&&(new RegExp('\\b'+codigo+'\\b','i').test(literal)||inferidos.includes(codigo))?codigo:!codigo&&inferidos.length===1?inferidos[0]:'';
   const tese=normalizar({teses:[{...t,campanha,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
   if(!tese){diagnostico('TESE_INVALIDA',campo,ids);continue;}
   // Ausência de etapas não é erro de leitura. A tese permanece rascunho;
@@ -469,13 +473,25 @@ export function documentosValidados(x){const s=normalizar(x);return Object.fromE
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
 // à campanha sem depender de similaridade de nomes ou da posição no documento.
 export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^(C\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
-export function listarCampanhas(x){
- const m=new Map();for(const d of Object.values(documentosValidados(x)))for(const i of d.itens){if(i.campanha){const k=codigoCampanha(i.campanha);if(!m.has(k)||i.categoria==='campanha')m.set(k,i.campanha.length>k.length?i.campanha:k);}}
+// Somente identidade declarada de campanha cria uma campanha. Produto,
+// regra geral, referência múltipla e nome de lista não criam novas campanhas.
+const codigosEscopo=s=>[...new Set(String(s||'').toUpperCase().match(/\bC\d{2,4}\b/g)||[])];
+const escopoComum=s=>!s||/^(geral|gerais|todas?|todos|universal|regras universais)(?:\s*\([^)]*\))?$/i.test(String(s).trim());
+function catalogoCampanhas(docs){
+ const m=new Map();
+ for(const d of Object.values(docs))for(const i of d.itens){
+  if(i.categoria!=='campanha'||escopoComum(i.campanha)||codigosEscopo(i.campanha).length>1)continue;
+  const k=codigoCampanha(i.campanha);if(!k)continue;
+  const nome=i.campanha.length>k.length?i.campanha:k,old=m.get(k);
+  if(!old||old===k)m.set(k,nome);
+ }
  return [...m].map(([id,titulo])=>({id,titulo})).sort((a,b)=>a.id.localeCompare(b.id));
 }
+export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}
 export function selecionarFontesCampanha(x,alvo){
- const id=codigoCampanha(alvo);
- return Object.values(documentosValidados(x)).map(d=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.filter(i=>!i.campanha||codigoCampanha(i.campanha)===id)}));
+ const id=codigoCampanha(alvo),docs=documentosValidados(x),catalogo=new Set(catalogoCampanhas(docs).map(c=>c.id));
+ const selecionados=i=>escopoComum(i.campanha)||codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id);
+ return Object.values(docs).map(d=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.filter(selecionados),contexto_nao_classificado:d.itens.filter(i=>!selecionados(i)&&!catalogo.has(codigoCampanha(i.campanha))&&!codigosEscopo(i.campanha).length)}));
 }
 // Os marcadores são um controle determinístico de cobertura, não um
 // julgamento semântico. Contabiliza cabeçalhos, não simples menções no texto.
@@ -490,6 +506,90 @@ export function marcadoresFonte(texto,secaoAnterior=''){
  if(m)out.add(m[1].toUpperCase().replace(/^MASTER /,'MASTER-'));
  const msg=s.match(/^MSG-(LIKE|CONECTA|0[1-5])$/i);if(msg&&/^C\d{2,4}\s*\/\s*04\b/i.test(secao))out.add(codigoCampanha(secao)+'-MSG-'+msg[1].toUpperCase());
  }return [...out];
+}
+// O cabeçalho pode estar na unidade anterior. A passagem atual continua
+// sustentando o conteúdo; o cabeçalho anterior fornece somente o vínculo.
+function ultimoMarcador(prefixo,secao){
+ const recorte=String(prefixo||'').slice(-1600),linhas=recorte.split(/\r?\n/);
+ let ultimo='';for(const l of linhas){if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(l.trim())){secao=l.trim();ultimo='';}
+ const m=marcadoresFonte(l,secao);if(m.length)ultimo=m.at(-1);}
+ return ultimo;
+}
+export function ehContinuacaoCodigo(fonte,inicio,codigo,secao='',prefixo=''){
+ const antes=prefixo+fonte.slice(0,inicio);
+ const anterior=ultimoMarcador(antes,secao);
+ return !!codigo&&anterior===codigo;
+}
+// Recuperação de um checkpoint somente quando o único defeito registrado
+// é a ausência do código na unidade e o original confirma a continuação,
+// o item recuperado e todos os marcadores daquela unidade. Não elimina
+// pendências semânticas, erros técnicos ou códigos realmente sem fonte.
+export function reconciliarDocumento(base,id,texto){
+ const s=normalizar(base),d=s.conhecimento[id],eventos=[];
+ if(!d||s.documentos_removidos.includes(id)||typeof texto!=='string')return {conteudo:s,eventos};
+ const queries=new Map(pesquisasLiterais(texto).map(p=>[p.codigo,p.expressao]));
+ const fonteValida=(i)=>i.evidencias.some(ev=>ev.documento===id&&texto.includes(ev.trecho));
+ const codigos=new Map();for(const i of d.itens)if(i.codigo&&fonteValida(i)){const a=codigos.get(i.codigo)||[];a.push(i);codigos.set(i.codigo,a);}
+ const canonico=(codigo)=>{const a=codigos.get(codigo)||[];return queries.has(codigo)?a.some(i=>i.expressao===queries.get(codigo)):a.some(i=>i.categoria==='mensagem'||i.categoria==='post');};
+ for(const p of d.trechos)for(const u of p.unidades||[]){
+  if(u.estado!=='pendente'||!/^CODIGO_SEM_FONTE \(itens\[\d+\]\.codigo\)$/.test(u.justificativa))continue;
+  const atual=texto.slice(u.inicio,u.fim),secao=secaoDocumento(texto.slice(0,u.inicio)),anterior=ultimoMarcador(texto.slice(0,u.inicio),secao);
+  if(!anterior||!canonico(anterior)||marcadoresFonte(atual,secao).some(k=>!canonico(k)))continue;
+  const curto=anterior.replace(/^C\d{2,4}-/,'');
+  const candidatos=d.itens.filter(i=>!i.codigo&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.length>=30&&atual.includes(ev.trecho))&&(
+    queries.has(anterior)?i.categoria==='pesquisa'&&atual.includes(queries.get(anterior))&&i.texto.includes(queries.get(anterior)):
+    i.categoria==='mensagem'&&(i.tema+' '+i.texto).toUpperCase().includes(curto)
+  ));
+  if(!candidatos.length)continue;
+  for(const i of candidatos){i.referencias=[...new Set([...i.referencias,anterior])];i.campanha=anterior.match(/^(C\d{2,4})-/)?.[1]||i.campanha;}
+  u.estado='extraida';u.justificativa='Continuação do cabeçalho '+anterior+' comprovada no original; conteúdo e marcadores preservados.';
+  eventos.push({codigo:'CONTINUACAO_RECONCILIADA',inicio:u.inicio,fim:u.fim,detalhe:anterior});
+ }
+ // Vincular tese sem ID somente se suas evidências literais convergirem
+ // para uma única seção de campanha. Conservar a tese completa e preencher
+ // seus campos vazios com a tese parcial; fontes e inventário permanecem.
+ for(let j=s.teses.length-1;j>=0;j--){
+  const parcial=s.teses[j];if(parcial.campanha||parcial.estado!=='P'||!parcial.evidencias.length||parcial.etapas.filter(Boolean).length>1)continue;
+  const escopos=[];let valido=true;
+  for(const ev of parcial.evidencias){
+   if(ev.documento!==id){valido=false;break;}
+   const pos=texto.indexOf(ev.trecho);if(pos<0||texto.indexOf(ev.trecho,pos+1)>=0){valido=false;break;}
+   const codigo=codigoCampanha(secaoDocumento(texto.slice(0,pos)));if(!/^C\d{2,4}$/.test(codigo)){valido=false;break;}escopos.push(codigo);
+  }
+  const ids=[...new Set(escopos)];if(!valido||ids.length!==1)continue;
+  const matches=s.teses.filter(t=>t.campanha===ids[0]&&t.estado==='P'&&t.etapas.filter(Boolean).length===9);
+  if(matches.length!==1)continue;const principal=matches[0];
+  for(const k of ['oferta','segmento','persona','decisao'])if(parcial[k]&&(!principal[k]||parcial[k].length>principal[k].length))principal[k]=parcial[k];
+  for(const k of Object.keys(principal.mapa))if(!principal.mapa[k])principal.mapa[k]=parcial.mapa[k];
+  const ev=new Map([...principal.evidencias,...parcial.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));principal.evidencias=[...ev.values()].slice(0,12);
+  s.teses.splice(j,1);eventos.push({codigo:'TESE_PARCIAL_VINCULADA',detalhe:ids[0]+' — '+parcial.titulo});
+ }
+ // Derivação documental, não geração de mensagens finais. Só completar
+ // movimentos em branco quando há nove etapas e cinco diretrizes
+ // específicas comprovadas. O gestor ainda valida os rascunhos.
+ for(const tese of s.teses){
+  if(!tese.campanha||tese.estado!=='P'||tese.etapas.filter(Boolean).length!==9||!tese.evidencias.some(ev=>ev.documento===id&&texto.includes(ev.trecho)))continue;
+  const msgs=[1,2,3,4,5].map(n=>d.itens.find(i=>i.codigo===tese.campanha+'-MSG-0'+n&&i.categoria==='mensagem'&&fonteValida(i)));
+  if(msgs.some(i=>!i))continue;
+  const [a,b,c,e,f,g,h,i,j]=tese.etapas;
+  const movimentos=[
+   a+' — '+msgs[0].texto,
+   [b,f===e?'':e,msgs[1].texto].filter(Boolean).join(' — '),
+   [c,e,g,msgs[2].texto].filter(Boolean).join(' — '),
+   e+' — '+msgs[3].texto,
+   h+' — Relacionar a alternativa às responsabilidades e controles documentados: '+msgs[3].texto,
+   [i,j,msgs[4].texto].join(' — ')
+  ];
+  // Mapeamento semântico explícito: [fato, paradoxo, problema, consequência,
+  // nova perspectiva, evidência, nova forma, solução, próxima ação].
+  movimentos[1]=[b,f,msgs[1].texto].join(' — ');
+  movimentos[2]=[c,e,g,msgs[2].texto].join(' — ');
+  movimentos[4]=h+' — '+msgs[3].texto;
+  let preenchidos=0;tese.coreografia=tese.coreografia.map((val,n)=>{if(val)return val;preenchidos++;return str(movimentos[n],1500);});
+  if(preenchidos){const ev=new Map([...tese.evidencias,...msgs.flatMap(m=>m.evidencias)].map(e=>[e.documento+'\u0000'+e.trecho,e]));tese.evidencias=[...ev.values()].slice(0,12);eventos.push({codigo:'COREOGRAFIA_DOCUMENTAL',detalhe:tese.campanha+': '+preenchidos+' movimentos em rascunho'});}
+ }
+ if(eventos.length){d.validado=false;const a=avaliarDocumento(s,id,texto.length);s.processamento=marcarProcessamento(s.processamento,id,a.caracteres,texto.length,a.ok);}
+ return {conteudo:s,eventos};
 }
 export function pesquisasLiterais(texto){
  const linhas=String(texto||'').split(/\r?\n/),out=[];for(let j=0;j<linhas.length-1;j++){
