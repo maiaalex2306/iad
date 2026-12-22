@@ -126,7 +126,6 @@
     /* Saiu da engrenagem do topo e entrou no menu: era a única tela do app
        escondida atrás de um ícone, e ninguém procura nuvem, backup e
        importação num símbolo. */
-    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     ...(global.IAD_ESTRATEGIA_ENABLED === true ? [{
       hash:'#/estrategia',ico:'🎯',nome:'Estratégia Comercial',
       render:function(){return '<section class="card"><h1>Estratégia Comercial</h1><div id="iad-estrategia-root" aria-live="polite">Validando acesso do gestor...</div></section>';},
@@ -150,6 +149,7 @@
       },
       ajuda: 'BUSCAR empresas externas por territorio e segmento, revisar contatos e conferir duplicidades. Importacao somente com aprovacao.'
     }] : []),
+    { hash: '#/gestao-comercial', ico: '📊', nome: 'Gestão comercial', render: V.gestaoComercial, ajuda: 'Carteiras, recebimentos e distribuição da equipe.' },
     { hash: '#/dados', ico: '⚙️', nome: 'Configuração', render: V.dados,
       ajuda: 'Nuvem, Linked Helper, backup, importação de planilha, instalação no celular e demonstração.' },
     { hash: '#/contas', ico: '🏢', nome: 'Contas', render: V.contas, foraDasAbas: true },
