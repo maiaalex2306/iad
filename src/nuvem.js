@@ -132,6 +132,7 @@
     const c = config();
     if (!c.url) return Promise.reject(new Error('Configure o endereço do Supabase em Configuração → Nuvem.'));
     const o = opcoes || {};
+    if(o.conferirEscopo){try{o.conferirEscopo();}catch(e){return Promise.reject(e);}}
     return fetch(c.url + caminho, {
       method: o.metodo || 'GET',
       headers: Object.assign(cabecalhos(o.autenticado), o.cabecalhos || {}),
@@ -855,8 +856,20 @@
       historicoResolvidoPreservado:historicoResolvido };
   }
 
+  // Em "Todas", não escolher empresa por ordem nem pelo cadastro do admin.
+  function contextoIA() {
+    const ctx=Store.contexto(),u=ctx.usuario,f=ctx.filtros||{},s=sessao();
+    const t=u&&s?.user?.id===u.id?(ctx.admin?(f.tenant&&f.tenant!=='todas'?f.tenant:null):ctx.tenantId):null;
+    const tenant=typeof t==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)?t:null;
+    return {tenant,assinatura:JSON.stringify([u?.id||null,s?.user?.id||null,ctx.admin,ctx.tenantId,f.tenant,f.usuario,config().url])};
+  }
   function chamarFuncao(nome, corpo) {
-    return chamar('/functions/v1/' + nome, { metodo: 'POST', corpo: corpo || {} });
+    const pedido=corpo||{};
+    if(nome!=='assistente'||pedido.tipo==='teste_empresa')return chamar('/functions/v1/'+nome,{metodo:'POST',corpo:pedido});
+    const escopo=contextoIA();
+    if(!escopo.tenant){const e=Error('Selecione uma empresa específica para utilizar a IA.');e.status=403;return Promise.reject(e);}
+    const conferir=()=>{if(contextoIA().assinatura!==escopo.assinatura)throw Error('Sessão, empresa ou carteira alterada durante a análise.');};
+    return Promise.resolve(chamar('/functions/v1/'+nome,{metodo:'POST',corpo:{...pedido,tenant_id:escopo.tenant},conferirEscopo:conferir})).then(r=>{conferir();return r;});
   }
 
   /* A sonda da tela "O banco está em dia?".
@@ -2927,7 +2940,7 @@
     }
   }
   global.IADNuvem = {
-    estrategiaDados, estrategiaIA, estrategiaArquivo, estrategiaStatusIA, estrategiaIndicadores,
+    contextoIA, estrategiaDados, estrategiaIA, estrategiaArquivo, estrategiaStatusIA, estrategiaIndicadores,
     reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,

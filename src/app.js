@@ -8160,8 +8160,8 @@
         .catch(function (e) { alert('Não foi possível cancelar: ' + e.message); });
     },
 
-    filtrarTenant: function (valor) { A.definirFiltros({ tenant: valor, usuario: 'todos' }); render(); },
-    filtrarUsuarioAdmin: function (valor) { A.definirFiltros({ usuario: valor }); render(); },
+    filtrarTenant: function (valor) { A.definirFiltros({ tenant: valor, usuario: 'todos' }); render(); IA.verificar().then(function(mudou){if(mudou)render();}); },
+    filtrarUsuarioAdmin: function (valor) { A.definirFiltros({ usuario: valor }); render(); IA.verificar().then(function(mudou){if(mudou)render();}); },
 
     /* ---------- usuários ---------- */
     /* As três guardas abaixo repetem o que a tela já decide ao desenhar os

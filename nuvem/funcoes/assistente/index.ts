@@ -2902,14 +2902,14 @@ function formatoDaChave(k: string): string {
    faça X" fica sem nada para fazer. */
 type Chamador = { ok: boolean; erro?: string; renove?: boolean; usuarioId?: string; papel?: string; tenantId?: string };
 // Credenciais por requisição; nenhum estado mutável global nem fallback de BYOK.
-async function resolverIAEmpresa(base: string, usuario: string): Promise<{modo:string;provedor?:string;modelo?:string;modelo_rapido?:string;chave?:string}> {
+async function resolverIAEmpresa(base: string, usuario: string, tenant?:string): Promise<{modo:string;tenant_id?:string;provedor?:string;modelo?:string;modelo_rapido?:string;chave?:string}> {
  const service=Deno.env.get('IAD_CHAVE_SECRETA')||Deno.env.get('SUPABASE_SECRET_KEY')||Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
  if(!service||!usuario)throw Error('Configuração de IA indisponível.');
- const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify({p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
+ const r=await fetch(base+'/rest/v1/rpc/iad_ia_resolver',{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify(tenant?{p_usuario:usuario,p_tenant:tenant}:{p_usuario:usuario}),signal:AbortSignal.timeout(6500)});
  if(!r.ok)throw Error('Configuração de IA indisponível.');
  const c=await r.json();
  if(!c||!['byok','desativado'].includes(c.modo))throw Error('Configuração de IA inválida.');
- if(c.modo==='byok'&&(!['anthropic','openai','groq'].includes(c.provedor)||!c.chave||!c.modelo||!c.modelo_rapido))throw Error('Configuração de IA incompleta.');
+ if(c.modo==='byok'&&(!['anthropic','openai','groq'].includes(c.provedor)||!c.chave||!c.modelo||!c.modelo_rapido||(tenant&&c.tenant_id!==tenant)))throw Error('Configuração de IA incompleta ou divergente.');
  return c;
 }
 
@@ -3028,9 +3028,13 @@ Deno.serve(async (req: Request) => {
     const r=await testarEmpresa({base:URL_SUPABASE,service,actor:quem.usuarioId||'',tenant:String(pedido.tenant_id||''),rapido:pedido.rapido===true,permitirOpus:segredo('IA_PERMITIR_OPUS')==='true',modeloSemOpus:CATALOGO.anthropic.modelo});
     return responder(r.body,r.status);
   }
+  const selecionado=pedido.tenant_id;
+  if(selecionado!=null&&(typeof selecionado!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(selecionado)))return responder({erro:'Empresa selecionada inválida.'},400);
+  if(quem.papel==='admin'&&!selecionado)return responder({erro:'Selecione uma empresa específica para utilizar a IA.'},403);
+  if(quem.papel!=='admin'&&selecionado&&selecionado!==quem.tenantId)return responder({erro:'Empresa não autorizada.'},403);
   let filaEmpresa: Provedor[];
   try{
-    const c=await resolverIAEmpresa(URL_SUPABASE,quem.usuarioId||'');
+    const c=await resolverIAEmpresa(URL_SUPABASE,quem.usuarioId||'',typeof selecionado==='string'?selecionado:undefined);
     if(c.modo!=='byok')return responder({erro:'IA desativada para esta empresa.'},403);
     filaEmpresa=[{id:c.provedor!,nome:CATALOGO[c.provedor!].nome,chave:c.chave!,modelo:resolverModeloPrincipal(c.provedor!,c.modelo!,segredo('IA_PERMITIR_OPUS')==='true'),modeloRapido:c.modelo_rapido!}];
   }catch{return responder({erro:'Não foi possível confirmar a configuração de IA da empresa.'},503);}
