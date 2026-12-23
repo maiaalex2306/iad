@@ -157,10 +157,24 @@ export const LIMITE_SINTESE_FINAL=4000,LIMITE_SINTESE_PARCIAL=12000,LIMITE_JSON_
 export function limiteNoSintese(no){return no.final?LIMITE_SINTESE_FINAL:LIMITE_SINTESE_PARCIAL;}
 export function textoSinteseCabe(texto,pendencia,final){return typeof texto==='string'&&texto.length<=limiteNoSintese({final})&&(final||JSON.stringify({texto,pendencia}).length<=LIMITE_JSON_SINTESE_PARCIAL);}
 export const LIMITE_FALHAS_SINTESE_SEGUIDAS=3;
+// Lacunas comerciais não invalidam síntese fundamentada; avisos de integridade continuam bloqueando.
+const AVISOS_INTEGRIDADE=new Set([AVISO_NOVAS_FONTES,'Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.','Fonte histórica indisponível na lista ativa. Revise antes de aprovar.']);
+export function bloqueioAprovacaoBloco(b,base){
+ if(!b||!textoInformativo(b.texto))return 'Conteúdo estratégico ainda não preenchido.';
+ if(b.estado==='N')return 'Bloco não aplicável.';
+ if(AVISOS_INTEGRIDADE.has(b.pendencia))return b.pendencia;
+ if(!b.sintese&&!b.base_documental&&b.texto.length>1400)return 'Síntese estratégica necessária.';
+ const fontes=b.evidencias||[];
+ if(fontes.some(ev=>base.documentos_removidos?.includes(ev.documento)||!base.conhecimento?.[ev.documento]))return 'Fonte documental indisponível; revise antes de aprovar.';
+ if(b.pendencia&&(!(b.sintese||b.base_documental)||!fontes.length))return 'Informação necessária: '+b.pendencia;
+ return '';
+}
 export function estadoEstrategico(b){
  if(b.estado==='N')return 'Não aplicável';
  if(!b.texto)return 'Não preenchido';
  if(b.pendencia===AVISO_NOVAS_FONTES)return b.sintese||b.base_documental?'Atualização necessária':'A sintetizar';
+ if(AVISOS_INTEGRIDADE.has(b.pendencia))return 'Atualização necessária';
+ if(b.pendencia&&(b.sintese||b.base_documental)&&b.evidencias?.length)return ['A','AJ'].includes(b.estado)?'Validado — com pendências':'A revisar — com pendências';
  if(b.base_documental){if(b.pendencia)return 'Informação necessária';return ['A','AJ'].includes(b.estado)?'Validado':'Base documental — A revisar';}
  if(!b.sintese&&b.evidencias?.length&&b.texto.length>1400)return 'A sintetizar';
  if(b.pendencia)return 'Informação necessária';
@@ -764,8 +778,17 @@ function nomeCampanhaExibicao(c,itens,teses){
 }
 export function prepararPrioridades(base){
  const a=auditoriaConhecimento(base),s=normalizar(base);
- const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return (b.sintese||b.base_documental)&&!b.pendencia?[{bloco:id,texto:b.texto,estado:b.estado,base_documental:!!b.base_documental}]:[];});
- return {direcionamento,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
+ const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return (b.sintese||b.base_documental)&&!bloqueioAprovacaoBloco(b,s)?[{bloco:id,texto:b.texto,estado:b.estado,tipo:b.tipo,pendencia:b.pendencia,base_documental:!!b.base_documental}]:[];});
+ // Oferta, ICP, personas e decisões comuns podem vir de documentos distintos dos códigos.
+ const docs=Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id)&&s.processamento.documentos[id]?.completo);
+ const contexto_geral=[],vistos=new Set();let tamanho=0,omitidos=0;
+ for(const categoria of ['decisao','icp','oferta','persona'])for(const [id,d] of docs)for(const i of d.itens){
+  if(i.categoria!==categoria||!escopoComum(i.campanha)||!textoInformativo(i.texto)||!i.evidencias.some(ev=>ev.documento===id))continue;
+  const chave=JSON.stringify([categoria,i.texto]);if(vistos.has(chave))continue;vistos.add(chave);
+  const fonte={categoria,tema:i.tema,tipo:i.tipo,texto:i.texto,documento:d.titulo,validado:d.validado};const n=JSON.stringify(fonte).length;
+  if(tamanho+n>36000){omitidos++;continue;}contexto_geral.push(fonte);tamanho+=n;
+ }
+ return {direcionamento,contexto_geral,contexto_geral_omitido:omitidos,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 
 
@@ -808,7 +831,7 @@ export function auditoriaConhecimento(base){
   const itens=docs.flatMap(([,d])=>d.itens.filter(i=>!escopoComum(i.campanha)&&codigoCampanha(i.campanha)===c.id&&codigosEscopo(i.campanha).length<=1));
   const categorias=[...new Set(itens.map(i=>i.categoria))],ts=s.teses.filter(t=>codigoCampanha(t.campanha)===c.id);
   const segs=new Map(ts.map(t=>nomeSegmento(t.segmento)).filter(Boolean).map(n=>[chaveTema(n),n])),tese=ts.slice().sort((a,b)=>b.etapas.filter(Boolean).length-a.etapas.filter(Boolean).length)[0];
-  const fontes_exemplo=[];for(const categoria of ['campanha','oferta','icp','persona','decisao','metrica','tese']){
+  const fontes_exemplo=[];for(const categoria of ['campanha','oferta','icp','persona','decisao','metrica','tese','mensagem','pesquisa','post']){
    const i=itens.find(i=>i.categoria===categoria&&i.evidencias.length);if(i){const ev=i.evidencias[0],doc=s.conhecimento[ev.documento];if(doc&&!s.documentos_removidos.includes(ev.documento))fontes_exemplo.push({categoria,documento:doc.titulo,trecho:ev.trecho});}
   }
   return {...c,titulo_exibicao:nomeCampanhaExibicao(c,itens,ts),segmento_sugerido:segs.size===1?[...segs.values()][0]:'',oferta:tese?.oferta||itens.find(i=>i.categoria==='oferta')?.texto||'',persona:tese?.persona||itens.find(i=>i.categoria==='persona')?.texto||'',decisao:tese?.decisao||'',fontes_exemplo,itens:itens.length,categorias,teses:ts.length,tesesCompletas:ts.filter(t=>t.etapas.every(Boolean)&&t.coreografia.every(Boolean)).length,validada:oficiais.has(c.id),lacunas:['oferta','icp','persona','pesquisa','mensagem','post'].filter(k=>!categorias.includes(k))};
