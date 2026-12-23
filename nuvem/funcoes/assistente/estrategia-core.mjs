@@ -81,6 +81,124 @@ export const METODOLOGIA_ACR={
  evidencias:'Preservar decisões, relatos não auditados, hipóteses, propostas, simulações e dados a confirmar; datas e fontes distinguem versões. Decisão mais recente explicitamente identificada pode prevalecer; divergências não resolvidas ficam pendentes.'
  }
 };
+// Contrato editorial ACR: perguntas, entregas e limites por bloco.
+// Lean Canvas (Ash Maurya) e Challenger Commercial Teaching, adaptados à ACR.
+// A versão integra a identidade da síntese; somente rascunhos com fontes são recalculáveis.
+export const VERSAO_CONTEUDO_ESTRATEGICO='acr3';
+export const CONTRATOS_BLOCOS={
+ "mlv": {
+  "10": {
+   "pergunta": "Como o cliente resolve o problema hoje, inclusive sem nós?",
+   "entrega": "Por segmento ou dor, identificar práticas atuais, equipe interna, ferramentas, fornecedores e opção de não mudar; explicitar limites documentados ou hipóteses comparáveis.",
+   "excluir": "Não listar parceiros ou canais como concorrentes; não inventar fraqueza, superioridade, preço ou uso por uma conta."
+  },
+  "11": {
+   "pergunta": "Quais clientes têm maior chance de comprar primeiro?",
+   "entrega": "Perfil de adotante dentro de cada segmento inicial: situação que torna a compra provável, gatilho, processo repetível, capacidade e critérios de identificação. Indicar sinais observáveis, não supor intenção.",
+   "excluir": "Não repetir descrição genérica do mercado, score completo, cases como prospects, lista de cargos ou segmentos futuros."
+  },
+  "12": {
+   "pergunta": "Como explicar a proposta do negócio em uma frase?",
+   "entrega": "Uma frase curta de posicionamento, compreensível por quem não conhece a tecnologia. Se houver alternativas documentadas, identificar a principal e rotular as demais como propostas.",
+   "excluir": "Não transformar em texto publicitário longo, roteiro de apresentação, lista de funcionalidades ou detalhes técnicos."
+  },
+  "13": {
+   "pergunta": "Que mudanças no mercado podem criar ou reduzir oportunidades?",
+   "entrega": "Por segmento, indicar tendência concreta, consequência para o cliente e oportunidade ou risco comercial. Marcar o que é observação documentada e o que ainda precisa de pesquisa atual.",
+   "excluir": "Não misturar expansão de segmentos, campanhas, concorrência ou decisões internas com tendência externa. Não alegar pesquisa externa que não foi executada."
+  },
+  "01": {
+   "pergunta": "Quem são as empresas que devemos conquistar?",
+   "entrega": "Por segmento: tipo de empresa, subsegmentos, porte ou escala, região quando documentada, características operacionais, critério de inclusão e exclusão. Identifique mercado inicial versus expansão. Se faltar um critério, diga qual.",
+   "excluir": "Não liste cargos, pontuação detalhada, canais, ofertas, cases ou roteiro de prospecção."
+  },
+  "02": {
+   "pergunta": "Quais problemas dos clientes justificam a compra?",
+   "entrega": "Organize por segmento e, quando pertinente, processo ou área. Para cada dor, nome curto + situação concreta do cliente + impacto empresarial (receita, custo, capacidade, qualidade ou risco). Priorize 3 a 6 dores distintas sustentadas pelas fontes. Distinguir relato de cliente de hipótese de mercado.",
+   "excluir": "Nunca incluir dores internas, marketing, aquisição, comunicação comercial ou necessidades da empresa vendedora. Não confundir nome de campanha, solução, técnica ou pergunta de diagnóstico com dor do cliente."
+  },
+  "03": {
+   "pergunta": "Por que o cliente deveria nos escolher?",
+   "entrega": "Por segmento, formule promessa de transformação com público, resultado desejado e diferença relevante frente à alternativa atual. Uma frase principal memorável e benefícios específicos documentados.",
+   "excluir": "Não listar funcionalidades, canais, slogan alternativo, preço, processo de entrega nem prometer ganho sem evidência."
+  },
+  "04": {
+   "pergunta": "O que entregamos para resolver as dores do cliente?",
+   "entrega": "Por oferta e segmento, ligar dor a solução, entrega concreta, aplicação e requisitos ou limites relevantes. Separar disponível de proposta; explicitar integrações ainda não confirmadas.",
+   "excluir": "Não repetir posicionamento, roteiro de reunião, cases, preço ou ofertas não homologadas."
+  },
+  "05": {
+   "pergunta": "Como vamos alcançar e conquistar clientes?",
+   "entrega": "Por rota comercial ativa, identificar canal, papel no funil, público, forma de entrada e próximo passo. Separar canais em uso de testes propostos.",
+   "excluir": "Não copiar mensagens, booleanas, cadências completas, problemas internos ou metas de receita de outras rotas."
+  },
+  "06": {
+   "pergunta": "Como a empresa recebe pela solução?",
+   "entrega": "Por oferta, fonte de receita, modelo de cobrança, faixa ou unidade documentada, recorrência e expansão. Distinguir tabela oficial, valor relatado e meta.",
+   "excluir": "Não misturar faturamento com margem, custos, preço de concorrente, pilotos de prospecção ou números de cases sem relação com receita."
+  },
+  "07": {
+   "pergunta": "Quanto custa adquirir e atender clientes?",
+   "entrega": "Separar aquisição, implantação e operação recorrente. Identificar componentes de custo, direcionadores e valores documentados; dizer explicitamente se valores ou margem não estão disponíveis.",
+   "excluir": "Não inserir custos do comprador, ROI de cases, roteiro de diagnóstico, metas ou receitas como se fossem custos."
+  },
+  "08": {
+   "pergunta": "Quais números mostram se estamos vendendo bem?",
+   "entrega": "Selecionar métricas por etapa: aquisição, qualificação, conversão, vendas e economia. Para cada uma, nome, unidade/denominador e meta ou resultado quando documentado. Separar meta de realizado.",
+   "excluir": "Não repetir score de lead, preço, estratégia de canal ou alegar resultado sem base."
+  },
+  "09": {
+   "pergunta": "Que vantagem o concorrente teria dificuldade de copiar?",
+   "entrega": "Apontar ativos, conhecimento, acesso, tecnologia própria, experiência ou capacidade comprovada e por que seria difícil reproduzir. Separar vantagem demonstrada de hipótese e evidência de apoio.",
+   "excluir": "Não confundir benefício, funcionalidade comum, slogan, logo ou case sem comprovação com vantagem defensável."
+  }
+ },
+ "challenger": {
+  "01": {
+   "pergunta": "Que percepção nova podemos oferecer ao comprador?",
+   "entrega": "Por segmento/campanha, apresentar percepção não óbvia sobre o negócio do cliente: situação reconhecível, causa pouco percebida, impacto e dado necessário para testar. Ligar ao valor da oferta sem começar pelo produto.",
+   "excluir": "Não descrever o método, criativos, marketing interno, filtros ou lista de slogans genéricos."
+  },
+  "02": {
+   "pergunta": "O que vamos ensinar ao comprador que ele ainda pode não perceber?",
+   "entrega": "Por segmento/campanha, apresentar ensinamento concreto: o que comparar ou medir, o que essa comparação revela e como muda uma decisão do cliente. Usar exemplo ou evidência pertinente.",
+   "excluir": "Não repetir o insight sem explicar mecanismo, nem usar treinamento da equipe, pitch, cadência ou instruções editoriais como conteúdo."
+  },
+  "03": {
+   "pergunta": "Qual crença do comprador precisamos questionar?",
+   "entrega": "Por segmento/campanha, formato: Crença atual → Nova perspectiva → Por que importa. Acrescentar pergunta que permite verificar a premissa sem atribuir dor não comprovada.",
+   "excluir": "Não abordar mudança de marketing ou posicionamento interno do vendedor, nem confundir crença do comprador com técnica de vendas."
+  },
+  "04": {
+   "pergunta": "Quanto pode custar ao cliente manter o processo atual?",
+   "entrega": "Por problema relevante, indicar perda ou oportunidade econômica, variáveis e fórmula simples quando aplicável. Se não houver dados, mostrar como calcular, sem números inventados. Separar receita, margem, capacidade e caixa.",
+   "excluir": "Não incluir custo comercial interno do vendedor, número de case sem relação causal, ROI fictício ou duplicar benefícios."
+  },
+  "05": {
+   "pergunta": "Como adaptar o argumento às pessoas que participam da compra?",
+   "entrega": "Por segmento/campanha e persona, mostrar responsabilidade, indicador que importa, argumento específico e pergunta ou próxima ação. Diferenciar quem decide, usa e valida; autoridade e consciência precisam de sinais.",
+   "excluir": "Não incluir dores internas do vendedor, regras de canal, lista genérica de cargos ou cadências. Não presumir autoridade pelo título."
+  },
+  "06": {
+   "pergunta": "Que pergunta faz o comprador repensar sua decisão sem pressão?",
+   "entrega": "Por segmento/campanha, criar perguntas incisivas e respeitosas ligadas a premissa, indicador e consequência concreta. Mostrar o que verificar e como responder a discordância.",
+   "excluir": "Não ensinar técnicas de treinamento, regras de automação, ameaças, urgência artificial ou objeções sem relação com a tese."
+  },
+  "07": {
+   "pergunta": "Como conduzir o comprador para uma decisão concreta?",
+   "entrega": "Por fase de compra, identificar compromisso bilateral, responsável, informação/critério para avançar e próxima ação datável. Diagnóstico, validação, proposta e decisão conforme contexto e autonomia.",
+   "excluir": "Não repetir cadência, texto de mensagem, lista de cargos ou pitch; não confundir atividade do vendedor com avanço do comprador."
+  }
+ }
+};
+export const PROMPT_CONTEUDO_ESTRATEGICO=`Você é consultor de estratégia comercial B2B. Sua entrega é a resposta à pergunta do bloco, não um resumo de documentos, uma aula sobre metodologia ou uma lista de tudo que encontrou.
+1. Para cada destino, use exclusivamente seu contrato (pergunta, entrega, excluir). Classifique o conhecimento pela entidade a que se refere: empresa vendedora, clientes e mercado. Não transforme dificuldades internas do vendedor em dores de clientes. A menção a um tema, campanha ou ferramenta não prova pertinência. Descarte do texto o que pertence a outro bloco; mantenha no inventário.
+2. Priorize segmentos de ativação explicitamente registrados. Distinga mercado ativo, recomendação e hipótese futura. Relacione segmento, processo e persona somente quando sustentado pela fonte; não preencha lacunas com suposições apresentadas como fatos. Se uma relação for inferida de informação pertinente, identifique-a como hipótese a confirmar. Não fabrique pesquisas de mercado, números, casos ou resultados.
+3. Escreva em português brasileiro natural, direto, compreensível a um gestor. Comece pelo conteúdo, não pela definição do método. Use linhas curtas no formato “• Rótulo: informação concreta.”, com rótulos úteis para leitura e sem markdown. Cada linha deve acrescentar uma informação acionável. Evite siglas sem explicação, jargões, frases burocráticas, regras internas de validação, repetições e trechos de atas. Não use a mesma ressalva em todos os itens. Preserve fatos, decisões, números, condições e distinções essenciais; não reduza a qualidade para atingir uma contagem.
+4. Meta final: 3 a 6 itens específicos, cerca de 600–1100 caracteres; use mais quando houver segmentos distintos ou dado essencial. Não repita o título. Separe a natureza (fato, decisão, hipótese ou pendência) da certeza de cada afirmação. Para texto misto, marque apenas as afirmações hipotéticas relevantes como “A investigar”. Em pendencia, registre somente o dado/decisão indispensável que falta para ESTE bloco, de forma curta, ou vazio. Não cobre aprovação do gestor como falta de informação nem copie ressalvas de outros blocos.
+5. Exemplo didático, não é fonte: em Problemas, “• Redes educacionais — Conversão: interessados deixam de avançar entre contato e matrícula, reduzindo o aproveitamento da aquisição (hipótese).” NÃO “A empresa de IA precisa de novos criativos e integrar seus canais”. Em Segmentos, “• Redes de idiomas: gestão central e várias unidades; evitar unidades sem autonomia.” NÃO pontuação de conta ou lista de cargos. Em Reframe, “• Crença: mais leads resolvem o crescimento. Nova perspectiva: medir as perdas na conversão antes de aumentar mídia.” NÃO “A equipe vendedora deve mudar seu marketing”. Use o formato, não os fatos do exemplo.
+6. Revise mentalmente cada item: responde à pergunta exata? É específico, útil, sustentado e não duplicado? O texto atual é uma versão anterior a corrigir, nunca fonte adicional. Retorne apenas o JSON contratado, sem explicações. Use IDs locais F1, F2 etc. Classifique todos os IDs uma única vez entre origens (sustentam diretamente a resposta) e irrelevantes (não sustentam este bloco, preservados no inventário). Para item misto use só o trecho pertinente. Nunca invente IDs nem apague fontes.`;
+export function contratoBloco(destino){const [g,id]=String(destino).split(':');return CONTRATOS_BLOCOS[g]?.[id]||null;}
 // Contexto compacto de documentos distintos e da estratégia vigente.
 // Serve para desambiguar conceitos, NÃO é evidência do trecho em análise.
 // Evita reprocessar originais e enviar todo o inventário em cada chamada.
@@ -149,7 +267,7 @@ const schemaObj=properties=>({type:'object',properties,required:Object.keys(prop
 // Consolidação interdocumental com referências do inventário.
 export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr},irrelevantes:{type:'array',items:schemaStr}})}});
 // Identidade de conteúdo para evitar chamadas redundantes; não é controle de segurança.
-function assinaturaSintese(itens){let h=2166136261;for(const ch of JSON.stringify(itens)){h=Math.imul(h^ch.charCodeAt(0),16777619);}return 'acr2:'+(h>>>0).toString(16);}
+function assinaturaSintese(itens){let h=2166136261;for(const ch of JSON.stringify(itens)){h=Math.imul(h^ch.charCodeAt(0),16777619);}return VERSAO_CONTEUDO_ESTRATEGICO+':'+(h>>>0).toString(16);}
 const AVISO_NOVAS_FONTES='Novas informações no inventário documental; revisar consolidação deste bloco.';
 // Metas editoriais (1400/3000) não são limites de persistência. Margem técnica
 // preserva a resposta integral e mantém até 10 filhos dentro do limite do serviço.
@@ -357,6 +475,19 @@ function planoNoSintese(s,b){
   if(validarNoSintese(no,itens,r))cache[no.id]=r;else pendentes.push(no);
  }
  return {arvore,cache,pendentes,assinatura};
+}
+export function destinosAtualizacaoEstrategica(base){
+ return prepararConsolidacao(base,[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]).blocos.map(b=>b.destino);
+}
+export function rotuloBlocoEstrategico(b,atualizar=false){
+ if(b.estado==='N')return 'Não se aplica';
+ if(atualizar)return b.texto?'Atualização necessária':'Preparar conteúdo';
+ const estado=estadoEstrategico(b);
+ if(estado==='Atualização necessária'||estado==='A sintetizar')return 'Revisão necessária';
+ if(!b.texto)return 'Faltam informações';
+ if(['A','AJ'].includes(b.estado))return 'Aprovado';
+ if(estado==='Informação necessária')return 'Faltam informações';
+ return 'Pronto para sua revisão';
 }
 export function planejarConsolidacaoProgressiva(base,destinos){
  const s=normalizar(base),p=prepararConsolidacao(s,destinos),lotes=[];
