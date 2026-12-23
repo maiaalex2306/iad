@@ -1,5 +1,5 @@
 // Entrada de IA exclusiva para o gestor. A autorização vem do perfil verificado pelo servidor.
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ACOES,normalizar,aplicarProposta,contextoAprovado,temValidacao,urlPublica,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,converterPropostaEstruturada,SCHEMA_CONHECIMENTO,converterConhecimento,incorporarConhecimento,SCHEMA_CAMPANHA,validarCampanha,textoCampanha,selecionarFontesCampanha,secaoDocumento,marcadoresFonte,preservarPesquisasCampanha,LimiteSaidaEstrategica,CODIGO_LIMITE_SAIDA,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,converterLeituraIncremental,unidadesLeitura,RespostaEstrategicaInvalida,CODIGO_COBERTURA,METODOLOGIA_ACR,contextoInterdocumental,SCHEMA_CONSOLIDACAO,prepararConsolidacao,aplicarConsolidacao,prepararConsolidacaoProgressiva,aplicarConsolidacaoProgressiva,codigoCampanha,prepararContextoCampanha,avaliarDocumento,listarCampanhas,prepararContextoMaterial,validarNovaCampanha,preservarDiretrizesCampanha,ACOES_LOTE,SCHEMAS_LOTE,normalizarEntradaLote,validarResultadoLote,contextoBriefingMaterial,POST_IDS,normalizarPlanoEditorial,validarPostEditorial,registroEditorial,amostraEditorial,metricasEditorial,sugestaoPlanoEditorial} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ACOES,normalizar,aplicarProposta,contextoAprovado,temValidacao,urlPublica,obterJSONEstrategico,validarPropostaIA,SCHEMA_PROPOSTA_ESTRATEGICA,converterPropostaEstruturada,SCHEMA_CONHECIMENTO,converterConhecimento,incorporarConhecimento,SCHEMA_CAMPANHA,validarCampanha,textoCampanha,selecionarFontesCampanha,secaoDocumento,marcadoresFonte,preservarPesquisasCampanha,LimiteSaidaEstrategica,CODIGO_LIMITE_SAIDA,SCHEMA_LEITURA_DOCUMENTAL,converterLeituraDocumental,converterLeituraIncremental,unidadesLeitura,RespostaEstrategicaInvalida,CODIGO_COBERTURA,METODOLOGIA_ACR,contextoInterdocumental,SCHEMA_CONSOLIDACAO,prepararConsolidacao,aplicarConsolidacao,prepararConsolidacaoProgressiva,aplicarConsolidacaoProgressiva,prepararPrioridades,validarPortfolio,normalizarPortfolio,SCHEMA_PORTFOLIO,codigoCampanha,prepararContextoCampanha,avaliarDocumento,listarCampanhas,prepararContextoMaterial,validarNovaCampanha,preservarDiretrizesCampanha,ACOES_LOTE,SCHEMAS_LOTE,normalizarEntradaLote,validarResultadoLote,contextoBriefingMaterial,POST_IDS,normalizarPlanoEditorial,validarPostEditorial,registroEditorial,amostraEditorial,metricasEditorial,sugestaoPlanoEditorial} from './estrategia-core.mjs';
 type Provider={id:string;nome:string;chave:string;modelo:string;modeloRapido:string};
 type Input={req:Request;pedido:Record<string,unknown>;tenant:string;base:string;anon:string;fila:Provider[];
  responder:(body:unknown,status?:number)=>Response;chamarIA:(s:string,u:string,t:number,r?:boolean,m?:any,schemaEstrategia?:Record<string,unknown>)=>Promise<string>;lerJSON:(s:string)=>any};
@@ -58,6 +58,15 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  };
  try{
  const acao=str(pedido.acao,40);
+ if(acao==='propor_portfolio'){
+  const rows=await get('iad_estrategia_revisoes?tenant_id=eq.'+esc(tenant)+'&select=revisao,conteudo&order=revisao.desc&limit=1'),atual=Array.isArray(rows)?rows[0]:null;
+  if(!atual||Number(atual.revisao)!==Number(pedido.revisao))return responder({erro:'Rascunho alterado. Sincronize antes de propor prioridades.'},409);
+  const contexto=prepararPrioridades(atual.conteudo);
+  if(!contexto.candidatos.length)return responder({erro:'Não há campanhas identificadas no conhecimento.'},409);
+  const validar=(x:any)=>{const p=normalizarPortfolio(x),v=validarPortfolio({...atual.conteudo,portfolio:p});return v.ok&&v.selecionadas.length>0;};
+  const r=await ai('Proponha um portfólio comercial para revisão do gestor. Use somente IDs do inventário informado. Organize por segmento empresarial coerente com fontes e ICP. Priorize NO MÁXIMO seis campanhas por segmento, podendo escolher menos. Ordem do array é prioridade. Selecione por impacto comercial potencial, urgência, aderência à oferta, acesso às personas, evidências, capacidade de execução e mensurabilidade. Não converta referências transversais ou variantes da mesma tese em campanhas concorrentes; não atribua a segmentos sem evidência suficiente; deixe-as na biblioteca. Justifique cada escolha e indique o resultado comercial buscado, como hipótese, sem inventar percentuais, receita, casos, capacidade ou decisões. Distingua fonte existente de informação a validar. Não aprove, não dispare mensagens, não remova itens do inventário. Retorne apenas o portfólio recomendado.',contexto,7000,validar,{schema:SCHEMA_PORTFOLIO,converter:(x:any)=>x});
+  return responder({revisao:atual.revisao,portfolio:normalizarPortfolio(r.json),consumo:r.uso,provedor:r.provedor,modelo:r.modelo});
+ }
  if(acao==='consolidar'){
   const rows=await get('iad_estrategia_revisoes?tenant_id=eq.'+esc(tenant)+'&select=revisao,conteudo&order=revisao.desc&limit=1');
   const atual=Array.isArray(rows)?rows[0]:null;
@@ -155,6 +164,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  if(origem&&alvoAtual){const id=codigoCampanha(alvoAtual);if(!listarCampanhas(oficial.conteudo).some(c=>c.id===id))return responder({erro:'Campanha de destino não pertence à estratégia aprovada.'},400);alvo=id;origem={...origem,modo:'atualizacao',campanha_alvo:id};contextoOrigem={...contextoOrigem,...origem};}
  // Somente documentos explicitamente validados pelo gestor. Seleção por
  // identificador/nome, mantendo as regras gerais e o contexto aprovado.
+ if(!origem&&(oficial.conteudo?.portfolio||alvoAtual)&&!listarCampanhas(oficial.conteudo).some(c=>c.id===codigoCampanha(alvo)))return responder({erro:'Campanha fora do portfólio oficial. Revise e aprove sua prioridade antes de gerar materiais.'},409);
  const fontes=selecionarFontesCampanha(oficial.conteudo,alvo);
  const compacto=prepararContextoCampanha(oficial.conteudo,alvo);
  const catalogo=origem?{campanhas:listarCampanhas(oficial.conteudo),ofertas:Object.values(inventarioValidado).flatMap(d=>d.itens.filter((i:any)=>i.categoria==='oferta').map((i:any)=>({campanha:i.campanha,tema:i.tema,texto:i.texto})))}:null;

@@ -613,7 +613,55 @@ function catalogoCampanhas(docs){
  }
  return [...m].map(([id,titulo])=>({id,titulo})).sort((a,b)=>a.id.localeCompare(b.id));
 }
-export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}
+export function listarCampanhas(x){
+ const s=normalizar(x),catalogo=catalogoCampanhas(documentosValidados(s));
+ // Compatibilidade: versões oficiais anteriores ao portfólio permanecem disponíveis.
+ if(!s.portfolio)return catalogo;
+ const v=validarPortfolio(s);if(!v.ok)return [];
+ const porId=new Map(catalogo.map(c=>[c.id,c]));
+ return v.selecionadas.map(id=>porId.get(id)).filter(Boolean);
+}
+
+// Portfólio de execução: distinto do inventário. Ordem das campanhas = prioridade.
+// Não inferir equivalência de códigos, nem aprovar sugestões automaticamente.
+export const LIMITE_CAMPANHAS_SEGMENTO=6;
+export function normalizarPortfolio(x){
+ return {segmentos:(Array.isArray(x?.segmentos)?x.segmentos:[]).map(s=>({nome:str(s?.nome,160),campanhas:(Array.isArray(s?.campanhas)?s.campanhas:[]).map(c=>({id:codigoCampanha(c?.id),justificativa:str(c?.justificativa,1500),resultado:str(c?.resultado,1000)}))}))};
+}
+export function validarPortfolio(base,aprovado=false){
+ const s=normalizar(base),catalogo=campanhasPlanejadas(s),ids=new Set(catalogo.map(c=>c.id)),oficiais=new Set(catalogoCampanhas(documentosValidados(s)).map(c=>c.id)),erros=[];
+ if(!s.portfolio){if(aprovado&&oficiais.size>LIMITE_CAMPANHAS_SEGMENTO)erros.push('Organize o portfólio por segmento antes de aprovar. Limite de seis campanhas por segmento.');return {ok:!erros.length,erros,selecionadas:[]};}
+ const grupos=new Set(),selecionadas=[],vistos=new Set();
+ for(const grupo of s.portfolio.segmentos){
+  const nome=chaveTema(grupo.nome);
+  if(!nome||grupos.has(nome))erros.push('Informe um nome único para cada segmento.');
+  grupos.add(nome);
+  if(!grupo.campanhas.length||grupo.campanhas.length>LIMITE_CAMPANHAS_SEGMENTO)erros.push(grupo.nome+': selecione de uma a seis campanhas.');
+  for(const p of grupo.campanhas){
+   if(!ids.has(p.id))erros.push(p.id+': campanha sem identidade no inventário ativo.');
+   if(vistos.has(p.id))erros.push(p.id+': campanha duplicada no portfólio.');
+   if(!p.justificativa||!p.resultado)erros.push(p.id+': informe a razão da prioridade e o resultado buscado.');
+   if(aprovado&&!oficiais.has(p.id))erros.push(p.id+': valide ao menos uma fonte documental da campanha antes de aprovar.');
+   vistos.add(p.id);selecionadas.push(p.id);
+  }
+ }
+ if(aprovado&&oficiais.size&&!selecionadas.length)erros.push('Defina as campanhas prioritárias antes de aprovar o portfólio.');
+ return {ok:!erros.length,erros,selecionadas};
+}
+export const SCHEMA_PORTFOLIO=schemaObj({segmentos:{type:'array',items:schemaObj({nome:schemaStr,campanhas:{type:'array',items:schemaObj({id:schemaStr,justificativa:schemaStr,resultado:schemaStr})}})}});
+function nomeSegmento(x){return String(x||'').split(/\s+[—–-]\s+|:|\s*\(/)[0].trim();}
+function nomeCampanhaExibicao(c,itens,teses){
+ const escapar=c.id.replace(/[.*+?^$(){}|[\]\\]/g,'\\export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}'),limpar=x=>String(x||'').replace(new RegExp('^'+escapar+'\\s*(?:[·—–:-]\\s*)?','i'),'').trim();
+ const nome=limpar(c.titulo);
+ if(nome&&chaveTema(nome)!==chaveTema(c.id))return nome;
+ const temas=itens.filter(i=>i.categoria==='campanha').map(i=>limpar(i.tema)).filter(t=>t&&t.length<=150&&!/^(identidade|próxim[ao]|prompt|passo|campanha|progressão)\b/i.test(t)&&itens.some(i=>i.evidencias.some(ev=>chaveTema(ev.trecho).includes(chaveTema(t))))).sort((a,b)=>a.length-b.length);
+ return temas[0]||teses.map(t=>limpar(t.titulo)).find(Boolean)||'Campanha a nomear';
+}
+export function prepararPrioridades(base){
+ const a=auditoriaConhecimento(base);
+ return {candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
+}
+
 
 // Recuperar vínculos históricos sem IA e sem adivinhar equivalências.
 // Um código precisa existir no catálogo da mesma fonte da tese; títulos
@@ -649,11 +697,15 @@ export function reconciliarConhecimento(base){
  s.teses=teses;return {conteudo:s,vinculadas,duplicatas,semVinculo:teses.filter(t=>!t.campanha).length};
 }
 export function auditoriaConhecimento(base){
- const s=normalizar(base),docs=Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id)),campanhas=campanhasPlanejadas(s),oficiais=new Set(listarCampanhas(s).map(c=>c.id));
+ const s=normalizar(base),docs=Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id)),campanhas=campanhasPlanejadas(s),oficiais=new Set(catalogoCampanhas(documentosValidados(s)).map(c=>c.id));
  return {documentos:docs.length,itens:docs.reduce((n,[,d])=>n+d.itens.length,0),completos:docs.filter(([id])=>s.processamento.documentos[id]?.completo).length,teses:s.teses.length,semVinculo:s.teses.filter(t=>!t.campanha).length,consolidados:[...Object.values(s.mlv),...Object.values(s.challenger)].filter(b=>b.sintese).length,campanhas:campanhas.map(c=>{
   const itens=docs.flatMap(([,d])=>d.itens.filter(i=>!escopoComum(i.campanha)&&codigoCampanha(i.campanha)===c.id&&codigosEscopo(i.campanha).length<=1));
   const categorias=[...new Set(itens.map(i=>i.categoria))],ts=s.teses.filter(t=>codigoCampanha(t.campanha)===c.id);
-  return {...c,itens:itens.length,categorias,teses:ts.length,tesesCompletas:ts.filter(t=>t.etapas.every(Boolean)&&t.coreografia.every(Boolean)).length,validada:oficiais.has(c.id),lacunas:['oferta','icp','persona','pesquisa','mensagem','post'].filter(k=>!categorias.includes(k))};
+  const segs=new Map(ts.map(t=>nomeSegmento(t.segmento)).filter(Boolean).map(n=>[chaveTema(n),n])),tese=ts.slice().sort((a,b)=>b.etapas.filter(Boolean).length-a.etapas.filter(Boolean).length)[0];
+  const fontes_exemplo=[];for(const categoria of ['campanha','oferta','icp','persona','decisao','metrica','tese']){
+   const i=itens.find(i=>i.categoria===categoria&&i.evidencias.length);if(i){const ev=i.evidencias[0],doc=s.conhecimento[ev.documento];if(doc&&!s.documentos_removidos.includes(ev.documento))fontes_exemplo.push({categoria,documento:doc.titulo,trecho:ev.trecho});}
+  }
+  return {...c,titulo_exibicao:nomeCampanhaExibicao(c,itens,ts),segmento_sugerido:segs.size===1?[...segs.values()][0]:'',oferta:tese?.oferta||itens.find(i=>i.categoria==='oferta')?.texto||'',persona:tese?.persona||itens.find(i=>i.categoria==='persona')?.texto||'',decisao:tese?.decisao||'',fontes_exemplo,itens:itens.length,categorias,teses:ts.length,tesesCompletas:ts.filter(t=>t.etapas.every(Boolean)&&t.coreografia.every(Boolean)).length,validada:oficiais.has(c.id),lacunas:['oferta','icp','persona','pesquisa','mensagem','post'].filter(k=>!categorias.includes(k))};
  })};
 }
 
@@ -975,7 +1027,7 @@ export function normalizar(x){
  ...(t?.cna_simulacao&&typeof t.cna_simulacao==='object'?{cna_simulacao:normalizarCNA(t.cna_simulacao)}:{}),
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos),...(Object.keys(obj(x.sinteses_parciais)).length?{sinteses_parciais:normalizarSintesesParciais(x.sinteses_parciais)}:{})};
+ processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos),...(x.portfolio&&typeof x.portfolio==='object'?{portfolio:normalizarPortfolio(x.portfolio)}:{}),...(Object.keys(obj(x.sinteses_parciais)).length?{sinteses_parciais:normalizarSintesesParciais(x.sinteses_parciais)}:{})};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];

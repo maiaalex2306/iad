@@ -85,3 +85,37 @@
 
 /* Central e Radar: hierarquia visual, mesmos tokens institucionais. */
 #iad-estrategia-root .es-radar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:12px 0}#iad-estrategia-root .es-radar-tile{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);background:var(--surface);padding:14px;border-radius:10px;box-shadow:none;border-top:3px solid var(--acp-brand-fundo,#4a1078)}#iad-estrategia-root .es-radar-tile h4{margin:0 0 8px}#iad-estrategia-root .es-radar-tile .btn{white-space:normal;margin:4px 4px 4px 0}#iad-estrategia-root .es-progress progress{width:100%}#iad-estrategia-root .es-filtro-expressao{max-height:320px;overflow:auto}#iad-estrategia-root .es-lote-panel .es-block details{margin:6px 0 12px}#iad-estrategia-root .es-step-detail .es-delivery{border-left:3px solid var(--acp-brand-fundo,#4a1078);padding-left:10px}
+
+/* Portfólio executivo: identidade IaD, hierarquia visual, detalhes sob demanda. */
+#iad-estrategia-root .es-port-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#iad-estrategia-root .es-port-kpi{padding:18px;min-height:122px;box-shadow:none}
+#iad-estrategia-root .es-port-label{font-size:.83rem;font-weight:650;margin:0 0 10px}
+#iad-estrategia-root .es-port-number{font-size:clamp(1.6rem,3vw,2.25rem);line-height:1.05;letter-spacing:-.04em;display:block;font-variant-numeric:tabular-nums}
+#iad-estrategia-root .es-port-kpi .small{margin:10px 0 0;line-height:1.45}
+#iad-estrategia-root .es-port-next{border-left:4px solid var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-port-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+#iad-estrategia-root .es-port-step{border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+#iad-estrategia-root .es-port-step-number{font-size:.8rem;font-weight:750;color:var(--text);opacity:.6;display:block;margin-bottom:5px}
+#iad-estrategia-root .es-port-step p{margin:5px 0 8px;line-height:1.4}
+#iad-estrategia-root .es-port-state{font-size:.75rem;font-weight:650}
+#iad-estrategia-root .es-port-filters{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin:12px 0}
+#iad-estrategia-root .es-port-filters label{flex:1 1 230px;max-width:460px;margin:0}
+#iad-estrategia-root .es-port-count{font-weight:650;letter-spacing:-.01em;font-size:.93rem}
+#iad-estrategia-root .es-port-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+#iad-estrategia-root .es-port-tile{border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-tile-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#iad-estrategia-root .es-port-rank{font-size:1.28rem;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#iad-estrategia-root .es-port-code{font-size:.75rem;font-weight:600;opacity:.7}
+#iad-estrategia-root .es-port-tile h3{font-size:1.15rem;line-height:1.3;margin:10px 0}
+#iad-estrategia-root .es-port-tile h4,#iad-estrategia-root .es-port-library-row h4{font-size:.92rem;margin:12px 0 4px}
+#iad-estrategia-root .es-port-tile p{margin:6px 0;line-height:1.5}
+#iad-estrategia-root .es-port-reason{font-size:.94rem}
+#iad-estrategia-root .es-port-detail{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#iad-estrategia-root .es-port-detail summary{font-size:.88rem;font-weight:600;cursor:pointer}
+#iad-estrategia-root .es-port-quote{padding-left:12px;border-left:2px solid var(--line);font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-empty{grid-column:1/-1;border:1px dashed var(--line);border-radius:12px;padding:20px;margin:0;line-height:1.5}
+#iad-estrategia-root .es-port-library-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+#iad-estrategia-root .es-port-library-row h4{margin-top:0}
+#iad-estrategia-root .es-port-library-row button{white-space:normal}
+@media(max-width:950px){#iad-estrategia-root .es-port-kpis,#iad-estrategia-root .es-port-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){#iad-estrategia-root .es-port-cards{grid-template-columns:1fr}#iad-estrategia-root .es-port-tile{padding:14px}#iad-estrategia-root .es-port-kpi{padding:12px;min-height:0}#iad-estrategia-root .es-port-library-row{grid-template-columns:1fr}#iad-estrategia-root .es-port-filters label{max-width:none}}

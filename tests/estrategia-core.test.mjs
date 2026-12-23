@@ -244,3 +244,34 @@ test('teses de mesma campanha com personas ou etapas divergentes não substituem
  const r=aplicarProposta(a,{teses:[{campanha:'SAU01',titulo:'Agendamento',persona:'Diretor comercial',etapas:['Outro fato']}],extracao:{}},'d','texto').conteudo;
  assert.equal(r.teses.length,2);assert.equal(r.teses[0].estado,'A');assert.equal(r.teses[0].persona,'Gestor de operações');assert.equal(r.teses[1].estado,'P');
 });
+
+import {validarPortfolio,normalizarPortfolio,prepararPrioridades,LIMITE_CAMPANHAS_SEGMENTO} from '../src/estrategia-core.mjs';
+const basePortfolio=(quantidade=8)=>normalizar({conhecimento:{doc:{titulo:'Manual',validado:true,itens:Array.from({length:quantidade},(_,i)=>{const id='EDU'+String(i+1).padStart(2,'0'),tema='Objetivo '+(i+1);return {categoria:'campanha',campanha:id,tema,texto:id+' · '+tema,evidencias:[{documento:'doc',trecho:id+' · '+tema}]};})}},teses:[{campanha:'EDU01',titulo:'Objetivo 1',segmento:'Educação — redes de ensino'}]});
+const prioridade=(i)=>({id:'EDU'+String(i).padStart(2,'0'),justificativa:'Investigar aderência à oferta '+i,resultado:'Medir conversão '+i});
+test('portfólio: seis por segmento, biblioteca e identidade separadas',()=>{
+ const b=basePortfolio(),antes=JSON.stringify(b.conhecimento);
+ assert.equal(LIMITE_CAMPANHAS_SEGMENTO,6);
+ b.portfolio={segmentos:[{nome:'Educação',campanhas:Array.from({length:7},(_,i)=>prioridade(i+1))}]};
+ assert.equal(validarPortfolio(b).ok,false);assert.deepEqual(listarCampanhas(b),[]);
+ b.portfolio.segmentos[0].campanhas.pop();assert.equal(validarPortfolio(b,true).ok,true);
+ assert.equal(listarCampanhas(b).length,6);assert.equal(campanhasPlanejadas(b).length,8);
+ assert.equal(JSON.stringify(b.conhecimento),antes);
+ assert.deepEqual(normalizar(b).portfolio,normalizarPortfolio(b.portfolio));
+});
+test('portfólio permite seis em cada segmento, recusa duplicidade e fonte ausente',()=>{
+ const b=basePortfolio(12);b.portfolio={segmentos:[{nome:'Segmento A',campanhas:Array.from({length:6},(_,i)=>prioridade(i+1))},{nome:'Segmento B',campanhas:Array.from({length:6},(_,i)=>prioridade(i+7))}]};
+ assert.equal(validarPortfolio(b,true).ok,true);assert.equal(listarCampanhas(b).length,12);
+ b.portfolio.segmentos[1].campanhas[0]=prioridade(1);assert.equal(validarPortfolio(b).ok,false);
+ b.portfolio.segmentos[1].campanhas[0]=prioridade(99);assert.equal(validarPortfolio(b).ok,false);
+});
+test('nova aprovação exige organizar catálogo amplo; oficial legado não perde acesso',()=>{
+ const b=basePortfolio();assert.equal(validarPortfolio(b,true).ok,false);assert.equal(listarCampanhas(b).length,8);
+ const p=basePortfolio(3);assert.equal(validarPortfolio(p,true).ok,true);
+ b.portfolio={segmentos:[{nome:'Educação',campanhas:[prioridade(1)]}]};b.conhecimento.doc.validado=false;
+ assert.equal(validarPortfolio(b,true).ok,false);assert.deepEqual(listarCampanhas(b),[]);
+});
+test('sugestão por evidência não inventa nomes, preserva campanha e segmento',()=>{
+ const b=basePortfolio(),r=prepararPrioridades(b);assert.equal(r.candidatos.length,8);
+ assert.equal(r.candidatos[0].titulo,'Objetivo 1');assert.equal(r.candidatos[0].segmento_sugerido,'Educação');
+ assert.equal(r.candidatos[1].segmento_sugerido,'');assert.equal(r.candidatos[0].fontes[0].documento,'Manual');
+});
