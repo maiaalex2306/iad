@@ -132,3 +132,28 @@
 #iad-estrategia-root .es-atualizacao{max-width:100%;margin:.35rem 0}
 #iad-estrategia-root .es-atualizacao p{margin:.35rem 0}
 #iad-estrategia-root .es-atualizacao button:disabled{opacity:.55;cursor:not-allowed}
+
+/* LinkedIn: quatro fases consultáveis, sem confundir navegação com progresso. */
+#iad-estrategia-root .es-fases-linkedin{gap:12px;margin:18px 0}
+#iad-estrategia-root .es-fases-linkedin .es-step{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-height:164px;height:100%;padding:16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-sizing:border-box;box-shadow:none;position:relative;transition:border-color .15s,background .15s}
+#iad-estrategia-root .es-fases-linkedin .es-step:hover{border-color:var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-fases-linkedin .es-step[aria-pressed=true]{background:var(--surface);color:var(--text);border:2px solid var(--acp-brand-fundo,#4a1078);padding:15px;box-shadow:0 3px 12px rgba(74,16,120,.09)}
+#iad-estrategia-root .es-phase-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+#iad-estrategia-root .es-phase-icon{width:37px;height:37px;padding:8px;box-sizing:border-box;border-radius:10px;color:var(--text);background:var(--bg)}
+#iad-estrategia-root .es-step[aria-pressed=true] .es-phase-icon{color:#fff;background:var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-phase-number{font-size:.78rem;font-weight:700;letter-spacing:.06em;color:var(--muted)}
+#iad-estrategia-root .es-phase-title{font-size:.99rem;font-weight:750;line-height:1.28;overflow-wrap:normal}
+#iad-estrategia-root .es-phase-description{font-size:.84rem;color:var(--muted);font-weight:400;line-height:1.4}
+#iad-estrategia-root .es-phase-state{font-size:.75rem;font-weight:600;margin-top:auto;padding-top:6px;color:var(--muted)}
+#iad-estrategia-root .es-step[aria-pressed=true] .es-phase-state{color:var(--text);font-weight:750}
+#iad-estrategia-root .es-phase-heading{margin-bottom:12px}
+#iad-estrategia-root .es-phase-heading h3{font-size:1.18rem;margin:4px 0}
+#iad-estrategia-root .es-phase-heading p{margin:4px 0;color:var(--muted)}
+#iad-estrategia-root .es-phase-kicker{font-size:.72rem;font-weight:750;letter-spacing:.08em;color:var(--muted)}
+#iad-estrategia-root .es-activity-nav{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin:10px 0 16px}
+#iad-estrategia-root .es-activity{font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;min-height:44px;max-width:100%;white-space:normal;text-align:left;padding:10px 12px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px}
+#iad-estrategia-root .es-activity[aria-pressed=true]{background:var(--acp-brand-fundo,#4a1078);border-color:var(--acp-brand-fundo,#4a1078);color:white}
+#iad-estrategia-root .es-activity-title{margin:0 0 6px;font-size:1.03rem}
+#iad-estrategia-root .es-activity-footer{margin-top:16px;justify-content:space-between}
+@media(max-width:620px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#iad-estrategia-root .es-fases-linkedin .es-step{padding:12px;min-height:155px}#iad-estrategia-root .es-fases-linkedin .es-step[aria-pressed=true]{padding:11px}#iad-estrategia-root .es-phase-title{font-size:.9rem}#iad-estrategia-root .es-activity{flex:1 1 100%}}
+@media(max-width:340px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:1fr}}

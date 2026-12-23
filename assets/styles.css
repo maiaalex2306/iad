@@ -959,9 +959,12 @@ dialog.caixa-ficha { width: min(520px, 94vw); }
 /* Balão flutuante da ajuda de contexto (src/ajuda.js). Fica no body, então
    nenhuma caixa da tela o corta, e a posição vem do JS. */
 .balao-ajuda {
-  position: absolute;
-  z-index: 200;
-  max-width: 320px;
+  position: fixed;
+  z-index: 10000;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: 9px 12px 10px;
   background: var(--dica-fundo);
   color: var(--dica-tinta);
@@ -973,10 +976,11 @@ dialog.caixa-ficha { width: min(520px, 94vw); }
   font-size: .78rem;
   line-height: 1.42;
   pointer-events: none;
+  visibility: hidden;
   opacity: 0;
   transition: opacity .1s ease;
 }
-.balao-ajuda.visivel { opacity: 1; }
+.balao-ajuda.visivel { opacity: 1; visibility: visible; pointer-events: none; }
 .balao-ajuda strong { display: block; font-size: .8rem; font-weight: 800; margin-bottom: 2px; }
 .balao-ajuda > span { display: block; opacity: .92; }
 
