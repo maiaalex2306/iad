@@ -2912,7 +2912,8 @@
     }
     if(op==='inserir'){
       const dados={...p.dados,tenant_id:tenant};
-      return estrategiaHttp('/rest/v1/'+tabela,{method:'POST',headers:{'content-type':'application/json','Prefer':'return=representation'},body:JSON.stringify(dados)});
+      const projecao=p.tabela==='revisoes'&&p.recibo===true?'?select=revisao,revisao_base,estado,documento_id,criado_em,criado_por':'';
+      return estrategiaHttp('/rest/v1/'+tabela+projecao,{method:'POST',headers:{'content-type':'application/json','Prefer':'return=representation'},body:JSON.stringify(dados)});
     }
     throw Error('Operação estratégica inválida.');
   }
