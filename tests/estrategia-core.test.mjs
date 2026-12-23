@@ -302,3 +302,27 @@ test('inatividade: progresso real prolonga sessão; 20 minutos sem progresso enc
  assert.match(view,/await nuvem\.estrategiaIA\(p\);check\(\);registrarAtividade\(\)/);
  assert.match(view,/state\.oficial=rows\[0\];registrarAtividade\(\)/);
 });
+
+import {falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,marcadoresFonte} from '../src/estrategia-core.mjs';
+test('sinal técnico não é lacuna comercial e síntese anterior é protegida',()=>{
+ const pendencia='Novas informações no inventário documental; revisar consolidação deste bloco.';
+ assert.equal(estadoEstrategico({estado:'P',texto:'Mercado',pendencia}),'A sintetizar');
+ assert.equal(estadoEstrategico({estado:'P',texto:'Mercado',pendencia,sintese:'acr2:old'}),'Atualização necessária');
+ const base={mlv:{'01':{texto:'Síntese anterior',sintese:'acr2:old',evidencias:[{documento:'d',trecho:'Mercado'}]}}};
+ const x=aplicarProposta(base,{extracao:{},mlv:{'01':{texto:'Nova fonte',evidencias:[{documento:'d',trecho:'Nova fonte'}]}}},'d','Nova fonte').conteudo;
+ assert.equal(x.mlv['01'].texto,'Síntese anterior');assert.equal(x.mlv['01'].sintese,'acr2:old');assert.equal(estadoEstrategico(x.mlv['01']),'Atualização necessária');
+});
+test('pendências independentes não são recusas de autenticação, crédito ou rede',()=>{
+ for(const err of [erroDocumentoPendente('lacuna'),{code:'IA_SINTESE_COBERTURA',status:422},{code:'IA_COBERTURA_INCOMPLETA',status:422}])assert.equal(falhaLocalEstrategia(err),true);
+ for(const err of [{status:401},{status:403},{status:429},{status:502},Error('Sem crédito'),Error('Rede indisponível')])assert.equal(falhaLocalEstrategia(err),false);
+});
+test('aliases de mensagem são cabeçalhos de LinkedIn, não menções gerais',()=>{
+ const texto='EDU01  /  LINKEDIN\nLike / comentário opcional\nConexão\nM1 · Teach\nM2 · Reframe\nEm M1, agradeça.\nEDU02 / EMAIL\nM3 · Impact';
+ assert.deepEqual(marcadoresFonte(texto),['EDU01-MSG-LIKE','EDU01-MSG-CONECTA','EDU01-MSG-01','EDU01-MSG-02']);
+ assert.deepEqual(marcadoresFonte('Em M1, agradeça.\nConexão'),[]);
+});
+test('fonte parcial tem evidências e continua distinta da conclusão integral',()=>{
+ const s=normalizar({conhecimento:{d:{itens:[{texto:'Mercado',destinos:['mlv:01'],evidencias:[{documento:'d',trecho:'Mercado'}]}]}}});
+ assert.deepEqual(fontesBloco(s,'mlv:01'),{itens:1,fontes:1,parciais:1});
+ assert.equal(prepararConsolidacao(s,['mlv:01']).blocos.length,1);
+});

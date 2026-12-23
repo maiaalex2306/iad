@@ -114,10 +114,11 @@ assert.equal(await p.getByRole('button',{name:'Reanalisar documento'}).count(),0
 assert.equal(await p.getByText('Conferir inventário documental',{exact:true}).count(),0);
 assert.equal(await p.evaluate(()=>db.documentos.length),5);
 assert.equal(await p.evaluate(()=>db.anexos.length),4);
-await p.evaluate(()=>{window.falharDocumento=db.documentos.find(d=>d.titulo==='lote-a.txt').id;});
+await p.evaluate(()=>{window.falharDocumento=db.documentos.find(d=>d.titulo==='lote-a.txt').id;window.qaSintesesAntes=db.revisoes.length;});
 await p.getByRole('button',{name:'Analisar selecionados com IA (2)',exact:true}).click();
 await p.getByRole('dialog').getByRole('heading',{name:'Análise finalizada com pendências'}).waitFor();
 assert.match(await p.getByRole('dialog').innerText(),/1 de 2 documentos concluídos/);
+assert.match(await p.getByRole('dialog').innerText(),/Síntese MLV e Challenger — Concluída/);
 await p.getByRole('button',{name:'Conferir resultados'}).click();
 assert.equal(await p.evaluate(()=>db.revisoes.at(-1).conteudo.processamento.documentos[db.documentos.find(d=>d.titulo==='lote-b.txt').id].completo),true);
 await p.evaluate(()=>{window.falharDocumento=null;});

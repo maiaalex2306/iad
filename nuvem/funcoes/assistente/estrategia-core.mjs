@@ -150,13 +150,24 @@ const schemaObj=properties=>({type:'object',properties,required:Object.keys(prop
 export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj({destino:{type:'string',enum:[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])]},texto:schemaStr,tipo:{type:'string',enum:TIPOS},pendencia:schemaStr,origens:{type:'array',items:schemaStr},irrelevantes:{type:'array',items:schemaStr}})}});
 // Identidade de conteúdo para evitar chamadas redundantes; não é controle de segurança.
 function assinaturaSintese(itens){let h=2166136261;for(const ch of JSON.stringify(itens)){h=Math.imul(h^ch.charCodeAt(0),16777619);}return 'acr2:'+(h>>>0).toString(16);}
+const AVISO_NOVAS_FONTES='Novas informações no inventário documental; revisar consolidação deste bloco.';
 export function estadoEstrategico(b){
  if(b.estado==='N')return 'Não aplicável';
  if(!b.texto)return 'Não preenchido';
+ if(b.pendencia===AVISO_NOVAS_FONTES)return b.sintese?'Atualização necessária':'A sintetizar';
+ if(!b.sintese&&b.evidencias?.length&&b.texto.length>1400)return 'A sintetizar';
  if(b.pendencia)return 'Informação necessária';
  if(['A','AJ'].includes(b.estado))return 'Validado';
- if(!b.sintese&&b.evidencias?.length&&b.texto.length>1400)return 'A sintetizar';
  return 'A revisar';
+}
+export function falhaLocalEstrategia(err){
+ return ['IA_LIMITE_SAIDA','IA_COBERTURA_INCOMPLETA','IA_SINTESE_COBERTURA','DOCUMENTO_PENDENTE'].includes(err?.code)||(!err?.status&&/^A IA não devolveu JSON estratégico válido/.test(String(err?.message||'')));
+}
+export function erroDocumentoPendente(mensagem){return Object.assign(Error(mensagem),{code:'DOCUMENTO_PENDENTE'});}
+export function fontesBloco(base,destino){
+ const docs=Object.entries(base.conhecimento||{}).filter(([id])=>!(base.documentos_removidos||[]).includes(id));
+ const fontes=docs.map(([id,d])=>({id,n:(d.itens||[]).filter(i=>i.destinos?.includes(destino)&&i.evidencias?.some(ev=>ev.documento===id)).length})).filter(d=>d.n);
+ return {itens:fontes.reduce((n,d)=>n+d.n,0),fontes:fontes.length,parciais:fontes.filter(d=>!base.processamento?.documentos?.[d.id]?.completo).length};
 }
 export function prepararConsolidacao(base,destinos){
  const s=normalizar(base),retirados=new Set(s.documentos_removidos),blocos=[],fontes={};
@@ -677,8 +688,9 @@ function nomeCampanhaExibicao(c,itens,teses){
  return temas[0]||teses.map(t=>limpar(t.titulo)).find(Boolean)||'Campanha a nomear';
 }
 export function prepararPrioridades(base){
- const a=auditoriaConhecimento(base);
- return {referencias_cruzadas:referenciasCruzadas(normalizar(base)),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
+ const a=auditoriaConhecimento(base),s=normalizar(base);
+ const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return b.sintese&&b.pendencia!==AVISO_NOVAS_FONTES?[{bloco:id,texto:b.texto,estado:b.estado}]:[];});
+ return {direcionamento,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 
 
@@ -717,7 +729,7 @@ export function reconciliarConhecimento(base){
 }
 export function auditoriaConhecimento(base){
  const s=normalizar(base),docs=Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id)),campanhas=campanhasPlanejadas(s),oficiais=new Set(catalogoCampanhas(documentosValidados(s)).map(c=>c.id));
- return {documentos:docs.length,itens:docs.reduce((n,[,d])=>n+d.itens.length,0),completos:docs.filter(([id])=>s.processamento.documentos[id]?.completo).length,teses:s.teses.length,semVinculo:s.teses.filter(t=>!t.campanha).length,consolidados:[...Object.values(s.mlv),...Object.values(s.challenger)].filter(b=>b.sintese).length,campanhas:campanhas.map(c=>{
+ return {documentos:docs.length,itens:docs.reduce((n,[,d])=>n+d.itens.length,0),completos:docs.filter(([id])=>s.processamento.documentos[id]?.completo).length,teses:s.teses.length,semVinculo:s.teses.filter(t=>!t.campanha).length,consolidados:[...Object.values(s.mlv),...Object.values(s.challenger)].filter(b=>b.sintese&&b.pendencia!==AVISO_NOVAS_FONTES).length,campanhas:campanhas.map(c=>{
   const itens=docs.flatMap(([,d])=>d.itens.filter(i=>!escopoComum(i.campanha)&&codigoCampanha(i.campanha)===c.id&&codigosEscopo(i.campanha).length<=1));
   const categorias=[...new Set(itens.map(i=>i.categoria))],ts=s.teses.filter(t=>codigoCampanha(t.campanha)===c.id);
   const segs=new Map(ts.map(t=>nomeSegmento(t.segmento)).filter(Boolean).map(n=>[chaveTema(n),n])),tese=ts.slice().sort((a,b)=>b.etapas.filter(Boolean).length-a.etapas.filter(Boolean).length)[0];
@@ -768,6 +780,14 @@ export function prepararContextoCampanha(base,alvo){
 export function secaoDocumento(texto){
  let secao='';for(const line of String(texto||'').split(/\r?\n/)){if(/^[A-Z]{1,12}\d{2,4}(?:\s*\/\s*(?:\d{2}\s*[—–-]|[A-ZÀ-Ü][A-ZÀ-Ü ]+\s*$)|\s+[·—–]\s+)/i.test(line.trim()))secao=line.trim();else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(line.trim()))secao='';}return secao;
 }
+// Aliases de cabeçalhos reais: só dentro da seção LinkedIn da campanha, nunca uma menção em prosa.
+function marcadorLinkedIn(linha,secao){
+ if(!/^[A-Z]{1,12}\d{2,4}\s*\/\s*(?:04\b|LINKEDIN\b)/i.test(secao))return '';
+ const s=String(linha||'').trim();
+ const m=s.match(/^M([1-5])\s*[·—–:|-]\s*\S.{0,100}$/i);
+ const alias=m?'0'+m[1]:/^Like\s*\/\s*comentário opcional$/i.test(s)?'LIKE':/^(?:Conexão|Convite de conexão)$/i.test(s)?'CONECTA':'';
+ return alias?codigoCampanha(secao)+'-MSG-'+alias:'';
+}
 export function marcadoresFonte(texto,secaoAnterior=''){
  const out=new Set();let secao=secaoAnterior;
  for(const line of String(texto||'').split(/\r?\n/)){
@@ -775,6 +795,7 @@ export function marcadoresFonte(texto,secaoAnterior=''){
  const m=s.match(/^([A-Z]{1,12}\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
  if(m)out.add(m[1].toUpperCase().replace(/^MASTER /,'MASTER-'));
  const msg=s.match(/^MSG-(LIKE|CONECTA|0[1-5])$/i);if(msg&&/^[A-Z]{1,12}\d{2,4}\s*\/\s*(?:04\b|LINKEDIN\b)/i.test(secao))out.add(codigoCampanha(secao)+'-MSG-'+msg[1].toUpperCase());
+ const alias=marcadorLinkedIn(s,secao);if(alias)out.add(alias);
  }return [...out];
 }
 // O cabeçalho pode estar na unidade anterior. A passagem atual continua
@@ -804,7 +825,17 @@ export function reconciliarDocumento(base,id,texto){
  for(const p of d.trechos)for(const u of p.unidades||[]){
   if(u.estado!=='pendente'||!/^CODIGO_SEM_FONTE \(itens\[\d+\]\.codigo\)$/.test(u.justificativa))continue;
   const atual=texto.slice(u.inicio,u.fim),secao=secaoDocumento(texto.slice(0,u.inicio)),anterior=ultimoMarcador(texto.slice(0,u.inicio),secao);
-  if(!anterior||!canonico(anterior)||marcadoresFonte(atual,secao).some(k=>!canonico(k)))continue;
+  const locais=marcadoresFonte(atual,secao),alvo=locais.length===1?locais[0]:!locais.length?anterior:'';
+  if(alvo&&/-MSG-/.test(alvo)&&!canonico(alvo)){
+   const prefixo=texto.slice(0,u.inicio),apos=secaoDocumento(prefixo+atual);
+   const candidatos=d.itens.filter(i=>!i.codigo&&i.categoria==='mensagem'&&codigoCampanha(i.campanha)===codigoCampanha(alvo)&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.trim()===atual.trim()));
+   // Do not infer which item owns an ambiguous heading. Require exact unit evidence and a single candidate.
+   if(candidatos.length===1&&codigoCampanha(apos)===codigoCampanha(alvo)&&(locais.length===1||ehContinuacaoCodigo(atual,0,alvo,secao,prefixo.slice(-1600)))){
+    const item=candidatos[0];item.codigo=alvo;item.referencias=[...new Set([...item.referencias,alvo])];codigos.set(alvo,[...(codigos.get(alvo)||[]),item]);
+    u.estado='extraida';u.justificativa='Cabeçalho ou continuação de mensagem comprovado no original: '+alvo+'.';eventos.push({codigo:'ALIAS_DOCUMENTAL_RECONCILIADO',inicio:u.inicio,fim:u.fim,detalhe:alvo});continue;
+   }
+  }
+  if(!anterior||!canonico(anterior)||locais.some(k=>!canonico(k)))continue;
   const curto=anterior.replace(/^[A-Z]{1,12}\d{2,4}-/,'');
   const candidatos=d.itens.filter(i=>!i.codigo&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.length>=30&&atual.includes(ev.trecho))&&(
     queries.has(anterior)?i.categoria==='pesquisa'&&atual.includes(queries.get(anterior))&&i.texto.includes(queries.get(anterior)):
@@ -1058,7 +1089,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  if(['fato','decisao'].includes(novo.tipo)&&!novo.evidencias.length)novo.tipo='hipotese';
  // Extrações incrementais não apagam o conteúdo anterior nem suas fontes.
  if(proposta.extracao&&antigo.texto){const combinado=antigo.texto.includes(novo.texto)?antigo.texto:novo.texto.includes(antigo.texto)?novo.texto:antigo.texto+'\n\n'+novo.texto;
- if(combinado.length>20000){novo.texto=antigo.texto;novo.pendencia='Novas informações no inventário documental; revisar consolidação deste bloco.';}else novo.texto=combinado;
+ if(antigo.sintese||combinado.length>1400||antigo.pendencia===AVISO_NOVAS_FONTES){novo.texto=antigo.texto;novo.pendencia=AVISO_NOVAS_FONTES;novo.sintese=antigo.sintese; if(antigo.cobertura_sintese)novo.cobertura_sintese=antigo.cobertura_sintese;}else novo.texto=combinado;
  const ev=new Map([...antigo.evidencias,...novo.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));novo.evidencias=[...ev.values()].slice(-12);
  if(antigo.tipo!==novo.tipo)novo.tipo='hipotese';
  }
