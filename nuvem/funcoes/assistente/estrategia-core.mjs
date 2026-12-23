@@ -857,13 +857,30 @@ export function listarCampanhas(x){
 // Portfólio de execução: distinto do inventário. Ordem das campanhas = prioridade.
 // Não inferir equivalência de códigos, nem aprovar sugestões automaticamente.
 export const LIMITE_CAMPANHAS_SEGMENTO=6;
-const CAMPOS_PRIORIDADE=['dor','solucao','personas','tese','confirmar'];
+const CAMPOS_PRIORIDADE=['dor','solucao','beneficios','diferenciais','valor','personas','tese','confirmar'];
 const POTENCIAIS=['Muito alto','Alto','A investigar'];
 const normalizarBlocosBase=x=>[...new Set((Array.isArray(x)?x:[]).filter(k=>typeof k==='string'&&/^(mlv|challenger):\d{2}$/.test(k)))].slice(0,20);
-function detalhesPrioridade(c){return {...Object.fromEntries(CAMPOS_PRIORIDADE.filter(k=>str(c?.[k],500)).map(k=>[k,str(c[k],500)])),...(POTENCIAIS.includes(c?.potencial)?{potencial:c.potencial}:{}),...(Array.isArray(c?.blocos)?{blocos:normalizarBlocosBase(c.blocos)}:{})};}
+function detalhesPrioridade(c){return {...Object.fromEntries(CAMPOS_PRIORIDADE.filter(k=>str(c?.[k],500)).map(k=>[k,str(c[k],500)])),...(POTENCIAIS.includes(c?.potencial)?{potencial:c.potencial}:{}),...(Array.isArray(c?.blocos)?{blocos:normalizarBlocosBase(c.blocos)}:{}),...(Array.isArray(c?.fontes_mercado)?{fontes_mercado:[...new Set(c.fontes_mercado.map(urlPublica).filter(Boolean))].slice(0,8)}:{})};}
 function normalizarDescoberta(d){return {id:codigoCampanha(d?.id),titulo:str(d?.titulo,160),segmento:str(d?.segmento,160),origem_id:codigoCampanha(d?.origem_id),justificativa:str(d?.justificativa,1500),resultado:str(d?.resultado,1000),...detalhesPrioridade(d),blocos:normalizarBlocosBase(d?.blocos)};}
+// Pesquisa pública em cache por segmento. Não é conhecimento interno nem
+// resultado medido em cliente. Só a pesquisa nativa do provedor pode confirmar URLs.
+export function normalizarPesquisaPortfolio(x){
+ const estado=['concluida','sem_fontes','indisponivel'].includes(x?.estado)?x.estado:'indisponivel',fontes=[],vistos=new Set();
+ for(const n of (Array.isArray(x?.fontes)?x.fontes:[]).slice(0,8)){const url=urlPublica(n?.url),publicacao=str(n?.publicacao,10);if(!url||vistos.has(url)||!/^\d{4}-\d{2}-\d{2}$/.test(publicacao)||!textoInformativo(n?.titulo)||!textoInformativo(n?.resumo))continue;vistos.add(url);fontes.push({url,titulo:str(n.titulo,300),publicacao,resumo:str(n.resumo,1200),oportunidade:str(n.oportunidade,800)});}
+ return {segmento:str(x?.segmento,160),consultado_em:str(x?.consultado_em,40),estado:estado==='concluida'&&!fontes.length?'sem_fontes':estado,provedor:str(x?.provedor,40),fontes:estado==='concluida'?fontes:[],motivo:str(x?.motivo,300)};
+}
+export function pesquisaPortfolio(base,segmento,agora=Date.now()){
+ const p=(base?.portfolio?.pesquisas||[]).find(x=>chaveTema(x.segmento)===chaveTema(segmento));if(!p)return null;
+ const x=normalizarPesquisaPortfolio(p),idade=agora-Date.parse(x.consultado_em),prazo=x.estado==='indisponivel'?3600000:7*86400000;
+ return idade>=0&&idade<prazo?x:null;
+}
+export function registrarPesquisaPortfolio(base,pesquisa){
+ const s=normalizar(base),p=normalizarPortfolio(s.portfolio||{}),x=normalizarPesquisaPortfolio(pesquisa);
+ if(!x.segmento||!Number.isFinite(Date.parse(x.consultado_em)))throw Error('Pesquisa sem segmento ou data confirmada.');
+ p.pesquisas=[...(p.pesquisas||[]).filter(v=>chaveTema(v.segmento)!==chaveTema(x.segmento)),x];s.portfolio=p;return s;
+}
 export function normalizarPortfolio(x){
- return {segmentos:(Array.isArray(x?.segmentos)?x.segmentos:[]).map(s=>({nome:str(s?.nome,160),campanhas:(Array.isArray(s?.campanhas)?s.campanhas:[]).map(c=>({id:codigoCampanha(c?.id),justificativa:str(c?.justificativa,1500),resultado:str(c?.resultado,1000),...detalhesPrioridade(c)}))})),...(Array.isArray(x?.descobertas)?{descobertas:x.descobertas.map(normalizarDescoberta).filter(d=>d.id)}:{})};
+ return {segmentos:(Array.isArray(x?.segmentos)?x.segmentos:[]).map(s=>({nome:str(s?.nome,160),campanhas:(Array.isArray(s?.campanhas)?s.campanhas:[]).map(c=>({id:codigoCampanha(c?.id),justificativa:str(c?.justificativa,1500),resultado:str(c?.resultado,1000),...detalhesPrioridade(c)}))})),...(Array.isArray(x?.descobertas)?{descobertas:x.descobertas.map(normalizarDescoberta).filter(d=>d.id)}:{}),...(Array.isArray(x?.pesquisas)?{pesquisas:x.pesquisas.map(normalizarPesquisaPortfolio).filter(d=>d.segmento)}:{})};
 }
 // Uma hipótese descoberta não é um documento: conserva identidade e referências
 // à estratégia, sem inserir fatos artificiais no inventário.
@@ -877,7 +894,7 @@ function motivoDescoberta(s,d,aprovado=false){
 function idDescoberta(segmento,titulo,origem=''){let h=2166136261;for(const c of [chaveTema(segmento),chaveTema(titulo),origem].join('|'))h=Math.imul(h^c.charCodeAt(0),16777619);return 'desc-'+(h>>>0).toString(16).padStart(8,'0');}
 export function prioridadeCampanha(base,alvo){
  const s=normalizar(base),id=codigoCampanha(alvo);
- for(const g of s.portfolio?.segmentos||[]){const p=g.campanhas.find(c=>c.id===id);if(p)return {...p,segmento:g.nome,descoberta:s.portfolio?.descobertas?.find(d=>d.id===id)||null};}return null;
+ for(const g of s.portfolio?.segmentos||[]){const p=g.campanhas.find(c=>c.id===id);if(p)return {...p,segmento:g.nome,descoberta:s.portfolio?.descobertas?.find(d=>d.id===id)||null,pesquisa_mercado:(s.portfolio?.pesquisas||[]).find(x=>chaveTema(x.segmento)===chaveTema(g.nome))||null};}return null;
 }
 // A geração tem cardinalidade exata. A edição manual e as versões legadas
 // continuam válidas com menos de seis; não se aprova ou dispara nada aqui.
@@ -887,13 +904,14 @@ export function validarPropostaSeis(base,raw,segmento=''){
  const restantes=segmento?antigo.segmentos.filter(g=>chaveTema(g.nome)!==chaveTema(segmento)):[],vistos=new Set(restantes.flatMap(g=>g.campanhas.map(c=>c.id))),grupos=[],nomes=new Set();
  for(const g of raw.segmentos){
   const nome=segmento?str(segmento,160):str(g?.nome,160);if(!nome||nomes.has(chaveTema(nome))||segmento&&chaveTema(g?.nome)!==chaveTema(segmento)||!Array.isArray(g?.campanhas)||g.campanhas.length!==LIMITE_CAMPANHAS_SEGMENTO)return null;
-  nomes.add(chaveTema(nome));const cs=[],titulos=new Set(),origens=new Set();
+  nomes.add(chaveTema(nome));const cs=[],titulos=new Set(),origens=new Set(),urls=new Set((pesquisaPortfolio(s,nome)?.fontes||[]).map(x=>x.url));
   for(const c of g.campanhas){
    const original=codigoCampanha(c?.id),existente=porId.get(original),det=detalhesPrioridade(c);
    if(original&&!existente||!det.potencial||CAMPOS_PRIORIDADE.some(k=>!textoInformativo(det[k]))||!det.blocos?.length||!textoInformativo(c?.justificativa)||!textoInformativo(c?.resultado))return null;
+   if(!Array.isArray(c.fontes_mercado)||c.fontes_mercado.some(u=>typeof u!=='string'||!urls.has(urlPublica(u))))return null;
    if(!Array.isArray(c.blocos)||c.blocos.some(ref=>{if(typeof ref!=='string'||!det.blocos.includes(ref))return true;const [k,id]=ref.split(':'),b=s[k]?.[id];return !b||bloqueioAprovacaoBloco(b,s);}))return null;
    const titulo=str(existente?.titulo||c?.titulo,160),origem=existente?.descoberta?existente.descoberta.origem_id:original;
-   if(!textoInformativo(titulo)||titulos.has(chaveTema(titulo))||origem&&origens.has(origem))return null; titulos.add(chaveTema(titulo));if(origem)origens.add(origem);
+   if(!textoInformativo(titulo)||titulos.has(chaveTema(titulo))||origem&&origens.has(origem)||!original&&catalogo.some(k=>chaveTema(k.titulo)===chaveTema(titulo)))return null; titulos.add(chaveTema(titulo));if(origem)origens.add(origem);
    let id=original;
    if(!id||vistos.has(id)||existente?.descoberta){
     id=idDescoberta(nome,titulo,origem);const d=normalizarDescoberta({...c,...det,id,titulo,segmento:nome,origem_id:origem});if(motivoDescoberta(s,d))return null;novos.set(id,d);
@@ -903,7 +921,7 @@ export function validarPropostaSeis(base,raw,segmento=''){
   for(const [a,b] of referenciasCruzadas(s))if(origens.has(a)&&origens.has(b))return null;
   grupos.push({nome,campanhas:cs});
  }
- const p=normalizarPortfolio({segmentos:[...restantes,...grupos],...(novos.size?{descobertas:[...novos.values()]}:{})});
+ const p=normalizarPortfolio({segmentos:[...restantes,...grupos],...(novos.size?{descobertas:[...novos.values()]}:{}),...(antigo.pesquisas?{pesquisas:antigo.pesquisas}:{})});
  return validarPortfolio({...s,portfolio:p}).ok?p:null;
 }
 export function validarPortfolio(base,aprovado=false){
@@ -943,11 +961,12 @@ function referenciasCruzadas(s){
   }
  }return [...pares.values()];
 }
-export const SCHEMA_PORTFOLIO=schemaObj({segmentos:{type:'array',items:schemaObj({nome:schemaStr,campanhas:{type:'array',items:schemaObj({id:schemaStr,titulo:schemaStr,justificativa:schemaStr,resultado:schemaStr,dor:schemaStr,solucao:schemaStr,personas:schemaStr,tese:schemaStr,confirmar:schemaStr,potencial:{type:'string',enum:POTENCIAIS},blocos:{type:'array',items:schemaStr}})}})}});
+export const SCHEMA_PORTFOLIO=schemaObj({segmentos:{type:'array',items:schemaObj({nome:schemaStr,campanhas:{type:'array',items:schemaObj({id:schemaStr,titulo:schemaStr,justificativa:schemaStr,resultado:schemaStr,dor:schemaStr,solucao:schemaStr,beneficios:schemaStr,diferenciais:schemaStr,valor:schemaStr,personas:schemaStr,tese:schemaStr,confirmar:schemaStr,potencial:{type:'string',enum:POTENCIAIS},blocos:{type:'array',items:schemaStr},fontes_mercado:{type:'array',items:schemaStr}})}})}});
 export const PROMPT_SEIS_CAMPANHAS=`Atue como estrategista de vendas B2B (MLV e Challenger ACR). Entregue EXATAMENTE SEIS propostas comerciais distintas para cada segmento solicitado, em ordem de potencial. Se não houver segmento solicitado, identifique os segmentos de ativação expressamente fundamentados no direcionamento e proponha seis para cada; não transforme hipóteses de expansão em mercados ativos. Use o nome exato de segmento_solicitado quando informado.
 O objetivo é descoberta de oportunidades, não execução simultânea. O gestor escolhe depois na Central de criação quais campanhas desenvolver. Uma sequência inicial sugerida não limita as seis propostas; não aprove nem produza materiais nesta etapa.
 Cruze TODA a estratégia disponível (segmento, dores do cliente, processos, oferta, personas, valor, alternativas e Challenger) e contexto_geral com os candidatos. Não exija que o vínculo campanha-segmento já esteja escrito em uma fonte: inferir aplicação coerente é parte do trabalho. Priorize campanhas documentadas aderentes usando o ID exato. Se houver menos de seis oportunidades distintas ou uma oportunidade melhor não documentada, proponha nova campanha com id vazio, título curto e específico, baseada em dores e oferta existentes. Não invente produtos, integrações, cases, resultados, nomes de pessoas ou dados. Não duplique campanhas por alias, canal, variação de mensagem ou referência cruzada; seis problemas/oportunidades distintos. A mesma campanha pode fazer sentido em segmentos diferentes, com adaptação real.
-Por campanha: título (até 100 caracteres), dor concreta do cliente, solução/entrega coerente com oferta conhecida, personas responsáveis pelo processo, tese Challenger (crença → nova perspectiva → consequência/indicador), justificativa de prioridade, resultado comercial buscado e o que confirmar. Use frases curtas, concretas, sem jargões nem repetição. Potencial qualitativo Muito alto, Alto ou A investigar, não medição de desempenho. Identifique aplicação inferida como hipótese, especialmente quando não houver evidência direta. Inclua blocos: referências exatas aos destinos da estratégia que sustentam a proposta, não invente referências; cite apenas blocos disponíveis. Não confunda falta de pesquisa, post, mensagem ou tese pronta com falta de potencial comercial. A proposta é preliminar; se a fonte não sustentar uma afirmação, formule hipótese verificável. Não invente seis se não houver qualquer base estratégica utilizável; nesse caso não fabrique dados. Não gere cadências, posts, mensagens, pesquisas ou aprovação. Retorne somente o JSON com seis campanhas por segmento.`;
+Use pesquisa_mercado quando disponível: relacione evidência pública do segmento a dor, impacto, oportunidade e oferta; fonte de mercado não comprova dor em uma conta. No campo fontes_mercado, copie somente URLs exatas do conjunto fornecido que realmente sustentem a hipótese; se não houver fonte pertinente, retorne lista vazia e diga o que investigar. Se a pesquisa estiver indisponível, não alegue ter pesquisado.
+Por campanha: título (até 100 caracteres), dor concreta do cliente, solução/entrega coerente com oferta conhecida, benefícios esperados (sem números inventados), diferenciais relevantes comprovados ou a confirmar frente às alternativas, valor agregado ao negócio com indicador econômico ou operacional, personas responsáveis pelo processo, tese Challenger (crença → nova perspectiva → consequência/indicador), justificativa de prioridade, resultado comercial buscado e o que confirmar. Use frases curtas, concretas, sem jargões nem repetição. Potencial qualitativo Muito alto, Alto ou A investigar, não medição de desempenho. Identifique aplicação inferida como hipótese, especialmente quando não houver evidência direta. Inclua blocos: referências exatas aos destinos da estratégia que sustentam a proposta, não invente referências; cite apenas blocos disponíveis. Não confunda falta de pesquisa, post, mensagem ou tese pronta com falta de potencial comercial. A proposta é preliminar; se a fonte não sustentar uma afirmação, formule hipótese verificável. Não invente seis se não houver qualquer base estratégica utilizável; nesse caso não fabrique dados. Não gere cadências, posts, mensagens, pesquisas ou aprovação. Retorne somente o JSON com seis campanhas por segmento.`;
 function nomeSegmento(x){return String(x||'').split(/\s+[—–-]\s+|:|\s*\(/)[0].trim();}
 function nomeCampanhaExibicao(c,itens,teses){
  const escapar=c.id.replace(/[.*+?^$(){}|[\]\\]/g,'\\export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}'),limpar=x=>String(x||'').replace(new RegExp('^'+escapar+'\\s*(?:[·—–:-]\\s*)?','i'),'').trim();
@@ -970,7 +989,7 @@ export function prepararPrioridades(base,segmento=''){
   if(tamanho+n>36000){omitidos++;continue;}contexto_geral.push(fonte);tamanho+=n;
  }
  const blocos_estrategicos=[];for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(s[g]))if(!bloqueioAprovacaoBloco(b,s))blocos_estrategicos.push({destino:g+':'+id,texto:b.texto,tipo:b.tipo,estado:b.estado,confirmar:b.pendencia});
- return {segmento_solicitado:str(segmento,160),blocos_estrategicos,direcionamento,contexto_geral,contexto_geral_omitido:omitidos,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,...(c.descoberta?{descoberta:c.descoberta}:{}),fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
+ return {segmento_solicitado:str(segmento,160),pesquisa_mercado:pesquisaPortfolio(s,segmento),blocos_estrategicos,direcionamento,contexto_geral,contexto_geral_omitido:omitidos,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,...(c.descoberta?{descoberta:c.descoberta}:{}),fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 
 
@@ -1021,11 +1040,12 @@ export function auditoriaConhecimento(base){
 }
 
 export function selecionarFontesCampanha(x,alvo){
- const id=codigoCampanha(alvo),docs=documentosValidados(x),catalogo=new Set(catalogoCampanhas(docs).map(c=>c.id));
+ const id=codigoCampanha(alvo),origem=prioridadeCampanha(x,alvo)?.descoberta?.origem_id||'',docs=documentosValidados(x),catalogo=new Set(catalogoCampanhas(docs).map(c=>c.id));
  return Object.values(docs).map(d=>{
   const identidades=catalogoCampanhas({d}).map(c=>c.id);
   const selecionados=i=>{
    if(id&&(codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id)))return true;
+   if(origem&&(codigoCampanha(i.campanha)===origem||codigosEscopo(i.campanha).includes(origem)))return ['campanha','oferta','regra','fato','metrica','hipotese'].includes(i.categoria);
    if(!escopoComum(i.campanha))return false;
    if(String(i.campanha||'').trim())return true;
    if(d.tipo!=='manual_campanhas'||!identidades.length)return true;
