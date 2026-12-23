@@ -418,3 +418,42 @@ test('priorização mantém direção e decisão transversal mesmo com lacunas c
 import {CONTRATOS_BLOCOS,PROMPT_CONTEUDO_ESTRATEGICO,contratoBloco,destinosAtualizacaoEstrategica,rotuloBlocoEstrategico,VERSAO_CONTEUDO_ESTRATEGICO} from '../src/estrategia-core.mjs';
 test('20 contratos editoriais específicos; dores do cliente e não do vendedor',()=>{assert.equal(Object.keys(CONTRATOS_BLOCOS.mlv).length,13);assert.equal(Object.keys(CONTRATOS_BLOCOS.challenger).length,7);for(const g of ['mlv','challenger'])for(const [id,c] of Object.entries(CONTRATOS_BLOCOS[g])){assert.ok(c.pergunta&&c.entrega&&c.excluir);assert.equal(contratoBloco(g+':'+id),c);}assert.match(contratoBloco('mlv:02').excluir,/dores internas/);assert.match(contratoBloco('challenger:03').excluir,/marketing/);assert.match(PROMPT_CONTEUDO_ESTRATEGICO,/empresa vendedora, clientes e mercado/);});
 test('atualização metodológica uma vez por rascunho, sem sobrescrever aprovados ou edição manual',()=>{const txt='Redes de ensino são o mercado inicial.';const b=normalizar({conhecimento:{d:{titulo:'Mercado',itens:[{texto:txt,tipo:'decisao',categoria:'icp',destinos:['mlv:01'],evidencias:[{documento:'d',trecho:txt}]}]}},mlv:{'01':{texto:txt,sintese:'acr2:old',estado:'P',evidencias:[{documento:'d',trecho:txt}]}}});assert.deepEqual(destinosAtualizacaoEstrategica(b),['mlv:01']);assert.equal(rotuloBlocoEstrategico(b.mlv['01'],true),'Atualização necessária');const p=prepararConsolidacao(b,['mlv:01']);assert.ok(p.blocos[0].assinatura.startsWith(VERSAO_CONTEUDO_ESTRATEGICO+':'));const r=aplicarConsolidacao(b,p,{blocos:[{destino:'mlv:01',texto:'• Educação: redes de ensino.',tipo:'decisao',pendencia:'Confirmar porte.',origens:p.blocos[0].itens.map(i=>i.id),irrelevantes:[]}]});assert.deepEqual(r.confirmados,['mlv:01']);assert.deepEqual(destinosAtualizacaoEstrategica(r.conteudo),[]);assert.equal(rotuloBlocoEstrategico(r.conteudo.mlv['01']),'Pronto para sua revisão');b.mlv['01'].estado='A';assert.deepEqual(destinosAtualizacaoEstrategica(b),[]);b.mlv['01'].estado='P';b.mlv['01'].evidencias=[];assert.deepEqual(destinosAtualizacaoEstrategica(b),[]);});
+
+import {validarPropostaSeis,PROMPT_SEIS_CAMPANHAS,registrarPesquisaPortfolio,pesquisaPortfolio,prioridadeCampanha,normalizarPesquisaPortfolio} from '../src/estrategia-core.mjs';
+const baseDescoberta=(n=2)=>{const b=basePortfolio(n);b.mlv['01']={...b.mlv['01'],texto:'Educação: redes de ensino com gestão centralizada.',estado:'P'};b.mlv['02']={...b.mlv['02'],texto:'Dores do cliente: matrículas, retrabalho, escala, integração, atendimento e conhecimento.',estado:'P'};b.mlv['04']={...b.mlv['04'],texto:'Oferta documentada: automação de processos e gestão do conhecimento.',estado:'P'};return b;};
+const oportunidadeQA=(i,id='')=>({id,titulo:'Oportunidade específica '+i,dor:'Perda operacional no processo '+i,solucao:'Automação do processo '+i,beneficios:'Reduzir retrabalho e melhorar qualidade',diferenciais:'Integração com processos existentes, hipótese a confirmar',valor:'Medir horas de trabalho recuperadas',personas:'Gestor de operações responsável pelo processo',tese:'Crença: aumentar equipe. Nova perspectiva: medir retrabalho e capacidade.',confirmar:'Confirmar processo e indicador na conta',potencial:i<=2?'Muito alto':'Alto',justificativa:'Aderência entre dor e oferta, hipótese de valor '+i,resultado:'Diagnosticar o processo '+i,blocos:['mlv:02','mlv:04'],fontes_mercado:[]});
+const seisQA=(nome='Educação',ids=['EDU01','EDU02'])=>({segmentos:[{nome,campanhas:Array.from({length:6},(_,i)=>oportunidadeQA(i+1,ids[i]||''))}]});
+test('gera exatamente seis propostas distintas mesmo com dois códigos documentados, sem inventar fontes',()=>{
+ const b=baseDescoberta(),antes=JSON.stringify(b.conhecimento),raw=seisQA(),p=validarPropostaSeis(b,raw,'Educação');assert.ok(p);assert.equal(p.segmentos[0].campanhas.length,6);assert.equal(p.descobertas.length,4);assert.equal(JSON.stringify(b.conhecimento),antes);
+ assert.deepEqual(validarPropostaSeis(b,raw,'Educação'),p);assert.equal(p.segmentos[0].campanhas[0].id,'EDU01');
+ const z=normalizar({...b,portfolio:p});assert.equal(validarPortfolio(z).ok,true);assert.equal(validarPortfolio(z,true).ok,false);assert.equal(campanhasPlanejadas(z).length,6);
+ for(const id of ['01','02','04'])z.mlv[id].estado='A';assert.equal(validarPortfolio(z,true).ok,true);assert.equal(listarCampanhas(z).length,6);
+ const nova=p.descobertas[0];assert.equal(prioridadeCampanha(z,nova.id).segmento,'Educação');assert.equal(prepararContextoCampanha(z,nova.id).estrategia.prioridade_campanha.dor,nova.dor);
+ assert.deepEqual(normalizar(z).portfolio,z.portfolio);assert.match(PROMPT_SEIS_CAMPANHAS,/EXATAMENTE SEIS/);
+ const vazio=baseDescoberta(0),soHipoteses=validarPropostaSeis(vazio,seisQA('Educação',[]),'Educação');assert.equal(soHipoteses?.descobertas.length,6);
+});
+test('recusa cinco, sete, ID inventado, duplicata, referência falsa e alias cruzado; não altera o portfólio anterior',()=>{
+ const b=baseDescoberta(),raw=seisQA(),antes=JSON.stringify(b);
+ const truncado=structuredClone(raw);truncado.segmentos[0].campanhas.pop();assert.equal(validarPropostaSeis(b,truncado,'Educação'),null);
+ const sete=structuredClone(raw);sete.segmentos[0].campanhas.push(oportunidadeQA(7));assert.equal(validarPropostaSeis(b,sete,'Educação'),null);
+ const errado=structuredClone(raw);errado.segmentos[0].campanhas[2].id='EDU99';assert.equal(validarPropostaSeis(b,errado,'Educação'),null);
+ const dupla=structuredClone(raw);dupla.segmentos[0].campanhas[2].id='EDU01';assert.equal(validarPropostaSeis(b,dupla,'Educação'),null);
+ const ref=structuredClone(raw);ref.segmentos[0].campanhas[2].blocos=['mlv:99'];assert.equal(validarPropostaSeis(b,ref,'Educação'),null);
+ const fonte=structuredClone(raw);fonte.segmentos[0].campanhas[2].fontes_mercado=['https://example.org/inventada'];assert.equal(validarPropostaSeis(b,fonte,'Educação'),null);
+ assert.equal(JSON.stringify(b),antes);
+ b.conhecimento.doc.itens.push({categoria:'campanha',campanha:'EDU01 / EDU02',texto:'Correspondência',evidencias:[{documento:'doc',trecho:'EDU01 / EDU02'}]});assert.equal(validarPropostaSeis(b,raw,'Educação'),null);
+});
+test('pesquisa pública cacheada por segmento, URLs verificadas e evidência preservada na proposta',()=>{
+ const now=Date.now(),url='https://example.org/estudo-qa',pesquisa={segmento:'Educação',consultado_em:new Date(now).toISOString(),estado:'concluida',provedor:'openai',fontes:[{url,titulo:'Estudo setorial QA',publicacao:new Date(now).toISOString().slice(0,10),resumo:'Evidência de teste sobre a demanda',oportunidade:'Medir conversão'}]};
+ let b=registrarPesquisaPortfolio(baseDescoberta(),pesquisa);assert.equal(pesquisaPortfolio(b,'educação',now+1).fontes.length,1);assert.equal(pesquisaPortfolio(b,'Indústria',now+1),null);assert.equal(pesquisaPortfolio(b,'Educação',now+8*86400000),null);
+ assert.equal(normalizarPesquisaPortfolio({...pesquisa,fontes:[{...pesquisa.fontes[0],url:'javascript:alert(1)'}]}).estado,'sem_fontes');
+ const raw=seisQA();raw.segmentos[0].campanhas[0].fontes_mercado=[url];raw.segmentos[0].campanhas[0].evidencias_mercado={...pesquisa,fontes:[{...pesquisa.fontes[0],resumo:'Texto inventado'}]};
+ const p=validarPropostaSeis(b,raw,'Educação');assert.ok(p);b=normalizar({...b,portfolio:p});const pr=prioridadeCampanha(b,'EDU01');assert.equal(pr.pesquisa_mercado.fontes[0].resumo,pesquisa.fontes[0].resumo);
+ assert.equal(prepararPrioridades(b,'Educação').pesquisa_mercado.fontes[0].url,url);
+ const b2=registrarPesquisaPortfolio(b,{...pesquisa,consultado_em:new Date(now+1).toISOString(),estado:'indisponivel',fontes:[]});assert.equal(prioridadeCampanha(b2,'EDU01').pesquisa_mercado.fontes[0].url,url);assert.equal(pesquisaPortfolio(b2,'Educação',now+2).estado,'indisponivel');assert.equal(pesquisaPortfolio(b2,'Educação',now+3600002),null);
+});
+test('seis propostas em segundo segmento preservam o primeiro e distinguem identidades operacionais',()=>{
+ const b=baseDescoberta(),p=validarPropostaSeis(b,seisQA(),'Educação');const a=normalizar({...b,portfolio:p});
+ const outro=validarPropostaSeis(a,seisQA('Indústria'),'Indústria');assert.ok(outro);assert.deepEqual(outro.segmentos[0],p.segmentos[0]);assert.equal(outro.segmentos[1].campanhas.length,6);assert.equal(new Set(outro.segmentos.flatMap(g=>g.campanhas.map(c=>c.id))).size,12);
+ assert.ok(outro.descobertas.some(x=>x.origem_id==='EDU01'&&x.segmento==='Indústria'));
+});
