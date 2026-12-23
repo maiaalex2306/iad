@@ -105,7 +105,7 @@ const obj = x => x && typeof x==='object' && !Array.isArray(x) ? x : {};
 const str = (x,n=5000) => typeof x==='string'?x.trim().slice(0,n):'';
 export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
- const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000),sintese:str(x.sintese,80),...(x.sintese&&Array.isArray(x.cobertura_sintese?.origens)&&Array.isArray(x.cobertura_sintese?.irrelevantes)?{cobertura_sintese:{origens:idsSintese(x.cobertura_sintese.origens),irrelevantes:idsSintese(x.cobertura_sintese.irrelevantes)}}:{})};
+ const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000),sintese:str(x.sintese,80),...(x.base_documental===true&&!x.sintese&&texto&&evidencias.length?{base_documental:true}:{}),...(x.sintese&&Array.isArray(x.cobertura_sintese?.origens)&&Array.isArray(x.cobertura_sintese?.irrelevantes)?{cobertura_sintese:{origens:idsSintese(x.cobertura_sintese.origens),irrelevantes:idsSintese(x.cobertura_sintese.irrelevantes)}}:{})};
 }
 // Mantém o cursor legado e checkpoints independentes por documento.
 function cursorValido(x){
@@ -151,10 +151,17 @@ export const SCHEMA_CONSOLIDACAO=schemaObj({blocos:{type:'array',items:schemaObj
 // Identidade de conteúdo para evitar chamadas redundantes; não é controle de segurança.
 function assinaturaSintese(itens){let h=2166136261;for(const ch of JSON.stringify(itens)){h=Math.imul(h^ch.charCodeAt(0),16777619);}return 'acr2:'+(h>>>0).toString(16);}
 const AVISO_NOVAS_FONTES='Novas informações no inventário documental; revisar consolidação deste bloco.';
+// Metas editoriais (1400/3000) não são limites de persistência. Margem técnica
+// preserva a resposta integral e mantém até 10 filhos dentro do limite do serviço.
+export const LIMITE_SINTESE_FINAL=4000,LIMITE_SINTESE_PARCIAL=12000,LIMITE_JSON_SINTESE_PARCIAL=14000;
+export function limiteNoSintese(no){return no.final?LIMITE_SINTESE_FINAL:LIMITE_SINTESE_PARCIAL;}
+export function textoSinteseCabe(texto,pendencia,final){return typeof texto==='string'&&texto.length<=limiteNoSintese({final})&&(final||JSON.stringify({texto,pendencia}).length<=LIMITE_JSON_SINTESE_PARCIAL);}
+export const LIMITE_FALHAS_SINTESE_SEGUIDAS=3;
 export function estadoEstrategico(b){
  if(b.estado==='N')return 'Não aplicável';
  if(!b.texto)return 'Não preenchido';
- if(b.pendencia===AVISO_NOVAS_FONTES)return b.sintese?'Atualização necessária':'A sintetizar';
+ if(b.pendencia===AVISO_NOVAS_FONTES)return b.sintese||b.base_documental?'Atualização necessária':'A sintetizar';
+ if(b.base_documental){if(b.pendencia)return 'Informação necessária';return ['A','AJ'].includes(b.estado)?'Validado':'Base documental — A revisar';}
  if(!b.sintese&&b.evidencias?.length&&b.texto.length>1400)return 'A sintetizar';
  if(b.pendencia)return 'Informação necessária';
  if(['A','AJ'].includes(b.estado))return 'Validado';
@@ -182,6 +189,29 @@ export function fontesBloco(base,destino){
  const docs=Object.entries(base.conhecimento||{}).filter(([id])=>!(base.documentos_removidos||[]).includes(id));
  const fontes=docs.map(([id,d])=>({id,n:(d.itens||[]).filter(i=>i.destinos?.includes(destino)&&i.evidencias?.some(ev=>ev.documento===id)).length})).filter(d=>d.n);
  return {itens:fontes.reduce((n,d)=>n+d.n,0),fontes:fontes.length,parciais:fontes.filter(d=>!base.processamento?.documentos?.[d.id]?.completo).length};
+}
+// Alternativa determinística e explicitamente parcial: materializa a estratégia
+// já escrita nos documentos temáticos completos, sem chamar a IA, sem declarar
+// cobertura interdocumental e sem substituir sínteses ou edições humanas.
+export function montarRascunhoDocumental(base){
+ const s=normalizar(base),preenchidos=[],pendentes=[];
+ const docs=Object.entries(s.conhecimento).filter(([id,d])=>['mlv','challenger'].includes(d.tipo)&&!s.documentos_removidos.includes(id)&&s.processamento.documentos[id]?.completo&&avaliarDocumento(s,id,s.processamento.documentos[id].total).ok);
+ for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(s[g])){
+  if(b.estado!=='P'||b.sintese||b.base_documental||(b.texto&&(!b.evidencias.length||(b.texto.length<=1400&&b.pendencia!==AVISO_NOVAS_FONTES))))continue;
+  const itens=new Map();
+  for(const [doc,d] of docs)if(d.tipo===g)for(const i of d.itens){
+   if(!i.destinos.includes(g+':'+id)||['mensagem','post','pesquisa'].includes(i.categoria)||!textoInformativo(i.texto))continue;
+   const ev=i.evidencias.filter(x=>x.documento===doc);
+   if(ev.length&&!itens.has(i.texto))itens.set(i.texto,{i,ev});
+  }
+  const selecionados=[...itens.values()];if(!selecionados.length){pendentes.push(g+':'+id);continue;}
+  const texto=selecionados.map(({i})=>i.texto).join('\n\n');
+  if(texto.length>20000){pendentes.push(g+':'+id);continue;}
+  const tipos=new Set(selecionados.map(({i})=>i.tipo)),ev=[...new Map(selecionados.flatMap(x=>x.ev).map(x=>[x.documento+'\u0000'+x.trecho,x])).values()];
+  s[g][id]=normalizarCampo({texto,tipo:tipos.size===1?[...tipos][0]:'hipotese',estado:'P',evidencias:ev,pendencia:b.pendencia===AVISO_NOVAS_FONTES?'':b.pendencia,base_documental:true});
+  preenchidos.push(g+':'+id);
+ }
+ return {conteudo:s,preenchidos,pendentes};
 }
 export function prepararConsolidacao(base,destinos){
  const s=normalizar(base),retirados=new Set(s.documentos_removidos),blocos=[],fontes={};
@@ -228,8 +258,8 @@ export function aplicarConsolidacao(base,preparado,resposta){
   if(b.estado!=='P'||(b.texto&&!b.evidencias.length))continue;
   const matches=resposta.blocos.filter(r=>r?.destino===p.destino),r=matches[0];
   const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]),irrelevantes=new Set(Array.isArray(r?.irrelevantes)?r.irrelevantes:[]);
-  if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>1400||!TIPOS.includes(r.tipo)||!ids.size||[...esperados].some(k=>!ids.has(k)&&!irrelevantes.has(k))||[...ids].some(k=>!esperados.has(k)||irrelevantes.has(k))||[...irrelevantes].some(k=>!esperados.has(k))){
-   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes ('+diagnosticoSintese(p.itens,matches.length===1?r:null,1400)+'); conteúdo anterior preservado.');continue;
+  if(matches.length!==1||!validarNoSintese({final:true},p.itens,r)){
+   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes ('+diagnosticoSintese(p.itens,matches.length===1?r:null,LIMITE_SINTESE_FINAL)+'); conteúdo anterior preservado.');continue;
   }
   const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
   const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
@@ -245,7 +275,7 @@ function normalizarSintesesParciais(x){
  const out={};for(const [destino,v] of Object.entries(obj(x))){
   if(!DESTINOS.includes(destino)||typeof v?.assinatura!=='string')continue;
   const nos={};for(const [k,r] of Object.entries(obj(v.nos))){
-   if(!/^p\d+_\d+$/.test(k)||!TIPOS.includes(r?.tipo)||typeof r.texto!=='string'||r.texto.length>3000||typeof r.pendencia!=='string'||r.pendencia.length>1000)continue;
+   if(!/^p\d+_\d+$/.test(k)||!TIPOS.includes(r?.tipo)||typeof r.texto!=='string'||!textoSinteseCabe(r.texto,r.pendencia,false)||typeof r.pendencia!=='string'||r.pendencia.length>1000)continue;
    nos[k]={texto:r.texto,tipo:r.tipo,pendencia:r.pendencia,origens:idsSintese(r.origens),irrelevantes:idsSintese(r.irrelevantes)};
   }
   out[destino]={assinatura:str(v.assinatura,80),nos};
@@ -289,7 +319,8 @@ function diagnosticoSintese(itens,r,limite,permiteVazio=false){
  if(!TIPOS.includes(r.tipo))erros.push('natureza inválida');
  if(typeof r.pendencia!=='string'||r.pendencia.length>1000)erros.push('pendência fora do contrato');
  if(!origens.length&&!permiteVazio)erros.push('nenhuma origem pertinente');
- if(typeof r.texto!=='string'||(origens.length&&(!textoInformativo(r.texto)||r.texto.length>limite)))erros.push('texto inválido ou acima de '+limite+' caracteres');
+ if(typeof r.texto!=='string'||(origens.length&&!textoInformativo(r.texto)))erros.push('texto ausente ou sem conteúdo informativo');
+ else if(!textoSinteseCabe(r.texto,r.pendencia,limite===LIMITE_SINTESE_FINAL))erros.push('texto com '+r.texto.length+' caracteres; limite técnico '+limite+' (JSON '+JSON.stringify({texto:r.texto,pendencia:r.pendencia}).length+')');
  return erros.join('; ')||'contrato semântico não satisfeito';
 }
 function validarNoSintese(no,itens,r){
@@ -297,7 +328,7 @@ function validarNoSintese(no,itens,r){
  const esperado=new Set(itens.map(i=>i.id)),todos=[...r.origens,...r.irrelevantes];
  if(todos.length!==esperado.size||new Set(todos).size!==esperado.size||todos.some(x=>!esperado.has(x)))return false;
  if(!r.origens.length)return !no.final; // grupo sem conteúdo estratégico: não inventar
- return textoInformativo(r.texto)&&r.texto.length<=(no.final?1400:3000);
+ return textoInformativo(r.texto)&&textoSinteseCabe(r.texto,r.pendencia,no.final);
 }
 function planoNoSintese(s,b){
  const arvore=arvoreSintese(b),cache={},pendentes=[];
@@ -327,7 +358,7 @@ export function prepararConsolidacaoProgressiva(base,destinos){
 export function aplicarConsolidacaoProgressiva(base,p,resposta){
  if(p.modo==='direto')return {...aplicarConsolidacao(base,p,resposta),checkpoints:[]};
  const s=normalizar(base),b=p.original.blocos[0],rs=resposta?.blocos,r=Array.isArray(rs)&&rs.length===1&&rs[0].destino===b.destino?rs[0]:null;
- const falha=(motivo=diagnosticoSintese(p.blocos[0].itens,r,p.no.final?1400:3000,!p.no.final))=>({conteudo:s,confirmados:[],checkpoints:[],pendencias:[b.destino+' '+p.no.id+': síntese sem cobertura comprovada ('+motivo+'). Inventário e checkpoints preservados.']});
+ const falha=(motivo=diagnosticoSintese(p.blocos[0].itens,r,limiteNoSintese(p.no),!p.no.final))=>({conteudo:s,confirmados:[],checkpoints:[],pendencias:[b.destino+' '+p.no.id+': síntese sem cobertura comprovada ('+motivo+'). Inventário e checkpoints preservados.']});
  if(!validarNoSintese(p.no,p.blocos[0].itens,r))return falha();
  if(!p.no.final){
   const parcial={texto:r.origens.length?r.texto:'',tipo:r.origens.length?r.tipo:'pendencia',pendencia:r.pendencia,origens:r.origens,irrelevantes:r.irrelevantes};
@@ -731,7 +762,7 @@ function nomeCampanhaExibicao(c,itens,teses){
 }
 export function prepararPrioridades(base){
  const a=auditoriaConhecimento(base),s=normalizar(base);
- const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return b.sintese&&b.pendencia!==AVISO_NOVAS_FONTES?[{bloco:id,texto:b.texto,estado:b.estado}]:[];});
+ const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return (b.sintese||b.base_documental)&&b.pendencia!==AVISO_NOVAS_FONTES?[{bloco:id,texto:b.texto,estado:b.estado,base_documental:!!b.base_documental}]:[];});
  return {direcionamento,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 
@@ -1178,7 +1209,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  if(['fato','decisao'].includes(novo.tipo)&&!novo.evidencias.length)novo.tipo='hipotese';
  // Extrações incrementais não apagam o conteúdo anterior nem suas fontes.
  if(proposta.extracao&&antigo.texto){const combinado=antigo.texto.includes(novo.texto)?antigo.texto:novo.texto.includes(antigo.texto)?novo.texto:antigo.texto+'\n\n'+novo.texto;
- if(antigo.sintese||combinado.length>1400||antigo.pendencia===AVISO_NOVAS_FONTES){novo.texto=antigo.texto;novo.pendencia=AVISO_NOVAS_FONTES;novo.sintese=antigo.sintese; if(antigo.cobertura_sintese)novo.cobertura_sintese=antigo.cobertura_sintese;}else novo.texto=combinado;
+ if(antigo.sintese||antigo.base_documental||combinado.length>1400||antigo.pendencia===AVISO_NOVAS_FONTES){novo.texto=antigo.texto;novo.pendencia=AVISO_NOVAS_FONTES;novo.sintese=antigo.sintese;if(antigo.base_documental)novo.base_documental=true; if(antigo.cobertura_sintese)novo.cobertura_sintese=antigo.cobertura_sintese;}else novo.texto=combinado;
  const ev=new Map([...antigo.evidencias,...novo.evidencias].map(e=>[e.documento+'\u0000'+e.trecho,e]));novo.evidencias=[...ev.values()].slice(-12);
  if(antigo.tipo!==novo.tipo)novo.tipo='hipotese';
  }
