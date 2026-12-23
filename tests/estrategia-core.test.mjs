@@ -400,3 +400,17 @@ test('base documental sem IA: só fonte temática completa, preserva síntese ex
  const afetado=normalizar(r.conteudo);afetado.mlv['01'].base_documental=false;afetado.mlv['01'].sintese='acr2:old';afetado.mlv['01'].pendencia='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.';assert.deepEqual(montarRascunhoDocumental(afetado).preenchidos,[]);const recomposto=montarRascunhoDocumental(afetado,true);assert.deepEqual(recomposto.preenchidos,['mlv:01']);assert.equal(recomposto.conteudo.mlv['01'].pendencia,'');assert.equal(afetado.mlv['01'].sintese,'acr2:old');
  b.processamento.documentos.d.completo=false;assert.deepEqual(montarRascunhoDocumental(b).preenchidos,[]);
 });
+
+import {bloqueioAprovacaoBloco} from '../src/estrategia-core.mjs';
+test('sínteses fundamentadas com pendências comerciais permanecem elegíveis sem apagar ressalvas',()=>{
+ const b=normalizar({conhecimento:{doc:{titulo:'Direcionamento',itens:[]}},mlv:{'01':{texto:'Mercado inicial documentado, com hipótese de retorno.',estado:'P',tipo:'hipotese',sintese:'acr2:qa',pendencia:'Validar conversão e ROI com o cliente.',evidencias:[{documento:'doc',trecho:'Mercado inicial'}]}}});const v=b.mlv['01'];
+ assert.equal(bloqueioAprovacaoBloco(v,b),'');assert.equal(estadoEstrategico(v),'A revisar — com pendências');
+ v.estado='A';assert.equal(estadoEstrategico(v),'Validado — com pendências');assert.equal(contextoAprovado(b).mlv['01'].pendencia,'Validar conversão e ROI com o cliente.');assert.equal(temValidacao(b),true);
+ for(const pendencia of ['Novas informações no inventário documental; revisar consolidação deste bloco.','Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.','Fonte histórica indisponível na lista ativa. Revise antes de aprovar.'])assert.ok(bloqueioAprovacaoBloco({...v,pendencia},b));
+ assert.ok(bloqueioAprovacaoBloco({...v,estado:'N'},b));assert.ok(bloqueioAprovacaoBloco({...v,texto:'',estado:'P'},b));assert.ok(bloqueioAprovacaoBloco({...v,sintese:'',base_documental:false},b));assert.ok(bloqueioAprovacaoBloco(v,{...b,documentos_removidos:['doc']}));assert.ok(bloqueioAprovacaoBloco(v,{...b,conhecimento:{}}));assert.ok(bloqueioAprovacaoBloco({...v,evidencias:[]},b));
+});
+test('priorização mantém direção e decisão transversal mesmo com lacunas comerciais',()=>{
+ const b=basePortfolio(3),texto='Ativação sugerida: EDU01 e EDU02 no segmento Educação.';
+ b.conhecimento.doc.itens.push({categoria:'decisao',tema:'Ativação inicial',campanha:'',texto,tipo:'hipotese',evidencias:[{documento:'doc',trecho:texto}]});b.processamento.documentos.doc={fim:50,total:50,completo:true};b.mlv['01']={texto:'Educação é o mercado inicial.',estado:'P',tipo:'hipotese',sintese:'acr2:qa',pendencia:'Confirmar prioridade com gestor.',evidencias:[{documento:'doc',trecho:texto}]};
+ const r=prepararPrioridades(b);assert.equal(r.direcionamento[0].pendencia,'Confirmar prioridade com gestor.');assert.ok(r.contexto_geral.some(x=>x.texto===texto&&x.tipo==='hipotese'));assert.equal(r.candidatos.length,3);assert.equal(r.contexto_geral_omitido,0);assert.equal(b.mlv['01'].estado,'P');
+});
