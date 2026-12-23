@@ -1225,6 +1225,10 @@ export const MSG_IDS=['MSG-LIKE','MSG-CONECTA','MSG-01','MSG-02','MSG-03','MSG-0
 export const POST_IDS=['POST-01','POST-02','POST-03','POST-04','POST-05'];
 const entradaCampanha=ids=>({type:'array',items:schemaObj({id:{type:'string',enum:ids},tema:schemaStr,objetivo:schemaStr,orientacao:schemaStr,cta:schemaStr})});
 export const PAPEIS_DECISAO=['dono','mobilizador','validador','patrocinador','decisor','bloqueador'];
+// O plano operacional usa a estratégia já interpretada e aprovada. A IA
+// escreve diretrizes concisas; o servidor anexa as fontes literais sem duplicação.
+export const MARCADOR_PESQUISA_LITERAL='PRESERVADA_NA_FONTE';
+export const PROMPT_BRIEFING_COMPACTO=`CONTRATO DE ENTREGA DO PLANO: entregue um briefing operacional completo e enxuto, não um relatório, uma nova estratégia ou materiais finais. Use frases precisas, sem repetir informações entre campos e sem transcrever fontes. Identidade, oferta, ICP, exclusões, prioridades, CNA, mapa e indicadores: até 3 frases por campo; personas A/B/C: até 3 frases por classe; tese de 9 etapas e coreografia de 6 movimentos: 1 ou 2 frases específicas por item; cada papel de decisão: 1 frase; regras de comunicação e cadência: tópicos curtos com todas as restrições aplicáveis. Para cada uma das sete diretrizes de mensagens e cinco de posts, tema curto, objetivo em 1 frase, orientação de 2 a 4 frases concretas e CTA em 1 frase; preserve condições e limites documentados. Não gere mensagens, posts, pesquisas executadas ou novos fatos. Para pesquisas booleanas literais existentes, inclua todos os códigos originais, campo e filtros, e use o marcador PRESERVADA_NA_FONTE no campo expressao: o servidor recolocará a expressão original integralmente, sem gastar tokens copiando-a. Para pesquisa sem expressão literal na fonte, forneça expressão completa, claramente como proposta; nunca use o marcador nesse caso. Não copie fontes documentais nos campos: o servidor as anexa. Entregue todas as chaves e cardinalidades exigidas, em JSON válido. Priorize completude útil, concisão e precisão; reserve espaço para concluir as listas e fechar o JSON. Não omita critérios de negócio, regras explícitas nem etapas por brevidade.`;
 export const SCHEMA_CAMPANHA=schemaObj({titulo:schemaStr,objetivo:schemaStr,oferta:schemaStr,prioridade:schemaStr,icp:schemaStr,exclusoes:schemaStr,personas:schemaObj({A:schemaStr,B:schemaStr,C:schemaStr}),pesquisas:{type:'array',items:schemaObj({codigo:schemaStr,campo:schemaStr,expressao:schemaStr,filtros:schemaStr})},tese:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},mapa:schemaStr,mapa_papeis:schemaObj(Object.fromEntries(PAPEIS_DECISAO.map(k=>[k,schemaStr]))),regras_comunicacao:schemaStr,cna:schemaStr,mensagens:entradaCampanha(MSG_IDS),posts:entradaCampanha(POST_IDS),cadencia:schemaStr,indicadores:schemaStr,pendencias:{type:'array',items:schemaStr}});
 export function validarCampanha(x){
  const texto=textoInformativo,distintos=a=>new Set(a.map(canonTexto)).size===a.length;
@@ -1242,6 +1246,8 @@ export function preservarPesquisasCampanha(x,fontes){
   const k=i.codigo.toUpperCase();if(literais.has(k)&&literais.get(k)!==i.expressao)return null;literais.set(k,i.expressao);if(i.texto){const rs=referencias.get(k)||[];const f=(d.titulo?d.titulo+' — ':'')+i.texto;if(!rs.includes(f))rs.push(f);referencias.set(k,rs);}
  }
  const pesquisas=x.pesquisas.map(p=>({...p,codigo:String(p.codigo||'').trim().toUpperCase()}));
+ // O marcador só é aceito se a expressão literal correspondente existir.
+ if(pesquisas.some(p=>p.expressao===MARCADOR_PESQUISA_LITERAL&&!literais.has(p.codigo)))return null;
  for(const [codigo,expressao] of literais){const p=pesquisas.find(p=>p.codigo===codigo);if(!p)return null;p.expressao=expressao;if(referencias.has(codigo))p.fonte_documental=referencias.get(codigo).join('\n');}
  return {...x,pesquisas};
 }
@@ -1343,12 +1349,18 @@ export function textoCampanha(x){
 // Extração documental é leitura e classificação, não elaboração de seis
 // campanhas. Sonnet 5.5 pensa por padrão e consome o teto junto com o JSON.
 // between_tools é o modo documentado para leitura sem raciocínio prévio.
-// Mantém pensamento adaptativo na criação/consultoria e demais modelos.
+// Mantém pensamento adaptativo na descoberta estratégica, consultoria e demais modelos.
 /** @param {Record<string, unknown>} [schema] @param {string} [modelo] */
 export function parametrosJSONClaude(schema,modelo=''){
  if(!schema)return {};
- const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL||schema===SCHEMA_CONSOLIDACAO)&&/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
- return {output_config:{format:{type:'json_schema',schema},...(leitura?{effort:'high'}:{})},...(leitura?{thinking:{type:'between_tools'}}:{})};
+ const sonnet55=/^claude-sonnet-5-5(?:$|-)/i.test(modelo);
+ const leitura=(schema===SCHEMA_CONHECIMENTO||schema===SCHEMA_LEITURA_DOCUMENTAL||schema===SCHEMA_CONSOLIDACAO)&&sonnet55;
+ // Briefing não precisa redescobrir a estratégia: converte decisões e tese
+ // aprovadas em instruções operacionais. Reserva o teto para o JSON visível.
+ // Mantém a configuração dos demais modelos e da descoberta de oportunidades.
+ const briefing=schema===SCHEMA_CAMPANHA&&sonnet55;
+ const direto=leitura||briefing;
+ return {output_config:{format:{type:'json_schema',schema},...(direto?{effort:'high'}:{})},...(direto?{thinking:{type:'between_tools'}}:{})};
 }
 export class LimiteSaidaEstrategica extends Error{
  constructor(){super('O Claude atingiu o limite de resposta durante a extração estratégica; nenhum trecho incompleto foi gravado.');this.name='LimiteSaidaEstrategica';}
