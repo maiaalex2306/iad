@@ -326,3 +326,14 @@ test('fonte parcial tem evidências e continua distinta da conclusão integral',
  assert.deepEqual(fontesBloco(s,'mlv:01'),{itens:1,fontes:1,parciais:1});
  assert.equal(prepararConsolidacao(s,['mlv:01']).blocos.length,1);
 });
+
+test('reconciliação de aliases não atribui M1 ao convite anterior na mesma unidade',()=>{
+ const prefixo='EDU01 / LINKEDIN\nConexão\n',unidade='Texto do convite de conexão anterior.\nM1 · Teach\nMuito obrigada por aceitar a conexão.\n',texto=prefixo+unidade;
+ const item={categoria:'mensagem',campanha:'EDU01',tema:'Convite de conexão',texto:'Convite de conexão anterior.',evidencias:[{documento:'doc',trecho:unidade.trim()}]};
+ const base=normalizar({conhecimento:{doc:{itens:[item],trechos:[{inicio:0,fim:texto.length,unidades:[{inicio:0,fim:prefixo.length,estado:'extraida'},{inicio:prefixo.length,fim:texto.length,estado:'pendente',justificativa:'CODIGO_SEM_FONTE (itens[0].codigo)'}]}]}}});
+ const errado=reconciliarDocumento(base,'doc',texto);
+ assert.equal(errado.eventos.length,0);assert.equal(errado.conteudo.conhecimento.doc.itens[0].codigo,'');
+ base.conhecimento.doc.itens[0].tema='M1 Teach';base.conhecimento.doc.itens[0].texto='Muito obrigada por aceitar a conexão.';
+ const certo=reconciliarDocumento(base,'doc',texto);
+ assert.equal(certo.eventos.length,1);assert.equal(certo.conteudo.conhecimento.doc.itens[0].codigo,'EDU01-MSG-01');
+});

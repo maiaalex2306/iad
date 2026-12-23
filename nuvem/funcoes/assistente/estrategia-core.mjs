@@ -788,6 +788,15 @@ function marcadorLinkedIn(linha,secao){
  const alias=m?'0'+m[1]:/^Like\s*\/\s*comentário opcional$/i.test(s)?'LIKE':/^(?:Conexão|Convite de conexão)$/i.test(s)?'CONECTA':'';
  return alias?codigoCampanha(secao)+'-MSG-'+alias:'';
 }
+// A unidade pode conter o fim de uma mensagem e o cabeçalho da seguinte.
+ // A identidade explícita no tema do item precisa concordar com o cabeçalho literal.
+function temaMensagemConfere(tema,codigo){
+ const s=String(tema||'').trim(),sufixo=codigo.match(/-MSG-(LIKE|CONECTA|0[1-5])$/)?.[1];
+ if(!sufixo)return false;
+ if(sufixo==='LIKE')return /^(?:like\b|comentário\s*\/\s*like\b|(?:prompt\s+(?:de|para)\s+)?comentário\s+opcional\b)/i.test(s);
+ if(sufixo==='CONECTA')return /^(?:(?:prompt\s+(?:do|de|para)\s+)?convite\s+de\s+conexão\b|conexão\b|MSG-CONECTA\b)/i.test(s);
+ return new RegExp('^(?:M'+Number(sufixo)+'|MSG-'+sufixo+')(?=\\s|[·:—–|/-]|$)','i').test(s);
+}
 export function marcadoresFonte(texto,secaoAnterior=''){
  const out=new Set();let secao=secaoAnterior;
  for(const line of String(texto||'').split(/\r?\n/)){
@@ -828,7 +837,7 @@ export function reconciliarDocumento(base,id,texto){
   const locais=marcadoresFonte(atual,secao),alvo=locais.length===1?locais[0]:!locais.length?anterior:'';
   if(alvo&&/-MSG-/.test(alvo)&&!canonico(alvo)){
    const prefixo=texto.slice(0,u.inicio),apos=secaoDocumento(prefixo+atual);
-   const candidatos=d.itens.filter(i=>!i.codigo&&i.categoria==='mensagem'&&codigoCampanha(i.campanha)===codigoCampanha(alvo)&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.trim()===atual.trim()));
+   const candidatos=d.itens.filter(i=>!i.codigo&&i.categoria==='mensagem'&&temaMensagemConfere(i.tema,alvo)&&codigoCampanha(i.campanha)===codigoCampanha(alvo)&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.trim()===atual.trim()));
    // Do not infer which item owns an ambiguous heading. Require exact unit evidence and a single candidate.
    if(candidatos.length===1&&codigoCampanha(apos)===codigoCampanha(alvo)&&(locais.length===1||ehContinuacaoCodigo(atual,0,alvo,secao,prefixo.slice(-1600)))){
     const item=candidatos[0];item.codigo=alvo;item.referencias=[...new Set([...item.referencias,alvo])];codigos.set(alvo,[...(codigos.get(alvo)||[]),item]);
