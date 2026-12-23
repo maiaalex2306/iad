@@ -173,7 +173,7 @@ export function mesmoConteudoRevisao(a,b){
  const ks=Object.keys(a);return ks.length===Object.keys(b).length&&ks.every(k=>Object.hasOwn(b,k)&&mesmoConteudoRevisao(a[k],b[k]));
 }
 export function reciboRevisaoConfere(row,pedido,usuario){
- return !!row&&Number(row.revisao)===pedido.revisao&&Number(row.revisao_base||0)===Number(pedido.revisao_base||0)&&row.estado===pedido.estado&&(row.documento_id||null)===(pedido.documento_id||null)&&(!row.criado_por||row.criado_por===usuario);
+ return !!row&&Number(row.revisao)===pedido.revisao&&Number(row.revisao_base||0)===Number(pedido.revisao_base||0)&&row.estado===pedido.estado&&(row.documento_id||null)===(pedido.documento_id||null)&&row.criado_por===usuario;
 }
 export function falhaGravacaoAmbigua(err){
  return err?.code==='57014'||err?.code==='23505'||err?.status===409||err?.status>=500||['TimeoutError','AbortError','TypeError'].includes(err?.name);
