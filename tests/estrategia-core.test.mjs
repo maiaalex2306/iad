@@ -300,7 +300,7 @@ test('inatividade: progresso real prolonga sessão; 20 minutos sem progresso enc
  assert.match(app,/registrarAtividade:\(\)=>\{if\(valido\(\)\)houveAcao\(\);\}/);
  const view=lerArquivoOcio(new URL('../src/estrategia-view.mjs',import.meta.url),'utf8');
  assert.match(view,/await nuvem\.estrategiaIA\(p\);check\(\);registrarAtividade\(\)/);
- assert.match(view,/state\.oficial=rows\[0\];registrarAtividade\(\)/);
+ assert.match(view,/state\.dirty=false;if\(estado==='aprovado'\)state\.oficial=state\.latest;registrarAtividade\(\)/);
 });
 
 import {falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,marcadoresFonte} from '../src/estrategia-core.mjs';
