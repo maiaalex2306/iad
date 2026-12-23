@@ -341,6 +341,8 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  if(extra.revisao!=null&&Number(r.revisao)!==Number(extra.revisao))throw Error('A versão oficial mudou; material não gravado.');
  if(extra.briefing_id&&(r.conteudo.briefing_id!==extra.briefing_id||r.conteudo.campanha_id!==extra.campanha||r.conteudo.roteiro_canal!==extra.roteiro_canal||r.conteudo.roteiro_etapa!==extra.roteiro_etapa))throw Error('O servidor não confirmou o briefing e a etapa; material não gravado.');
  if(extra.origem?.tipo==='radar'&&(r.conteudo.origem?.id!==extra.origem.id||r.conteudo.origem?.indice!==extra.origem.indice||!urlPublica(r.conteudo.origem?.url)))throw Error('A fonte selecionada não foi confirmada.');
+ if(r.consumo?.length)log('Consumo de IA informado pelo provedor',r.consumo.map(x=>x.modelo+': '+(x.entrada??'indisponível')+' entrada / '+(x.saida??'indisponível')+' saída').join('; '));
+ if(r.contexto_selecionado)log('Contexto de criação organizado',r.contexto_selecionado.itens_enviados+' de '+r.contexto_selecionado.itens_total+' registros selecionados; '+r.contexto_selecionado.suplementares_nao_enviados+' suplementares permanecem no inventário.');
  passo(2,'Resposta conferida. Salvando rascunho…');
  const tipoAcao=acao;
  const rows=await insert('acoes',{revisao:r.revisao,tipo:tipoAcao,conteudo:r.conteudo});check();if(!rows?.length)throw Error('Resultado não confirmado.');

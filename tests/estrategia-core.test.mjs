@@ -360,3 +360,8 @@ test('limite do pedido completo mantém textos obrigatórios e referências, sem
  assert.equal(r.fontes[0].itens.find(i=>i.ref==='r2').expressao,q);assert.equal(JSON.stringify(ctx),antes);assert.ok(r.fontes[0].itens.every(i=>itens.some(o=>JSON.stringify(o)===JSON.stringify(i))));
  assert.throws(()=>limitarContextoCriacao(ctx,{campanha:'C01',operacional:{briefing:'y'.repeat(6000)}},6000),/contexto obrigatório/);
 });
+
+test('pesquisa geral codificada permanece obrigatória mesmo quando expressão está dentro do texto',()=>{
+ const query='("CEO" OR "Diretor")';const ctx={estrategia:{mlv:{},challenger:{}},fontes:[{titulo:'Fonte',itens:[{ref:'q',categoria:'pesquisa',campanha:'',codigo:'MASTER-01',texto:query},...Array.from({length:20},(_,n)=>({ref:'f'+n,categoria:'fato',campanha:'',texto:'x'.repeat(1000)}))]}]};
+ const r=limitarContextoCriacao(ctx,{campanha:'C01'},4000);assert.ok(r.fontes[0].itens.some(i=>i.codigo==='MASTER-01'&&i.texto===query));assert.ok(r.contexto_selecionado.suplementares_nao_enviados>0);
+});

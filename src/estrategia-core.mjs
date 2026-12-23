@@ -982,7 +982,7 @@ export function limitarContextoCriacao(contexto,extra={},limite=180000){
   const entrada={j,k,i};
   const vinculado=id&&!escopoComum(i.campanha)&&(codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id));
   const explicito=!!String(i.campanha||'').trim()&&escopoComum(i.campanha);
-  const requerido=vinculado||explicito||refs.has(i.ref)||i.categoria==='regra'||(i.categoria==='pesquisa'&&i.codigo&&i.expressao)||(['mensagem','post'].includes(i.categoria)&&i.codigo);
+  const requerido=vinculado||explicito||refs.has(i.ref)||i.categoria==='regra'||(i.categoria==='pesquisa'&&i.codigo)||(['mensagem','post'].includes(i.categoria)&&i.codigo);
   (requerido?obrigatorios:suplementares).push(entrada);
  }return {...meta,itens:[]};});
  const total=obrigatorios.length+suplementares.length,selecionados=new Set();
