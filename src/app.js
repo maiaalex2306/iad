@@ -8414,7 +8414,9 @@
     const N=global.IADNuvem,S=global.IADSincronia;
     return new Promise(function(resolve,reject){
       if(!N||!S||!N.conectado()||!S.temSessao())return reject(Error('Sem sessão de gravação.'));
-      const limite=Date.now()+45000;S.tentarDeNovo();
+      const limite=Date.now()+45000;
+      const estadoInicial=S.estado(),casInicial=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
+      if(estadoInicial.situacao!=='ocioso'||estadoInicial.naFila||(estadoInicial.atrasadas||[]).length||(casInicial&&(!casInicial.disponivel||casInicial.quantidade>0))||N.haMudancas())S.tentarDeNovo();
       const verificar=function(){
         if(global.IADIntegracoes.empresaAtual()!==origem.tenant||(Store.contexto().usuario||{}).id!==origem.usuario||!S.temSessao())return reject(Error('Sessão ou empresa mudou.'));
         const estado=S.estado(),cas=N.diagnosticoPendenciasCAS&&N.diagnosticoPendenciasCAS();
@@ -8423,6 +8425,36 @@
         setTimeout(verificar,250);
       };verificar();
     });
+  }
+
+  // O recibo específico no banco, não a fila global do navegador, determina
+  // quando uma importação está concluída. O sincronizador continua normalmente.
+  async function confirmarRecibosLoteLH(N,origem,token,conclusoes,escopo,avisar){
+    const S=global.IADSincronia;
+    const conferir=()=>{if(!escopo()||!S||!S.temSessao())throw Error('Sessão ou empresa mudou.');};
+    conferir();
+    const temImportados=conclusoes.some(x=>x.destino==='importado');
+    if(temImportados)S.tentarDeNovo();
+    let restantes=conclusoes.slice();
+    const respostas=new Map();
+    // Consultar imediatamente e repetir apenas IDs sem prova. Nunca reenviar registros.
+    const intervalos=[0,500,1000,2000,3000,4000];
+    for(const intervalo of intervalos){
+      if(!restantes.length)break;
+      if(intervalo)await new Promise(resolve=>setTimeout(resolve,intervalo));
+      conferir();
+      avisar('Verificando '+restantes.length+' recibo(s) no banco — '+(conclusoes.length-restantes.length)+' verificado(s)…');
+      const fim=await N.concluirImportacaoLH(origem.tenant,token,restantes);
+      conferir();
+      if(!Array.isArray(fim)||fim.length!==restantes.length||new Set(fim.map(x=>x.i)).size!==restantes.length||fim.some(x=>!restantes.some(g=>g.i===x.i)||!['concluido','sem_prova','sem_reserva'].includes(x.estado)))throw Error('Recibo de gravação não confirmado.');
+      fim.forEach(x=>respostas.set(x.i,x));
+      restantes=restantes.filter(g=>g.destino==='importado'&&respostas.get(g.i).estado==='sem_prova');
+      if(!restantes.length)break;
+      const estado=S.estado();
+      if(estado.situacao==='erro'||estado.situacao==='pausado')break;
+      if(estado.situacao==='ocioso'&&!estado.naFila&&!N.haMudancas())break;
+    }
+    return Array.from(respostas.values());
   }
 
   async function processarLoteLH(escolhas,origem,avisar=()=>{}){
@@ -8437,7 +8469,8 @@
       const hash=async function(v){const b=await global.crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return Array.from(new Uint8Array(b)).map(function(n){return n.toString(16).padStart(2,'0');}).join('');};
       const tokenHash=await hash(token);
       const importar=escolhas.some(function(x){return x.destino==='importado';});
-      if(importar){await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
+      // A releitura protegida após a reserva basta; evita duas consultas de delta.
+      if(importar){await aguardarGravacaoLH(origem);if(!escopo())throw Error('Sessão ou empresa mudou.');}
       const grupos=await Promise.all(escolhas.map(async function(x,i){
         const ids=Array.from(new Set(idsDosLeads([x.lead]).map(String)));
         if(!ids.length)throw Error('Entrega LH sem identificador.');
@@ -8477,15 +8510,9 @@
         }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
       }
       if(conclusoes.length){
-        if(conclusoes.some(function(x){return x.destino==='importado';})){
-          avisar('Aguardando gravação dos registros…');
-          // O estado global de sincronização pode falhar por um registro independente.
-          // A RPC de conclusão confere a prova específica de CADA entrega no banco.
-          try{await aguardarGravacaoLH(origem);}catch(e){if(!escopo())throw e;r.erros.push('Sincronização geral não confirmou tudo; verificação individual dos recibos executada.');}
-        }
         if(!escopo())throw Error('Sessão ou empresa mudou.');
-        avisar('Verificando recibos persistidos no banco…');
-        const fim=await N.concluirImportacaoLH(origem.tenant,token,conclusoes);
+        avisar('Gravando e verificando os recibos deste lote…');
+        const fim=await confirmarRecibosLoteLH(N,origem,token,conclusoes,escopo,avisar);
         if(!escopo()||!Array.isArray(fim))throw Error('Recibo de gravação não confirmado.');
         const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
         for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
