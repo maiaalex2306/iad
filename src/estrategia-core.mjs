@@ -914,7 +914,7 @@ export function validarPropostaSeis(base,raw,segmento=''){
    if(pesquisa)det.evidencias_mercado=normalizarPesquisaPortfolio({...pesquisa,fontes:pesquisa.fontes.filter(f=>det.fontes_mercado.includes(f.url))});
    if(!Array.isArray(c.blocos)||c.blocos.some(ref=>{if(typeof ref!=='string'||!det.blocos.includes(ref))return true;const [k,id]=ref.split(':'),b=s[k]?.[id];return !b||bloqueioAprovacaoBloco(b,s);}))return null;
    const titulo=str(existente?.titulo||c?.titulo,160),origem=existente?.descoberta?existente.descoberta.origem_id:original;
-   if(!textoInformativo(titulo)||titulos.has(chaveTema(titulo))||origem&&origens.has(origem)||!original&&catalogo.some(k=>chaveTema(k.titulo)===chaveTema(titulo)))return null; titulos.add(chaveTema(titulo));if(origem)origens.add(origem);
+   if(!textoInformativo(titulo)||titulos.has(chaveTema(titulo))||origem&&origens.has(origem)||!original&&catalogo.some(k=>!k.descoberta&&chaveTema(k.titulo)===chaveTema(titulo)))return null; titulos.add(chaveTema(titulo));if(origem)origens.add(origem);
    let id=original;
    if(!id||vistos.has(id)||existente?.descoberta){
     id=idDescoberta(nome,titulo,origem);const d=normalizarDescoberta({...c,...det,evidencias_mercado:det.evidencias_mercado,id,titulo,segmento:nome,origem_id:origem});if(motivoDescoberta(s,d))return null;novos.set(id,d);
