@@ -36,7 +36,7 @@ const tipo={fato:'Fato registrado',decisao:'Decisão registrada',hipotese:'Hipó
 function card(t,desc){const c=e('section','','es-card');if(t)c.append(e('h3',t));if(desc)c.append(e('p',desc,'small muted'));return c;}
 function dataBR(v){return v?new Date(v).toLocaleString('pt-BR'):'';}
 async function sha(buffer){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(v=>v.toString(16).padStart(2,'0')).join('');}
-export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos}){
+export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,registrarAtividade=()=>{}}){
  if(!valido()||!podeAcessar(usuario,nuvem.sessao()))return;
  const perfil=await nuvem.meuPerfil();if(!valido())return;
  if(!perfil||perfil.papel!=='gestor'||perfil.ativo!==true||perfil.tenant_id!==usuario.tenantId){root.textContent='Acesso restrito ao gestor ativo da empresa.';return;}
@@ -47,7 +47,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
  const insert=(t,dados)=>nuvem.estrategiaDados('inserir',{tabela:t,dados});
  const atualizarIA=async()=>{try{const c=await nuvem.estrategiaStatusIA();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;state.iaProvedor=state.iaAtiva?c?.provedor:'';}catch{state.iaAtiva=false;}};
- const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');return nuvem.estrategiaIA(p);};
+ const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');const resposta=await nuvem.estrategiaIA(p);check();registrarAtividade();return resposta;};
  const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
  let autosaveTimer=null;
  const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações a salvar';agendarSalvar();};
@@ -100,7 +100,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  if(estado==='aprovado'&&!temValidacao(state.working))throw Error('Valide pelo menos um bloco antes de aprovar a versão.');
  if(estado==='aprovado'){const p=validarPortfolio(state.working,true);if(!p.ok)throw Error(p.erros.join(' '));}
  const r=state.baseRevision+1;
- try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.baseRevision||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length||Number(rows[0].revisao)!==r||!rows[0].conteudo)throw Error('Não houve confirmação de gravação.');state.baseRevision=rows[0].revisao;state.latest=rows[0];state.working=normalizar(rows[0].conteudo);state.dirty=false;if(estado==='aprovado')state.oficial=rows[0];}
+ try{const rows=await insert('revisoes',{revisao:r,revisao_base:state.baseRevision||null,documento_id:state.docId,estado,conteudo:normalizar(state.working)});check();if(!rows?.length||Number(rows[0].revisao)!==r||!rows[0].conteudo)throw Error('Não houve confirmação de gravação.');state.baseRevision=rows[0].revisao;state.latest=rows[0];state.working=normalizar(rows[0].conteudo);state.dirty=false;if(estado==='aprovado')state.oficial=rows[0];registrarAtividade();}
  catch(err){if(err.status===409||err.code==='23505')throw Error('Outro gestor criou uma revisão. Seu texto foi preservado nesta tela; copie ou compare com a revisão nova antes de reaplicar.');throw err;}
  // O POST já retorna a revisão persistida. Durante a extração/consolidação,
  // não repetir as seis consultas (incluindo a revisão integral e a oficial)
