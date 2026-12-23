@@ -193,11 +193,13 @@ export function fontesBloco(base,destino){
 // Alternativa determinística e explicitamente parcial: materializa a estratégia
 // já escrita nos documentos temáticos completos, sem chamar a IA, sem declarar
 // cobertura interdocumental e sem substituir sínteses ou edições humanas.
-export function montarRascunhoDocumental(base){
+const AVISO_FONTE_RETIRADA='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.';
+export function montarRascunhoDocumental(base,recomporAfetados=false){
  const s=normalizar(base),preenchidos=[],pendentes=[];
  const docs=Object.entries(s.conhecimento).filter(([id,d])=>['mlv','challenger'].includes(d.tipo)&&!s.documentos_removidos.includes(id)&&s.processamento.documentos[id]?.completo&&avaliarDocumento(s,id,s.processamento.documentos[id].total).ok);
  for(const g of ['mlv','challenger'])for(const [id,b] of Object.entries(s[g])){
-  if(b.estado!=='P'||b.sintese||b.base_documental||(b.texto&&(!b.evidencias.length||(b.texto.length<=1400&&b.pendencia!==AVISO_NOVAS_FONTES))))continue;
+  const afetado=b.pendencia===AVISO_FONTE_RETIRADA;
+  if(b.estado!=='P'||((b.sintese||b.base_documental)&&!(recomporAfetados&&afetado))||(b.texto&&(!b.evidencias.length||(b.texto.length<=1400&&b.pendencia!==AVISO_NOVAS_FONTES&&!afetado))))continue;
   const itens=new Map();
   for(const [doc,d] of docs)if(d.tipo===g)for(const i of d.itens){
    if(!i.destinos.includes(g+':'+id)||['mensagem','post','pesquisa'].includes(i.categoria)||!textoInformativo(i.texto))continue;
@@ -208,7 +210,7 @@ export function montarRascunhoDocumental(base){
   const texto=selecionados.map(({i})=>i.texto).join('\n\n');
   if(texto.length>20000){pendentes.push(g+':'+id);continue;}
   const tipos=new Set(selecionados.map(({i})=>i.tipo)),ev=[...new Map(selecionados.flatMap(x=>x.ev).map(x=>[x.documento+'\u0000'+x.trecho,x])).values()];
-  s[g][id]=normalizarCampo({texto,tipo:tipos.size===1?[...tipos][0]:'hipotese',estado:'P',evidencias:ev,pendencia:b.pendencia===AVISO_NOVAS_FONTES?'':b.pendencia,base_documental:true});
+  s[g][id]=normalizarCampo({texto,tipo:tipos.size===1?[...tipos][0]:'hipotese',estado:'P',evidencias:ev,pendencia:[AVISO_NOVAS_FONTES,AVISO_FONTE_RETIRADA].includes(b.pendencia)?'':b.pendencia,base_documental:true});
   preenchidos.push(g+':'+id);
  }
  return {conteudo:s,preenchidos,pendentes};
@@ -762,7 +764,7 @@ function nomeCampanhaExibicao(c,itens,teses){
 }
 export function prepararPrioridades(base){
  const a=auditoriaConhecimento(base),s=normalizar(base);
- const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return (b.sintese||b.base_documental)&&b.pendencia!==AVISO_NOVAS_FONTES?[{bloco:id,texto:b.texto,estado:b.estado,base_documental:!!b.base_documental}]:[];});
+ const direcionamento=['01','11'].flatMap(id=>{const b=s.mlv[id];return (b.sintese||b.base_documental)&&!b.pendencia?[{bloco:id,texto:b.texto,estado:b.estado,base_documental:!!b.base_documental}]:[];});
  return {direcionamento,referencias_cruzadas:referenciasCruzadas(s),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 

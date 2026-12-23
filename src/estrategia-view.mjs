@@ -301,8 +301,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  show('Conhecimento organizado sem IA. '+recuperados+' reconciliações documentais; '+r.vinculadas+' vínculos recuperados; '+r.semVinculo+' teses sem vínculo explícito permanecem para revisão.');
  return r;
  }
- async function prepararRascunhoDocumental(){
-  const r=montarRascunhoDocumental(state.working);
+ async function prepararRascunhoDocumental(recompor=false){
+  if(recompor&&!globalThis.confirm('Recompor os blocos afetados pela retirada de fontes usando apenas documentos temáticos ativos e completos? As sínteses anteriores permanecem no histórico; nenhuma aprovação ou chamada à IA será realizada.'))return;
+  const r=montarRascunhoDocumental(state.working,recompor);
   if(!r.preenchidos.length){show('Nenhum bloco adicional elegível nos documentos temáticos completos. Sínteses e edições existentes preservadas.');return;}
   state.working=r.conteudo;mark();await save('rascunho',true);log('Rascunho documental sem IA',r.preenchidos.join(', '));show(r.preenchidos.length+' blocos preparados a partir dos documentos temáticos. Revise o conteúdo e as fontes antes de aprovar. Não representa síntese de todo o inventário.');
  }
@@ -375,7 +376,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  if(v.base_documental)d.append(e('p','Conteúdo dos documentos temáticos completos, sem síntese interdocumental. Conhecimento adicional preservado; confira antes de aprovar.','small muted'));
  if(v.pendencia)d.append(e('p',v.pendencia,'small muted'));
  if(v.sintese&&v.cobertura_sintese)d.append(e('p',v.cobertura_sintese.origens.length+' referências pertinentes; '+v.cobertura_sintese.irrelevantes.length+' preservadas no inventário, fora da síntese.','small muted'));
- const editar=e('details');editar.append(e('summary','Editar'));const mudou=()=>{v.estado='P';v.sintese='';mark();summary.textContent=id+' · '+nome+' — '+estadoEstrategico(v);resumo.textContent=v.texto.length>1400?'Consulte o conteúdo na edição.':v.texto;};
+ const editar=e('details');editar.append(e('summary','Editar'));const mudou=()=>{v.estado='P';v.sintese='';delete v.base_documental;mark();summary.textContent=id+' · '+nome+' — '+estadoEstrategico(v);resumo.textContent=v.texto.length>1400?'Consulte o conteúdo na edição.':v.texto;};
  add(editar,campo('Conteúdo',area(v.texto,x=>{v.texto=x;v.evidencias=[];mudou();})),campo('Natureza',select(TIPOS.map(t=>[t,tipo[t]]),v.tipo,x=>{v.tipo=x;mudou();})),campo('Informação necessária',input(v.pendencia,x=>{v.pendencia=x;mudou();})),campo('Validação do gestor',select(ESTADOS.map(t=>[t,status[t]]),v.estado,x=>{v.estado=x;mark();summary.textContent=id+' · '+nome+' — '+estadoEstrategico(v);})));
  d.append(editar);
  if(v.evidencias.length){const fontes=e('details');fontes.append(e('summary','Consultar fontes'));fontes.addEventListener('toggle',()=>{if(!fontes.open||fontes.querySelector('ul'))return;const list=e('ul');for(const ev of v.evidencias)list.append(e('li',ev.trecho));fontes.append(list);});d.append(fontes);}
@@ -547,6 +548,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
    const k=e('div','','es-port-step');k.append(e('span',n,'es-port-step-number'),e('strong',t),e('p',txt,'small muted'),e('span',feito?'Concluído':'A revisar','es-port-state'));etapas.append(k);
   }next.append(etapas);
   const actions=e('div','','es-row');actions.append(ajudaPort('Montar rascunho documental sem IA',()=>run(prepararRascunhoDocumental),'Preenche blocos pendentes com conteúdo explícito de documentos temáticos MLV e Challenger completos. Não substitui sínteses existentes, não aprova e não chama a IA.'),ajudaPort('Atualizar síntese',()=>run(atualizarSintese),'Reaproveita o inventário existente para consolidar os blocos que precisam de síntese.',faltaSintese?'btn':'btn ghost'),ajudaPort('Aprovar estratégia',abrirAprovacao,'Confira blocos, fontes, teses e portfólio antes de publicar a estratégia; não dispara mensagens.',faltaSintese?'btn ghost':'btn'));
+  if([...Object.values(state.working.mlv),...Object.values(state.working.challenger)].some(b=>b.sintese&&b.pendencia==='Fonte retirada da lista ativa. Revise o conteúdo consolidado antes de aprovar.'))actions.append(ajudaPort('Recompor blocos afetados sem IA',()=>run(()=>prepararRascunhoDocumental(true)),'Apenas com sua confirmação, recompõe blocos com fontes retiradas usando os documentos temáticos ativos. Revisões anteriores e checkpoints preservados.'));
   next.append(actions);root.append(next);
   const port=card('Portfólio de campanhas prioritárias','No máximo seis campanhas por segmento. Escolha pelo valor comercial, aderência, evidências, capacidade de execução e resultado esperado.');
   const grupos=new Map();for(const g of portfolio)grupos.set(grupoChave(g.nome),g.nome);
