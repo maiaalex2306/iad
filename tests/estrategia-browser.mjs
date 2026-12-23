@@ -418,7 +418,7 @@ await p.getByRole('button',{name:'Montar rascunho documental sem IA',exact:true}
 await p.getByText(/4 blocos preparados a partir dos documentos temáticos/).first().waitFor();
 assert.ok(await p.evaluate(()=>iaChamadas===qaAntesBase&&['02','03','04','06'].every(id=>db.revisoes.at(-1).conteudo.mlv[id].base_documental===true)));
 await p.evaluate(()=>{window.qaRejeitarSintese=true;window.qaAntesProtecao=iaChamadas;});
-await p.getByRole('button',{name:'Atualizar síntese',exact:true}).click();await p.getByRole('button',{name:'Conferir resultados',exact:true}).waitFor();
+await p.getByRole('button',{name:'Atualizar conteúdo estratégico',exact:true}).click();await p.getByRole('button',{name:'Conferir resultados',exact:true}).waitFor();
 assert.equal(await p.evaluate(()=>iaChamadas-qaAntesProtecao),3);assert.match(await p.getByRole('dialog').innerText(),/3 rejeições consecutivas/);
 await p.getByRole('button',{name:'Conferir resultados',exact:true}).click();await p.evaluate(()=>{window.qaRejeitarSintese=false;});
 console.log('PASS: base documental sem IA, quatro blocos preparados, proteção interrompe após três rejeições.');
