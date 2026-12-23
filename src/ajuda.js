@@ -26,8 +26,8 @@
     balao.id = ID;
     balao.setAttribute('aria-hidden','true');
     document.body.appendChild(balao);
-    balao.addEventListener('pointerenter', cancelarFechar);
-    balao.addEventListener('pointerleave', function(e){if (!alvoAtual?.contains(e.relatedTarget)) agendarFechar();});
+    // O balão é transparente a cliques. A permanência sob o mouse é
+    // controlada pela sua geometria, sem bloquear controles vizinhos.
     return balao;
   }
 
@@ -41,7 +41,7 @@
     if (balao) {balao.classList.remove('visivel');balao.setAttribute('aria-hidden','true');}
   }
   function agendarFechar(){
-    cancelarFechar();fecharTimer=global.setTimeout(()=>{if(alvoAtual?.matches(':focus-within'))return;esconder();},180);
+    cancelarFechar();fecharTimer=global.setTimeout(()=>{fecharTimer=0;if(alvoAtual?.matches(':focus-within'))return;esconder();},180);
   }
 
   function mostrar(el) {
@@ -163,17 +163,33 @@
   function ligar() {
     if(ligado)return;ligado=true;
     const alvo=n=>n?.closest?.('[data-ajuda]')||null;
+    const sobreBalao=e=>{if(!balao?.classList.contains('visivel'))return false;const r=balao.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom;};
     document.addEventListener('pointerover', function(e){
-      if(balao?.contains(e.target)){cancelarFechar();return;}
+      if(sobreBalao(e)){cancelarFechar();return;}
       const el=alvo(e.target);
       if(suprimido&&el!==suprimido)suprimido=null;
       if(el===alvoAtual){cancelarFechar();return;}
       if(el)mostrar(el);else if(alvoAtual)agendarFechar();
     });
     document.addEventListener('pointerout',function(e){
-      if(!alvoAtual||!alvoAtual.contains(e.target)||alvoAtual.contains(e.relatedTarget)||balao?.contains(e.relatedTarget))return;
+      if(!alvoAtual||!alvoAtual.contains(e.target)||alvoAtual.contains(e.relatedTarget)||sobreBalao(e))return;
       if(suprimido===alvoAtual)suprimido=null;agendarFechar();
     });
+    document.addEventListener('pointermove',function(e){
+      if(sobreBalao(e)){cancelarFechar();return;}
+      if(!alvoAtual)return;
+      if(!alvoAtual.isConnected){esconder();return;}
+      const el=alvo(e.target);
+      if(el===alvoAtual){cancelarFechar();return;}
+      if(el&&el!==suprimido)mostrar(el);else if(!fecharTimer)agendarFechar();
+    });
+    // Se a explicação for maior que a janela, o wheel sobre a área do balão
+    // rola apenas a ajuda, sem tornar o balão um obstáculo a cliques.
+    document.addEventListener('wheel',function(e){
+      if(!sobreBalao(e)||balao.scrollHeight<=balao.clientHeight)return;
+      balao.scrollTop+=e.deltaY;e.preventDefault();
+    },{passive:false});
+    document.addEventListener('pointerdown',function(){if(alvoAtual){suprimido=alvoAtual;esconder();}},true);
     document.addEventListener('focusin', function(e){const el=alvo(e.target);if(el){suprimido=null;mostrar(el);}else if(!balao?.contains(e.target))esconder();});
     document.addEventListener('focusout',function(e){if(alvoAtual?.contains(e.target)&&!alvoAtual.contains(e.relatedTarget)&&!balao?.contains(e.relatedTarget))esconder();});
     document.addEventListener('keydown',function(e){if(e.key==='Escape'&&alvoAtual){suprimido=alvoAtual;esconder();}});

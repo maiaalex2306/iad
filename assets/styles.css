@@ -980,7 +980,7 @@ dialog.caixa-ficha { width: min(520px, 94vw); }
   opacity: 0;
   transition: opacity .1s ease;
 }
-.balao-ajuda.visivel { opacity: 1; visibility: visible; pointer-events: auto; }
+.balao-ajuda.visivel { opacity: 1; visibility: visible; pointer-events: none; }
 .balao-ajuda strong { display: block; font-size: .8rem; font-weight: 800; margin-bottom: 2px; }
 .balao-ajuda > span { display: block; opacity: .92; }
 
