@@ -337,3 +337,26 @@ test('reconciliação de aliases não atribui M1 ao convite anterior na mesma un
  const certo=reconciliarDocumento(base,'doc',texto);
  assert.equal(certo.eventos.length,1);assert.equal(certo.conteudo.conhecimento.doc.itens[0].codigo,'EDU01-MSG-01');
 });
+
+import {limitarContextoCriacao} from '../src/estrategia-core.mjs';
+test('manual multicanal não transforma texto sem escopo em regra de outra campanha',()=>{
+ const x=normalizar({conhecimento:{d:{tipo:'manual_campanhas',validado:true,itens:[
+ {categoria:'campanha',campanha:'C01',texto:'Campanha um'},{categoria:'campanha',campanha:'C02',texto:'Campanha dois'},
+ {categoria:'mensagem',campanha:'',texto:'Modelo sem vínculo'},{categoria:'regra',campanha:'Geral',texto:'Regra geral validada'},
+ {categoria:'mensagem',campanha:'C01',texto:'Mensagem específica'}
+ ]}}});
+ const f=selecionarFontesCampanha(x,'C01')[0];assert.ok(f.itens.some(i=>i.texto==='Regra geral validada'));assert.ok(f.itens.some(i=>i.texto==='Mensagem específica'));assert.ok(!f.itens.some(i=>i.texto==='Modelo sem vínculo'));assert.ok(f.contexto_nao_classificado.some(i=>i.texto==='Modelo sem vínculo'));
+ assert.ok(!prepararContextoMaterial(x).fontes[0].itens.some(i=>i.campanha==='C02'));
+});
+test('limite do pedido completo mantém textos obrigatórios e referências, sem apagar inventário',()=>{
+ const q='("CFO" OR "Controller")',itens=[
+ {ref:'r1',categoria:'regra',campanha:'',texto:'Regra obrigatória'},
+ {ref:'r2',categoria:'pesquisa',campanha:'C01',codigo:'C01-A',texto:q,expressao:q},
+ {ref:'r3',categoria:'fato',campanha:'',texto:'Fonte citada no bloco'},
+ ...Array.from({length:12},(_,n)=>({ref:'s'+n,categoria:'outro',campanha:'',texto:'Suplemento '+n+' '+ 'x'.repeat(1500)}))];
+ const ctx={estrategia:{mlv:{'01':{texto:'Síntese',referencias:['r3']}},challenger:{}},fontes:[{titulo:'Fonte',itens}]},antes=JSON.stringify(ctx);
+ const r=limitarContextoCriacao(ctx,{campanha:'C01',operacional:{briefing:'y'.repeat(1000)}},6000);
+ assert.ok(JSON.stringify(r).length<=6000);assert.ok(r.contexto_selecionado.suplementares_nao_enviados>0);for(const id of ['r1','r2','r3'])assert.ok(r.fontes[0].itens.some(i=>i.ref===id));
+ assert.equal(r.fontes[0].itens.find(i=>i.ref==='r2').expressao,q);assert.equal(JSON.stringify(ctx),antes);assert.ok(r.fontes[0].itens.every(i=>itens.some(o=>JSON.stringify(o)===JSON.stringify(i))));
+ assert.throws(()=>limitarContextoCriacao(ctx,{campanha:'C01',operacional:{briefing:'y'.repeat(6000)}},6000),/contexto obrigatório/);
+});

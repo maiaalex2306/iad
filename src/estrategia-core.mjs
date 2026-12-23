@@ -742,8 +742,19 @@ export function auditoriaConhecimento(base){
 
 export function selecionarFontesCampanha(x,alvo){
  const id=codigoCampanha(alvo),docs=documentosValidados(x),catalogo=new Set(catalogoCampanhas(docs).map(c=>c.id));
- const selecionados=i=>escopoComum(i.campanha)||codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id);
- return Object.values(docs).map(d=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.filter(selecionados),contexto_nao_classificado:d.itens.filter(i=>!selecionados(i)&&!catalogo.has(codigoCampanha(i.campanha))&&!codigosEscopo(i.campanha).length)}));
+ return Object.values(docs).map(d=>{
+  const identidades=catalogoCampanhas({d}).map(c=>c.id);
+  const selecionados=i=>{
+   if(id&&(codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id)))return true;
+   if(!escopoComum(i.campanha))return false;
+   if(String(i.campanha||'').trim())return true;
+   if(d.tipo!=='manual_campanhas'||!identidades.length)return true;
+   if(identidades.length===1&&identidades.includes(id))return true;
+   // Escopo vazio em manual com várias campanhas não prova regra universal.
+   return i.categoria==='regra'&&i.evidencias.some(ev=>/\b(?:regras universais|todas as campanhas|aplicável a todas as campanhas|regra geral para todas|diretrizes gerais de comunicação)\b/i.test(ev.trecho));
+  };
+  return {titulo:d.titulo,tipo:d.tipo,itens:d.itens.filter(selecionados),contexto_nao_classificado:d.itens.filter(i=>!selecionados(i)&&(escopoComum(i.campanha)||!catalogo.has(codigoCampanha(i.campanha))&&!codigosEscopo(i.campanha).length))};
+ });
 }
 // Montar contexto de campanha sem duplicar texto de bloco e inventário.
 // Parágrafo não idêntico à fonte validada (incluindo edição do gestor)
@@ -960,11 +971,38 @@ export function preservarDiretrizesCampanha(x,fontes,alvo){
  const anexar=xs=>Array.isArray(xs)?xs.map(m=>referencias.has(m.id)?{...m,fonte_documental:referencias.get(m.id).join('\n')}:m):xs;
  return {...a,mensagens:anexar(a.mensagens),posts:anexar(a.posts)};
 }
+// Limite do pedido completo, não apenas do inventário. Preserva contexto obrigatório e
+// acrescenta registros suplementares inteiros em ordem de pertinência, sem truncar textos.
+export function limitarContextoCriacao(contexto,extra={},limite=180000){
+ const full={...extra,estrategia:contexto.estrategia,fontes:contexto.fontes};
+ if(JSON.stringify(full).length<=limite)return full;
+ const id=codigoCampanha(extra.campanha),refs=new Set(['mlv','challenger'].flatMap(g=>Object.values(contexto.estrategia?.[g]||{}).flatMap(b=>b.referencias||[])));
+ const obrigatorios=[],suplementares=[];
+ const fontes=contexto.fontes.map((d,j)=>{const {itens,...meta}=d;for(const [k,i] of itens.entries()){
+  const entrada={j,k,i};
+  const vinculado=id&&!escopoComum(i.campanha)&&(codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id));
+  const explicito=!!String(i.campanha||'').trim()&&escopoComum(i.campanha);
+  const requerido=vinculado||explicito||refs.has(i.ref)||i.categoria==='regra'||(i.categoria==='pesquisa'&&i.codigo&&i.expressao)||(['mensagem','post'].includes(i.categoria)&&i.codigo);
+  (requerido?obrigatorios:suplementares).push(entrada);
+ }return {...meta,itens:[]};});
+ const total=obrigatorios.length+suplementares.length,selecionados=new Set();
+ const incluir=({j,k,i})=>{fontes[j].itens.push(i);selecionados.add(j+':'+k);};
+ obrigatorios.forEach(incluir);
+ const payload={...extra,estrategia:contexto.estrategia,fontes,contexto_selecionado:{itens_total:total,itens_enviados:obrigatorios.length,suplementares_nao_enviados:suplementares.length,criterio:'Campanha e regras obrigatórias preservadas; conhecimento suplementar permanece no inventário.'}};
+ let tamanho=JSON.stringify(payload).length;
+ if(tamanho>limite)throw Error('O contexto obrigatório desta campanha e suas regras excedem o limite de entrada; revise o escopo do briefing sem reanalisar os documentos.');
+ const ordem=['decisao','oferta','icp','persona','metrica','fato','pendencia','tese','hipotese','campanha','pesquisa','mensagem','post','outro'];
+ suplementares.sort((a,b)=>ordem.indexOf(a.i.categoria)-ordem.indexOf(b.i.categoria)||a.j-b.j||a.k-b.k);
+ for(const x of suplementares){const acrescimo=JSON.stringify(x.i).length+(fontes[x.j].itens.length?1:0);if(tamanho+acrescimo+64>limite)continue;incluir(x);tamanho+=acrescimo;}
+ payload.fontes=contexto.fontes.map((d,j)=>({...d,itens:d.itens.filter((_,k)=>selecionados.has(j+':'+k))}));
+ payload.contexto_selecionado.itens_enviados=selecionados.size;payload.contexto_selecionado.suplementares_nao_enviados=total-selecionados.size;
+ if(JSON.stringify(payload).length>limite)throw Error('Contexto de criação excede o limite após organização.');
+ return payload;
+}
 // Materiais livres usam somente conhecimento aprovado, sem checkpoints.
 export function prepararContextoMaterial(base,alvo=''){
- if(alvo){if(!listarCampanhas(base).some(c=>c.id===codigoCampanha(alvo)))throw Error('Selecione uma campanha da estratégia aprovada.');return prepararContextoCampanha(base,alvo);}
- const s=contextoAprovado(base);
- return {estrategia:{mlv:s.mlv,challenger:s.challenger,teses:s.teses,radar:s.radar},fontes:Object.values(s.conhecimento).map(d=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.map(i=>({categoria:i.categoria,campanha:i.campanha,codigo:i.codigo,tema:i.tema,texto:i.texto,tipo:i.tipo,destinos:i.destinos,...(i.expressao&&!i.texto.includes(i.expressao)?{expressao:i.expressao}:{})}))}))};
+ if(alvo&&!listarCampanhas(base).some(c=>c.id===codigoCampanha(alvo)))throw Error('Selecione uma campanha da estratégia aprovada.');
+ return prepararContextoCampanha(base,alvo);
 }
 export function incorporarTeseCampanha(base,id,campanha){
  const s=normalizar(base),k=codigoCampanha(id);
