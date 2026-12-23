@@ -275,3 +275,13 @@ test('sugestão por evidência não inventa nomes, preserva campanha e segmento'
  assert.equal(r.candidatos[0].titulo,'Objetivo 1');assert.equal(r.candidatos[0].segmento_sugerido,'Educação');
  assert.equal(r.candidatos[1].segmento_sugerido,'');assert.equal(r.candidatos[0].fontes[0].documento,'Manual');
 });
+
+test('referência cruzada literal não se torna segunda prioridade no mesmo segmento',()=>{
+ const b=basePortfolio(3);
+ b.conhecimento.doc.itens.push({categoria:'campanha',campanha:'EDU01 / EDU02',texto:'Correspondência',evidencias:[{documento:'doc',trecho:'EDU01 / EDU02'}]});
+ b.portfolio={segmentos:[{nome:'Educação',campanhas:[prioridade(1),prioridade(2)]}]};
+ assert.equal(campanhasPlanejadas(b).length,3);
+ assert.equal(validarPortfolio(b).ok,false);
+ assert.deepEqual(prepararPrioridades(b).referencias_cruzadas,[['EDU01','EDU02']]);
+ b.portfolio.segmentos[0].campanhas.pop();assert.equal(validarPortfolio(b).ok,true);
+});

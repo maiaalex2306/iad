@@ -604,14 +604,15 @@ export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^
 const codigosEscopo=s=>[...new Set(String(s||'').toUpperCase().match(/\b[A-Z]{1,12}\d{2,4}\b/g)||[])];
 const escopoComum=s=>!s||/^(geral|gerais|todas?|todos|universal|regras universais)(?:\s*\([^)]*\))?$/i.test(String(s).trim());
 function catalogoCampanhas(docs){
- const m=new Map();
+ const m=new Map(),itens=new Map();
  for(const d of Object.values(docs))for(const i of d.itens){
   if(i.categoria!=='campanha'||escopoComum(i.campanha)||codigosEscopo(i.campanha).length>1)continue;
   const k=codigoCampanha(i.campanha);if(!k)continue;
   const nome=i.campanha.length>k.length?i.campanha:k,old=m.get(k);
   if(!old||old===k)m.set(k,nome);
+  const lista=itens.get(k)||[];lista.push(i);itens.set(k,lista);
  }
- return [...m].map(([id,titulo])=>({id,titulo})).sort((a,b)=>a.id.localeCompare(b.id));
+ return [...m].map(([id,titulo])=>({id,titulo:titulo===id?nomeCampanhaExibicao({id,titulo},itens.get(id)||[],[]):titulo})).sort((a,b)=>a.id.localeCompare(b.id));
 }
 export function listarCampanhas(x){
  const s=normalizar(x),catalogo=catalogoCampanhas(documentosValidados(s));
@@ -619,7 +620,7 @@ export function listarCampanhas(x){
  if(!s.portfolio)return catalogo;
  const v=validarPortfolio(s);if(!v.ok)return [];
  const porId=new Map(catalogo.map(c=>[c.id,c]));
- return v.selecionadas.map(id=>porId.get(id)).filter(Boolean);
+ return v.selecionadas.flatMap(id=>{const item=porId.get(id);return item?[item]:[];});
 }
 
 // Portfólio de execução: distinto do inventário. Ordem das campanhas = prioridade.
@@ -631,12 +632,14 @@ export function normalizarPortfolio(x){
 export function validarPortfolio(base,aprovado=false){
  const s=normalizar(base),catalogo=campanhasPlanejadas(s),ids=new Set(catalogo.map(c=>c.id)),oficiais=new Set(catalogoCampanhas(documentosValidados(s)).map(c=>c.id)),erros=[];
  if(!s.portfolio){if(aprovado&&oficiais.size>LIMITE_CAMPANHAS_SEGMENTO)erros.push('Organize o portfólio por segmento antes de aprovar. Limite de seis campanhas por segmento.');return {ok:!erros.length,erros,selecionadas:[]};}
- const grupos=new Set(),selecionadas=[],vistos=new Set();
+ const grupos=new Set(),selecionadas=[],vistos=new Set(),cruzadas=referenciasCruzadas(s);
  for(const grupo of s.portfolio.segmentos){
   const nome=chaveTema(grupo.nome);
   if(!nome||grupos.has(nome))erros.push('Informe um nome único para cada segmento.');
   grupos.add(nome);
   if(!grupo.campanhas.length||grupo.campanhas.length>LIMITE_CAMPANHAS_SEGMENTO)erros.push(grupo.nome+': selecione de uma a seis campanhas.');
+  const nesta=new Set(grupo.campanhas.map(c=>c.id));
+  for(const [a,b] of cruzadas)if(nesta.has(a)&&nesta.has(b))erros.push(grupo.nome+': '+a+' e '+b+' possuem referência cruzada explícita. Escolha uma das duas para este segmento ou revise o conhecimento.');
   for(const p of grupo.campanhas){
    if(!ids.has(p.id))erros.push(p.id+': campanha sem identidade no inventário ativo.');
    if(vistos.has(p.id))erros.push(p.id+': campanha duplicada no portfólio.');
@@ -648,10 +651,26 @@ export function validarPortfolio(base,aprovado=false){
  if(aprovado&&oficiais.size&&!selecionadas.length)erros.push('Defina as campanhas prioritárias antes de aprovar o portfólio.');
  return {ok:!erros.length,erros,selecionadas};
 }
+// Somente mapeamento literal "ID / ID" na fonte, nunca semelhança de título.
+function referenciasCruzadas(s){
+ const pares=new Map(),retirados=new Set(s.documentos_removidos);
+ for(const [doc,k] of Object.entries(s.conhecimento)){
+  if(retirados.has(doc))continue;
+  for(const i of k.itens){
+   if(i.categoria!=='campanha')continue;
+   const m=String(i.campanha||'').trim().toUpperCase().match(/^([A-Z]{1,12}\d{2,4})\s*\/\s*([A-Z]{1,12}\d{2,4})$/);
+   if(!m||m[1]===m[2])continue;
+   const literal=new RegExp('\\b'+m[1]+'\\s*\\/\\s*'+m[2]+'\\b','i');
+   if(!i.evidencias.some(ev=>ev.documento===doc&&literal.test(ev.trecho)))continue;
+   const par=[m[1],m[2]].sort();pares.set(par.join('/'),par);
+  }
+ }return [...pares.values()];
+}
 export const SCHEMA_PORTFOLIO=schemaObj({segmentos:{type:'array',items:schemaObj({nome:schemaStr,campanhas:{type:'array',items:schemaObj({id:schemaStr,justificativa:schemaStr,resultado:schemaStr})}})}});
 function nomeSegmento(x){return String(x||'').split(/\s+[—–-]\s+|:|\s*\(/)[0].trim();}
 function nomeCampanhaExibicao(c,itens,teses){
  const escapar=c.id.replace(/[.*+?^$(){}|[\]\\]/g,'\\export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}'),limpar=x=>String(x||'').replace(new RegExp('^'+escapar+'\\s*(?:[·—–:-]\\s*)?','i'),'').trim();
+ if(!/^[A-Z]{1,12}\d{2,4}$/.test(c.id))return c.titulo||c.id;
  const nome=limpar(c.titulo);
  if(nome&&chaveTema(nome)!==chaveTema(c.id))return nome;
  const temas=itens.filter(i=>i.categoria==='campanha').map(i=>limpar(i.tema)).filter(t=>t&&t.length<=150&&!/^(identidade|próxim[ao]|prompt|passo|campanha|progressão)\b/i.test(t)&&itens.some(i=>i.evidencias.some(ev=>chaveTema(ev.trecho).includes(chaveTema(t))))).sort((a,b)=>a.length-b.length);
@@ -659,7 +678,7 @@ function nomeCampanhaExibicao(c,itens,teses){
 }
 export function prepararPrioridades(base){
  const a=auditoriaConhecimento(base);
- return {candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
+ return {referencias_cruzadas:referenciasCruzadas(normalizar(base)),candidatos:a.campanhas.map(c=>({id:c.id,titulo:c.titulo_exibicao,segmento_sugerido:c.segmento_sugerido,oferta:c.oferta,persona:c.persona,objetivo:c.decisao,lacunas:c.lacunas,fontes:c.fontes_exemplo.map(f=>({categoria:f.categoria,documento:f.documento,trecho:f.trecho}))}))};
 }
 
 

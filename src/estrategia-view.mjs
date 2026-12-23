@@ -520,8 +520,8 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   next.append(actions);root.append(next);
   const port=card('Portfólio de campanhas prioritárias','No máximo seis campanhas por segmento. Escolha pelo valor comercial, aderência, evidências, capacidade de execução e resultado esperado.');
   const grupos=new Map();for(const g of portfolio)grupos.set(grupoChave(g.nome),g.nome);
-  for(const c of catalogo){const n=c.segmento_sugerido||semSegmento;if(!grupos.has(grupoChave(n)))grupos.set(grupoChave(n),n);}
-  if(!grupos.size)grupos.set(grupoChave(semSegmento),semSegmento);
+  for(const c of catalogo){const n=c.segmento_sugerido;if(n&&!grupos.has(grupoChave(n)))grupos.set(grupoChave(n),n);}
+  if(!grupos.size||catalogo.some(c=>!c.segmento_sugerido))grupos.set(grupoChave(semSegmento),semSegmento);
   const nomes=[...grupos.values()];if(!nomes.includes(state.visaoSegmento))state.visaoSegmento=nomes[0];
   const filtros=e('div','','es-port-filters'),n=state.visaoSegmento,g=portfolio.find(g=>grupoChave(g.nome)===grupoChave(n));
   filtros.append(ajuda(field('Consultar segmento',select(nomes.map(n=>[n,n]),n,x=>{state.visaoSegmento=x;render();})),'Consultar segmento','Mostra as prioridades e oportunidades do segmento selecionado.'));
@@ -542,8 +542,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   for(const c of disp){const item=e('article','','es-port-library-row'),info=e('div');info.append(e('h4',c.titulo_exibicao),e('p',c.id+' · '+c.teses+' tese(s) · '+c.itens+' informações','small muted'),detalheCampanha(c));item.append(info,ajudaPort('Priorizar campanha',()=>abrirPrioridade(c,n===semSegmento?'':n),'Adiciona a oportunidade ao portfólio somente após justificar prioridade e segmento.'));d.append(item);}biblioteca.append(d);
   biblioteca.append(e('p',(catalogo.length-selecionadas.size)+' oportunidades preservadas em todos os segmentos. '+a.semVinculo+' teses sem vínculo individual permanecem na Biblioteca de teses.','small muted'),ajudaPort('Organizar conhecimento sem IA',()=>run(organizarConhecimento),'Recupera vínculos documentais explícitos; não apaga documentos nem chama a IA.'));
   root.append(biblioteca);
-  const suporte=card('Fundamentação e revisão','Acesse os documentos e as evidências quando precisar aprofundar a decisão.');
-  suporte.append(revisaoFontes());root.append(suporte);
+  const suporte=e('section','','es-port-support');suporte.append(e('h3','Fundamentação e revisão'),e('p','Acesse os documentos e as evidências quando precisar aprofundar a decisão.','small muted'),revisaoFontes());root.append(suporte);
  }
 
  function revisaoFontes(){

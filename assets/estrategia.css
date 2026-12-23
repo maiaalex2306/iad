@@ -119,3 +119,6 @@
 #iad-estrategia-root .es-port-library-row button{white-space:normal}
 @media(max-width:950px){#iad-estrategia-root .es-port-kpis,#iad-estrategia-root .es-port-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){#iad-estrategia-root .es-port-cards{grid-template-columns:1fr}#iad-estrategia-root .es-port-tile{padding:14px}#iad-estrategia-root .es-port-kpi{padding:12px;min-height:0}#iad-estrategia-root .es-port-library-row{grid-template-columns:1fr}#iad-estrategia-root .es-port-filters label{max-width:none}}
+
+#iad-estrategia-root .es-port-support{background:var(--surface);border:1px solid var(--line);border-radius:17px;padding:18px;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-support h3{margin:0 0 8px;font-size:1.16rem}
