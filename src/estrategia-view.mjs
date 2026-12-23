@@ -516,9 +516,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
   root.append(d);d.showModal();
  }
  async function proporPrioridades(){
-  const segmento=(state.visaoSegmento===semSegmento?state.novoSegmento:state.visaoSegmento||'').trim();
+  const segmento=String(state.visaoSegmento===semSegmento?state.novoSegmento||'':state.visaoSegmento||'').trim();
   if(segmento.length<3){show('Informe o segmento de mercado que deseja planejar.');return;}
-  if(state.working.portfolio?.segmentos.some(g=>grupoChave(g.nome)===grupoChave(segmento)&&g.campanhas.length)&&!globalThis.confirm('Propor seis campanhas para '+segmento+'? A versão atual ficará no histórico. A pesquisa pública usa apenas o nome do segmento e a IA da empresa; nenhuma campanha ou mensagem será aprovada ou enviada.'))return;
+  if(!globalThis.confirm('Propor seis campanhas para '+segmento+'? A versão atual ficará no histórico. A pesquisa pública usa apenas o nome do segmento e a IA da empresa; nenhuma campanha ou mensagem será aprovada ou enviada.'))return;
   if(state.dirty)await save('rascunho');else await load(true);
   if(!prepararPrioridades(state.working,segmento).blocos_estrategicos.length){show('Prepare o conteúdo estratégico antes de propor campanhas.');return;}
   const p={title:'Planejar seis campanhas',label:segmento,done:0,running:true,status:'Preparando dados…',etapas:['Pesquisar mercado e dores','Construir e conferir seis propostas','Salvar portfólio','Disponibilizar resultado']};
@@ -593,7 +593,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
    const c=porId.get(p.id);if(!c){cards.append(e('p',p.id+' — fonte indisponível; revise antes de aprovar.'));continue;}
    const tile=e('article','','es-port-tile');const top=e('div','','es-port-tile-head');top.append(e('span',String(i+1).padStart(2,'0'),'es-port-rank'),e('span',c.id,'es-port-code'));tile.append(top,e('h3',c.titulo_exibicao));if(p.potencial)tile.append(e('p','Potencial: '+p.potencial+' · '+(c.descoberta?'Oportunidade descoberta (hipótese)':'Proposta comercial a validar'),'small muted'));
    for(const [label,valor] of [['Dor do cliente',p.dor],['Solução',p.solucao],['Benefícios esperados',p.beneficios],['Diferenciais',p.diferenciais],['Valor agregado',p.valor],['Personas',p.personas],['Resultado buscado',p.resultado]])if(valor)tile.append(e('h4',label),e('p',valor));
-   const racional=e('details','','es-port-detail');racional.append(e('summary','Por que priorizar? Tese Challenger e evidências'),e('p',p.justificativa));if(p.tese)racional.append(e('h4','Tese Challenger'),e('p',p.tese));if(p.confirmar)racional.append(e('h4','O que confirmar'),e('p',p.confirmar));for(const url of p.fontes_mercado||[]){const x=pesquisa?.fontes.find(f=>f.url===url);if(x){const a=e('a',x.titulo);a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';racional.append(a,e('p',x.publicacao,'small muted'));}}racional.append(detalheCampanha(c));tile.append(racional);
+   const racional=e('details','','es-port-detail');racional.append(e('summary','Por que priorizar? Tese Challenger e evidências'),e('p',p.justificativa));if(p.tese)racional.append(e('h4','Tese Challenger'),e('p',p.tese));if(p.confirmar)racional.append(e('h4','O que confirmar'),e('p',p.confirmar));for(const url of p.fontes_mercado||[]){const x=(p.evidencias_mercado?.fontes||pesquisa?.fontes||[]).find(f=>f.url===url);if(x){const a=e('a',x.titulo);a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';racional.append(a,e('p',x.publicacao,'small muted'));}}racional.append(detalheCampanha(c));tile.append(racional);
    const row=e('div','','es-row');row.append(ajudaPort('Editar prioridade',()=>abrirPrioridade(c,g.nome,p),'Altera segmento, justificativa e resultado no rascunho.'));
    if(i>0)row.append(ajudaPort('Subir',()=>run(()=>modificarPrioridade(g.nome,p.id,-1)),'Move a campanha uma posição acima.'));
    if(i<g.campanhas.length-1)row.append(ajudaPort('Descer',()=>run(()=>modificarPrioridade(g.nome,p.id,1)),'Move a campanha uma posição abaixo.'));
@@ -771,7 +771,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  }else if(state.tab==='criacao'){
  const c=card('Central de criação','Escolha uma campanha e o que deseja produzir. O IaD prepara, você confere e aprova. Nenhum material é enviado automaticamente.');
  const campanhas=listarCampanhas(state.oficial?.conteudo),planejadas=campanhasPlanejadas(state.working),ids=campanhas.map(x=>x.id);
- const disponiveis=[...new Map([...campanhas,...planejadas,...state.actions.filter(a=>a.tipo==='campanha'&&a.conteudo?.campanha&&a.conteudo?.campanha_id).map(a=>({id:a.conteudo.campanha_id,titulo:a.conteudo.campanha.titulo}))].map(x=>[x.id,x])).values()];
+ const disponiveis=[...new Map([...campanhas,...planejadas.filter(x=>!ids.includes(x.id)),...state.actions.filter(a=>a.tipo==='campanha'&&a.conteudo?.campanha&&a.conteudo?.campanha_id).map(a=>({id:a.conteudo.campanha_id,titulo:a.conteudo.campanha.titulo}))].map(x=>[x.id,x])).values()];
  if(!disponiveis.some(x=>x.id===state.playbookAlvo)){const novo=disponiveis[0]?.id||'';if((state.playbookAlvo||'')!==novo){state.materialSelecionado='';state.roteiroEtapa=0;}state.playbookAlvo=novo;}
  const escolhidaId=state.playbookAlvo,versoes=state.actions.filter(a=>a.conteudo?.campanha&&a.conteudo.campanha_id===escolhidaId);
  if(!versoes.some(a=>a.id===state.materialSelecionado))state.materialSelecionado=(versoes.find(a=>campanhaOperacional(a,state.oficial,ids))||versoes[0])?.id||'';
@@ -781,7 +781,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  else seletores.append(e('p','Nenhuma campanha identificada nos documentos. Revise Atas e conhecimento e Visão estratégica.'));
  seletores.append(campo('Canal / material',select(CANAIS_CRIACAO,state.canalPlaybook||'linkedin',x=>{state.canalPlaybook=x;state.roteiroEtapa=0;render();})));
  if(versoes.length>1)seletores.append(campo('Material da campanha',select(versoes.map(a=>[a.id,(a.estado==='aprovado'?'Aprovado':a.conteudo.proposta?'Proposta':'Rascunho')+' · revisão '+a.revisao+' · '+dataBR(a.criado_em)]),state.materialSelecionado,x=>{state.materialSelecionado=x;render();})));
- c.append(e('h4','1. Escolha o que deseja produzir'),seletores);
+ c.append(e('h4','1. Escolha o que deseja produzir'),e('p','O portfólio contém propostas de oportunidades. Selecione somente a campanha e o material que deseja desenvolver agora.','small muted'),seletores);
  const contexto=e('div','','es-creation-context');contexto.append(e('strong',operacional?'Briefing aprovado na revisão vigente':!state.oficial?'Estratégia ainda não aprovada':!escolhida?'Plano da campanha ainda não preparado':'Plano preparado — falta sua aprovação'));
  if(briefing)contexto.append(e('p','Oferta: '+briefing.oferta),e('p','Objetivo: '+briefing.objetivo));else contexto.append(e('p','Você pode preparar filtros e conferir o CSV antes de aprovar a campanha.'));if((state.canalPlaybook||'linkedin')==='linkedin'&&(state.roteiroEtapa||0)<2&&!operacional){const falta=acaoPendencia(escolhida);if(falta)contexto.append(falta.botao);}
  if(state.canalPlaybook&&state.canalPlaybook!=='linkedin'&&!state.oficial)contexto.append(ajuda(btn('Revisar estratégia',()=>run(()=>mudarAba('visao')),'btn ghost'),'Revisar estratégia','Revise e aprove os conteúdos conferidos na Visão estratégica.'));

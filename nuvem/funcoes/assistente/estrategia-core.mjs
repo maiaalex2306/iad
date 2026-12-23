@@ -860,7 +860,7 @@ export const LIMITE_CAMPANHAS_SEGMENTO=6;
 const CAMPOS_PRIORIDADE=['dor','solucao','beneficios','diferenciais','valor','personas','tese','confirmar'];
 const POTENCIAIS=['Muito alto','Alto','A investigar'];
 const normalizarBlocosBase=x=>[...new Set((Array.isArray(x)?x:[]).filter(k=>typeof k==='string'&&/^(mlv|challenger):\d{2}$/.test(k)))].slice(0,20);
-function detalhesPrioridade(c){return {...Object.fromEntries(CAMPOS_PRIORIDADE.filter(k=>str(c?.[k],500)).map(k=>[k,str(c[k],500)])),...(POTENCIAIS.includes(c?.potencial)?{potencial:c.potencial}:{}),...(Array.isArray(c?.blocos)?{blocos:normalizarBlocosBase(c.blocos)}:{}),...(Array.isArray(c?.fontes_mercado)?{fontes_mercado:[...new Set(c.fontes_mercado.map(urlPublica).filter(Boolean))].slice(0,8)}:{})};}
+function detalhesPrioridade(c){return {...Object.fromEntries(CAMPOS_PRIORIDADE.filter(k=>str(c?.[k],500)).map(k=>[k,str(c[k],500)])),...(POTENCIAIS.includes(c?.potencial)?{potencial:c.potencial}:{}),...(Array.isArray(c?.blocos)?{blocos:normalizarBlocosBase(c.blocos)}:{}),...(Array.isArray(c?.fontes_mercado)?{fontes_mercado:[...new Set(c.fontes_mercado.map(urlPublica).filter(Boolean))].slice(0,8)}:{}),...(c?.evidencias_mercado?{evidencias_mercado:normalizarPesquisaPortfolio(c.evidencias_mercado)}:{})};}
 function normalizarDescoberta(d){return {id:codigoCampanha(d?.id),titulo:str(d?.titulo,160),segmento:str(d?.segmento,160),origem_id:codigoCampanha(d?.origem_id),justificativa:str(d?.justificativa,1500),resultado:str(d?.resultado,1000),...detalhesPrioridade(d),blocos:normalizarBlocosBase(d?.blocos)};}
 // Pesquisa pública em cache por segmento. Não é conhecimento interno nem
 // resultado medido em cliente. Só a pesquisa nativa do provedor pode confirmar URLs.
@@ -894,7 +894,7 @@ function motivoDescoberta(s,d,aprovado=false){
 function idDescoberta(segmento,titulo,origem=''){let h=2166136261;for(const c of [chaveTema(segmento),chaveTema(titulo),origem].join('|'))h=Math.imul(h^c.charCodeAt(0),16777619);return 'desc-'+(h>>>0).toString(16).padStart(8,'0');}
 export function prioridadeCampanha(base,alvo){
  const s=normalizar(base),id=codigoCampanha(alvo);
- for(const g of s.portfolio?.segmentos||[]){const p=g.campanhas.find(c=>c.id===id);if(p)return {...p,segmento:g.nome,descoberta:s.portfolio?.descobertas?.find(d=>d.id===id)||null,pesquisa_mercado:(s.portfolio?.pesquisas||[]).find(x=>chaveTema(x.segmento)===chaveTema(g.nome))||null};}return null;
+ for(const g of s.portfolio?.segmentos||[]){const p=g.campanhas.find(c=>c.id===id);if(p)return {...p,segmento:g.nome,descoberta:s.portfolio?.descobertas?.find(d=>d.id===id)||null,pesquisa_mercado:p.evidencias_mercado||null};}return null;
 }
 // A geração tem cardinalidade exata. A edição manual e as versões legadas
 // continuam válidas com menos de seis; não se aprova ou dispara nada aqui.
@@ -904,17 +904,20 @@ export function validarPropostaSeis(base,raw,segmento=''){
  const restantes=segmento?antigo.segmentos.filter(g=>chaveTema(g.nome)!==chaveTema(segmento)):[],vistos=new Set(restantes.flatMap(g=>g.campanhas.map(c=>c.id))),grupos=[],nomes=new Set();
  for(const g of raw.segmentos){
   const nome=segmento?str(segmento,160):str(g?.nome,160);if(!nome||nomes.has(chaveTema(nome))||segmento&&chaveTema(g?.nome)!==chaveTema(segmento)||!Array.isArray(g?.campanhas)||g.campanhas.length!==LIMITE_CAMPANHAS_SEGMENTO)return null;
-  nomes.add(chaveTema(nome));const cs=[],titulos=new Set(),origens=new Set(),urls=new Set((pesquisaPortfolio(s,nome)?.fontes||[]).map(x=>x.url));
+  nomes.add(chaveTema(nome));const cs=[],titulos=new Set(),origens=new Set(),pesquisa=pesquisaPortfolio(s,nome),urls=new Set((pesquisa?.fontes||[]).map(x=>x.url));
   for(const c of g.campanhas){
    const original=codigoCampanha(c?.id),existente=porId.get(original),det=detalhesPrioridade(c);
    if(original&&!existente||!det.potencial||CAMPOS_PRIORIDADE.some(k=>!textoInformativo(det[k]))||!det.blocos?.length||!textoInformativo(c?.justificativa)||!textoInformativo(c?.resultado))return null;
    if(!Array.isArray(c.fontes_mercado)||c.fontes_mercado.some(u=>typeof u!=='string'||!urls.has(urlPublica(u))))return null;
+   // Copiar somente a evidência já pesquisada e citada, não a descrição gerada.
+   delete det.evidencias_mercado;
+   if(pesquisa)det.evidencias_mercado=normalizarPesquisaPortfolio({...pesquisa,fontes:pesquisa.fontes.filter(f=>det.fontes_mercado.includes(f.url))});
    if(!Array.isArray(c.blocos)||c.blocos.some(ref=>{if(typeof ref!=='string'||!det.blocos.includes(ref))return true;const [k,id]=ref.split(':'),b=s[k]?.[id];return !b||bloqueioAprovacaoBloco(b,s);}))return null;
    const titulo=str(existente?.titulo||c?.titulo,160),origem=existente?.descoberta?existente.descoberta.origem_id:original;
    if(!textoInformativo(titulo)||titulos.has(chaveTema(titulo))||origem&&origens.has(origem)||!original&&catalogo.some(k=>chaveTema(k.titulo)===chaveTema(titulo)))return null; titulos.add(chaveTema(titulo));if(origem)origens.add(origem);
    let id=original;
    if(!id||vistos.has(id)||existente?.descoberta){
-    id=idDescoberta(nome,titulo,origem);const d=normalizarDescoberta({...c,...det,id,titulo,segmento:nome,origem_id:origem});if(motivoDescoberta(s,d))return null;novos.set(id,d);
+    id=idDescoberta(nome,titulo,origem);const d=normalizarDescoberta({...c,...det,evidencias_mercado:det.evidencias_mercado,id,titulo,segmento:nome,origem_id:origem});if(motivoDescoberta(s,d))return null;novos.set(id,d);
    }
    if(vistos.has(id))return null;vistos.add(id);cs.push({id,justificativa:str(c.justificativa,1500),resultado:str(c.resultado,1000),...det});
   }
