@@ -365,3 +365,19 @@ test('pesquisa geral codificada permanece obrigatória mesmo quando expressão e
  const query='("CEO" OR "Diretor")';const ctx={estrategia:{mlv:{},challenger:{}},fontes:[{titulo:'Fonte',itens:[{ref:'q',categoria:'pesquisa',campanha:'',codigo:'MASTER-01',texto:query},...Array.from({length:20},(_,n)=>({ref:'f'+n,categoria:'fato',campanha:'',texto:'x'.repeat(1000)}))]}]};
  const r=limitarContextoCriacao(ctx,{campanha:'C01'},4000);assert.ok(r.fontes[0].itens.some(i=>i.codigo==='MASTER-01'&&i.texto===query));assert.ok(r.contexto_selecionado.suplementares_nao_enviados>0);
 });
+
+import {mesmoConteudoRevisao,reciboRevisaoConfere,falhaGravacaoAmbigua,compactarIdsSintese} from '../src/estrategia-core.mjs';
+test('recibo de revisão não depende do retorno integral; timeout não prova ausência de gravação',()=>{
+ const pedido={revisao:197,revisao_base:196,estado:'rascunho',documento_id:null,conteudo:{b:[1,2],a:{x:3,y:4}}};
+ const row={...pedido,criado_por:'g',conteudo:{a:{y:4,x:3},b:[1,2]}};
+ assert.ok(reciboRevisaoConfere(row,pedido,'g'));assert.ok(mesmoConteudoRevisao(row.conteudo,pedido.conteudo));
+ assert.ok(!mesmoConteudoRevisao(row.conteudo,{...pedido.conteudo,b:[2,1]}));assert.ok(!reciboRevisaoConfere({...row,criado_por:'outro'},pedido,'g'));
+ assert.ok(falhaGravacaoAmbigua({code:'57014',status:500}));assert.ok(!falhaGravacaoAmbigua({status:403}));
+});
+test('aliases de síntese são reversíveis por bloco e IDs inexistentes não são aceitos',()=>{
+ const a='b4c6d098-56c2-4aa7-8b8f-56ad4c4b29ee:215',b='b4c6d098-56c2-4aa7-8b8f-56ad4c4b29ee:216';
+ const p=compactarIdsSintese([{destino:'mlv:01',itens:[{id:a,texto:'Mercado'},{id:b,texto:'Dor'}]},{destino:'mlv:02',itens:[{id:b,texto:'Dor'}]}]);
+ assert.deepEqual(p.blocos[0].itens.map(i=>i.id),['F1','F2']);
+ const r=p.restaurar({blocos:[{destino:'mlv:01',origens:['F1'],irrelevantes:['F2']},{destino:'mlv:02',origens:['F1'],irrelevantes:['F9']}]});
+ assert.deepEqual(r.blocos[0].origens,[a]);assert.deepEqual(r.blocos[0].irrelevantes,[b]);assert.deepEqual(r.blocos[1].origens,[b]);assert.match(r.blocos[1].irrelevantes[0],/^ID_INVALIDO/);
+});

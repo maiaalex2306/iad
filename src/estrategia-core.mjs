@@ -164,6 +164,20 @@ export function falhaLocalEstrategia(err){
  return ['IA_LIMITE_SAIDA','IA_COBERTURA_INCOMPLETA','IA_SINTESE_COBERTURA','DOCUMENTO_PENDENTE'].includes(err?.code)||(!err?.status&&/^A IA não devolveu JSON estratégico válido/.test(String(err?.message||'')));
 }
 export function erroDocumentoPendente(mensagem){return Object.assign(Error(mensagem),{code:'DOCUMENTO_PENDENTE'});}
+// Comparação exata JSON (ordem das propriedades não é semântica; ordem dos arrays é).
+// Usada somente para confirmar uma gravação cuja resposta se perdeu.
+export function mesmoConteudoRevisao(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((x,i)=>mesmoConteudoRevisao(x,b[i]));
+ const ks=Object.keys(a);return ks.length===Object.keys(b).length&&ks.every(k=>Object.hasOwn(b,k)&&mesmoConteudoRevisao(a[k],b[k]));
+}
+export function reciboRevisaoConfere(row,pedido,usuario){
+ return !!row&&Number(row.revisao)===pedido.revisao&&Number(row.revisao_base||0)===Number(pedido.revisao_base||0)&&row.estado===pedido.estado&&(row.documento_id||null)===(pedido.documento_id||null)&&(!row.criado_por||row.criado_por===usuario);
+}
+export function falhaGravacaoAmbigua(err){
+ return err?.code==='57014'||err?.code==='23505'||err?.status===409||err?.status>=500||['TimeoutError','AbortError','TypeError'].includes(err?.name);
+}
 export function fontesBloco(base,destino){
  const docs=Object.entries(base.conhecimento||{}).filter(([id])=>!(base.documentos_removidos||[]).includes(id));
  const fontes=docs.map(([id,d])=>({id,n:(d.itens||[]).filter(i=>i.destinos?.includes(destino)&&i.evidencias?.some(ev=>ev.documento===id)).length})).filter(d=>d.n);
@@ -215,7 +229,7 @@ export function aplicarConsolidacao(base,preparado,resposta){
   const matches=resposta.blocos.filter(r=>r?.destino===p.destino),r=matches[0];
   const esperados=new Set(p.itens.map(i=>i.id)),ids=new Set(Array.isArray(r?.origens)?r.origens:[]),irrelevantes=new Set(Array.isArray(r?.irrelevantes)?r.irrelevantes:[]);
   if(matches.length!==1||!textoInformativo(r?.texto)||r.texto.length>1400||!TIPOS.includes(r.tipo)||!ids.size||[...esperados].some(k=>!ids.has(k)&&!irrelevantes.has(k))||[...ids].some(k=>!esperados.has(k)||irrelevantes.has(k))||[...irrelevantes].some(k=>!esperados.has(k))){
-   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes; conteúdo anterior preservado.');continue;
+   pendencias.push(p.destino+': síntese sem cobertura de todas as fontes ('+diagnosticoSintese(p.itens,matches.length===1?r:null,1400)+'); conteúdo anterior preservado.');continue;
   }
   const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
   const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
@@ -249,6 +263,34 @@ function arvoreSintese(b){
 function itensNoSintese(no,cache){
  if(!no.filhos)return no.itens;
  return no.filhos.map(id=>{const r=cache[id];if(!r)throw Error('Checkpoint de síntese ausente.');return {id,documento:'Síntese intermediária',tipo_documento:'misto',tema:'Conjunto de fontes '+id,campanha:'',categoria:'outro',natureza:r.tipo,texto:r.texto||'Sem conteúdo pertinente neste conjunto.',...(r.pendencia?{pendencia:r.pendencia}:{})};});
+}
+// IDs locais curtos e bijetivos: o modelo não precisa reproduzir UUIDs longos.
+export function compactarIdsSintese(blocos){
+ const mapas=new Map();
+ const dados=blocos.map(b=>{const m=new Map();mapas.set(b.destino,m);return {...b,itens:b.itens.map((i,n)=>{const id='F'+(n+1);m.set(id,i.id);return {...i,id};})};});
+ return {blocos:dados,restaurar(resposta){
+  if(!Array.isArray(resposta?.blocos))return resposta;
+  return {...resposta,blocos:resposta.blocos.map(r=>{const m=mapas.get(r?.destino);if(!m)return r;
+   const traduzir=xs=>Array.isArray(xs)?xs.map(x=>m.has(x)?m.get(x):'ID_INVALIDO:'+String(x).slice(0,100)):xs;
+   return {...r,origens:traduzir(r.origens),irrelevantes:traduzir(r.irrelevantes)};
+  })};
+ }};
+}
+function diagnosticoSintese(itens,r,limite,permiteVazio=false){
+ if(!r)return 'bloco ausente ou duplicado';
+ const origens=Array.isArray(r.origens)?r.origens:[],irrelevantes=Array.isArray(r.irrelevantes)?r.irrelevantes:[];
+ const esperado=new Set(itens.map(i=>i.id)),todos=[...origens,...irrelevantes],presentes=new Set(todos);
+ const faltam=[...esperado].filter(x=>!presentes.has(x)).length,invalidos=todos.filter(x=>!esperado.has(x)).length,duplicados=todos.length-presentes.size;
+ const erros=[];
+ if(!Array.isArray(r.origens)||!Array.isArray(r.irrelevantes))erros.push('listas inválidas');
+ if(faltam)erros.push(faltam+' fontes sem classificação');
+ if(invalidos)erros.push(invalidos+' IDs não reconhecidos');
+ if(duplicados)erros.push(duplicados+' IDs repetidos');
+ if(!TIPOS.includes(r.tipo))erros.push('natureza inválida');
+ if(typeof r.pendencia!=='string'||r.pendencia.length>1000)erros.push('pendência fora do contrato');
+ if(!origens.length&&!permiteVazio)erros.push('nenhuma origem pertinente');
+ if(typeof r.texto!=='string'||(origens.length&&(!textoInformativo(r.texto)||r.texto.length>limite)))erros.push('texto inválido ou acima de '+limite+' caracteres');
+ return erros.join('; ')||'contrato semântico não satisfeito';
 }
 function validarNoSintese(no,itens,r){
  if(!r||typeof r.texto!=='string'||typeof r.pendencia!=='string'||r.pendencia.length>1000||!TIPOS.includes(r.tipo)||!Array.isArray(r.origens)||!Array.isArray(r.irrelevantes))return false;
@@ -285,7 +327,7 @@ export function prepararConsolidacaoProgressiva(base,destinos){
 export function aplicarConsolidacaoProgressiva(base,p,resposta){
  if(p.modo==='direto')return {...aplicarConsolidacao(base,p,resposta),checkpoints:[]};
  const s=normalizar(base),b=p.original.blocos[0],rs=resposta?.blocos,r=Array.isArray(rs)&&rs.length===1&&rs[0].destino===b.destino?rs[0]:null;
- const falha=()=>({conteudo:s,confirmados:[],checkpoints:[],pendencias:[b.destino+': síntese sem cobertura comprovada. Inventário e checkpoints preservados.']});
+ const falha=(motivo=diagnosticoSintese(p.blocos[0].itens,r,p.no.final?1400:3000,!p.no.final))=>({conteudo:s,confirmados:[],checkpoints:[],pendencias:[b.destino+' '+p.no.id+': síntese sem cobertura comprovada ('+motivo+'). Inventário e checkpoints preservados.']});
  if(!validarNoSintese(p.no,p.blocos[0].itens,r))return falha();
  if(!p.no.final){
   const parcial={texto:r.origens.length?r.texto:'',tipo:r.origens.length?r.tipo:'pendencia',pendencia:r.pendencia,origens:r.origens,irrelevantes:r.irrelevantes};
@@ -295,7 +337,7 @@ export function aplicarConsolidacaoProgressiva(base,p,resposta){
  const nos=new Map(p.arvore.nos.map(n=>[n.id,n]));
  const expandir=id=>{const n=nos.get(id),x=p.cache[id];if(!n||!x)return [];return n.filhos?x.origens.flatMap(expandir):x.origens;};
  const origens=[...new Set(r.origens.flatMap(expandir))];
- if(!origens.length)return falha();
+ if(!origens.length)return falha('nenhuma origem documental pertinente após expansão dos checkpoints');
  const usados=new Set(origens),irrelevantes=b.itens.map(i=>i.id).filter(id=>!usados.has(id));
  const resultado=aplicarConsolidacao(s,p.original,{blocos:[{...r,origens,irrelevantes}]});
  if(resultado.confirmados.length&&resultado.conteudo.sinteses_parciais){delete resultado.conteudo.sinteses_parciais[b.destino];if(!Object.keys(resultado.conteudo.sinteses_parciais).length)delete resultado.conteudo.sinteses_parciais;}
