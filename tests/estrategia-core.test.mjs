@@ -88,7 +88,7 @@ test('consolidar inventário de documentos distintos mantém dados e fontes e n�
  const item=(doc,txt,tipo)=>({categoria:'fato',tema:'Mercado',texto:txt,tipo,destinos:['mlv:01'],evidencias:[{documento:doc,trecho:txt}]});
  const base=normalizar({mlv:{'01':{texto:'Rascunho anterior',evidencias:[{documento:'a',trecho:'Indústria paulista'}]}},conhecimento:{a:{titulo:'MLV',itens:[item('a','Indústria paulista','decisao')]},b:{titulo:'Challenger',itens:[item('b','Produção e logística','hipotese')]},c:{titulo:'Excluído',itens:[item('c','Mercado retirado','fato')]}},documentos_removidos:['c']});
  const p=prepararConsolidacao(base,['mlv:01']);assert.equal(p.blocos[0].itens.length,2);
- const r=aplicarConsolidacao(base,p,{blocos:[{destino:'mlv:01',texto:'Indústrias paulistas; investigar produção e logística.',tipo:'decisao',pendencia:'Validar perfil operacional.',origens:['a:0','b:0']}]});
+ const r=aplicarConsolidacao(base,p,{blocos:[{destino:'mlv:01',texto:'Indústrias paulistas; investigar produção e logística.',tipo:'decisao',pendencia:'Validar perfil operacional.',origens:['a:0','b:0'],irrelevantes:[]}]});
  assert.deepEqual(r.confirmados,['mlv:01']);assert.equal(r.conteudo.mlv['01'].estado,'P');assert.equal(r.conteudo.mlv['01'].tipo,'hipotese');assert.equal(r.conteudo.mlv['01'].evidencias.length,2);assert.deepEqual(r.conteudo.conhecimento,base.conhecimento);
  const falha=aplicarConsolidacao(base,p,{blocos:[{destino:'mlv:01',texto:'Texto sem todas as fontes',tipo:'fato',origens:['a:0']}]});assert.equal(falha.confirmados.length,0);assert.equal(falha.conteudo.mlv['01'].texto,'Rascunho anterior');
  base.mlv['01'].estado='A';assert.equal(prepararConsolidacao(base,['mlv:01']).blocos.length,0);
