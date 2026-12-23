@@ -47,12 +47,14 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const readApproved=async()=>{const a=await get('iad_estrategia_revisoes?tenant_id=eq.'+esc(tenant)+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');return Array.isArray(a)?a[0]:null;};
  const ai=async(s:string,data:unknown,teto=5000,validar?:(x:any)=>boolean,extra?:{schema:Record<string,unknown>;converter:(x:any)=>any})=>{
  const input=JSON.stringify(data);if(input.length>180000)throw Error('Contexto excede o limite. Divida a ata ou reduza os campos.');
- const marca:{provedor?:string;modelo?:string;fila:Provider[]}={fila};
- let instrucao='';
- const json=await obterJSONEstrategico(
+ const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[]}={fila,uso:[]};
+ let instrucao='';const inicio=Date.now();
+ let json:any;
+ try{json=await obterJSONEstrategico(
   (recuperacao:boolean)=>{instrucao=system+s+(recuperacao?' A resposta anterior não pôde ser interpretada. Gere um único objeto JSON completo, sem Markdown, comentários ou texto externo. Escape aspas e quebras de linha. Seja conciso em cada campo, preserve os dados essenciais e finalize todas as chaves e listas. Não omita fatos relevantes.':'');return chamarIA(instrucao,input,teto,false,marca,extra?.schema);},
   (raw:string)=>{const parsed=lerJSON(raw),converted=extra&&parsed?extra.converter(parsed):parsed;if(!converted||(validar&&!validar(converted)))console.warn('estrategia_ia_json_invalido',{provedor:marca.provedor||'',modelo:marca.modelo||'',caracteres:typeof raw==='string'?raw.length:0,motivo:!parsed?'sintaxe':!converted?'contrato_extração':'validação'});if(parsed&&!converted&&extra?.schema===SCHEMA_LEITURA_DOCUMENTAL)throw new RespostaEstrategicaInvalida();return converted;},validar);
- return {json,provedor:marca.provedor||'',modelo:marca.modelo||'',...(pedido.acao==='mensagens_lote'&&pedido.mostrar_prompt===true?{prompt_geracao:{instrucao,entrada:input,provedor:marca.provedor||'',modelo:marca.modelo||''}}:{})};
+ }finally{console.info('estrategia_consumo_operacao',{tenant,acao:pedido.acao,ms:Date.now()-inicio,caracteres_entrada:input.length,uso:marca.uso});}
+ return {json,provedor:marca.provedor||'',modelo:marca.modelo||'',uso:marca.uso,...(pedido.acao==='mensagens_lote'&&pedido.mostrar_prompt===true?{prompt_geracao:{instrucao,entrada:input,provedor:marca.provedor||'',modelo:marca.modelo||''}}:{})};
  };
  try{
  const acao=str(pedido.acao,40);
@@ -64,10 +66,10 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   const progressivo=pedido.modo==='progressivo';
   const preparado=progressivo?prepararConsolidacaoProgressiva(atual.conteudo,destinos):prepararConsolidacao(atual.conteudo,destinos);
   if(!preparado.blocos.length)return responder({revisao:atual.revisao,conteudo:atual.conteudo,confirmados:[],pendencias:[]});
-  const instrucaoParcial=progressivo&&preparado.modo==='parcial'?'Esta é uma síntese INTERMEDIÁRIA, não o resultado final. Preserve detalhes específicos e diferenças por segmento, campanha e persona em até 3000 caracteres. Se todos os itens forem táticos/irrelevantes para este bloco, retorne texto vazio, origens vazias e todos os IDs em irrelevantes. ':'';
+  const instrucaoParcial=progressivo&&'modo' in preparado&&preparado.modo==='parcial'?'Esta é uma síntese INTERMEDIÁRIA, não o resultado final. Preserve detalhes específicos e diferenças por segmento, campanha e persona em até 3000 caracteres. Se todos os itens forem táticos/irrelevantes para este bloco, retorne texto vazio, origens vazias e todos os IDs em irrelevantes. ':'';
   const r=await ai(instrucaoParcial+'Atue na consolidação interdocumental MLV/Challenger ACR. Para cada destino, sintetize os itens das fontes em uma visão comercial coerente e específica da empresa. Preserve valores, datas, oferta, segmento, decisões, condições e ressalvas, sem transformar hipótese em fato. Produza uma síntese com linguagem executiva, específica e aplicável. '+(instrucaoParcial?'Até 3000 caracteres nesta etapa intermediária.':'3 a 5 pontos curtos, no máximo 1400 caracteres por bloco.')+' Identifique fatos, decisões e hipóteses individualmente quando pertinente. Não repita listas de cargos, booleanas, cadências ou briefings de mensagens/posts em blocos que não lhes competem: esses itens continuam no inventário e nas campanhas. Commercial Insight deve conter perspectivas que desafiam a compreensão do comprador, não filtros de pesquisa. Teach deve dizer o que ensinar; Reframe qual premissa mudar; CNA quais variáveis medir; Tailor como adaptar; Tension qual premissa questionar; Take Control qual compromisso conduzir. Em MLV use rigorosamente o significado de cada bloco. Use origens somente para itens pertinentes ao texto; todos os demais IDs recebidos devem constar em irrelevantes. A união deve abranger todos os itens sem interseção. Não faça mera concatenação nem lista genérica. Reconcilie somente divergências resolvidas explicitamente nas fontes; registre lacunas reais acionáveis na pendencia, vazia quando não houver. Não reproduza avisos técnicos antigos. Não invente evidência, não apague inventário, não mude bloco aprovado. Retorne somente os blocos solicitados.',{metodologia:schema,blocos:preparado.blocos},11000,(x:any)=>Array.isArray(x?.blocos),{schema:SCHEMA_CONSOLIDACAO,converter:(x:any)=>x});
   const resultado=progressivo?aplicarConsolidacaoProgressiva(atual.conteudo,preparado,r.json):aplicarConsolidacao(atual.conteudo,preparado,r.json);
-  return responder({...resultado,revisao:atual.revisao,provedor:r.provedor,modelo:r.modelo});
+  return responder({...resultado,revisao:atual.revisao,provedor:r.provedor,modelo:r.modelo,consumo:r.uso});
  }
  if(acao==='construir'){
  if(!uuid(pedido.documento_id))return responder({erro:'Documento inválido.'},400);

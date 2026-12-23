@@ -1415,8 +1415,14 @@ export function valeOutroProvedor(_status: number): boolean {
    justamente o que este sistema não faz. O navegador mostra o nome no balão
    de progresso; se esta função for antiga e não mandar nada, o balão mostra a
    fila configurada e não inventa. */
+type ConsumoEstrategia = {provedor:string;modelo:string;entrada:number|null;saida:number|null;cache_leitura:number|null;cache_gravacao:number|null};
+function registrarConsumoEstrategia(uso:ConsumoEstrategia[]|undefined,prov:Provedor,modelo:string,j:any){
+ if(!uso)return;
+ const n=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)&&x>=0?x:null,u=j?.usage;
+ uso.push({provedor:prov.id,modelo,entrada:n(u?.input_tokens??u?.prompt_tokens),saida:n(u?.output_tokens??u?.completion_tokens),cache_leitura:n(u?.cache_read_input_tokens??u?.prompt_tokens_details?.cached_tokens),cache_gravacao:n(u?.cache_creation_input_tokens)});
+}
 export async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
+                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean; uso?:ConsumoEstrategia[] }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
   const fila=marca?.fila||PROVEDORES;
   if (!fila.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
@@ -1430,7 +1436,7 @@ export async function chamarIA(sistema: string, usuario: string, teto: number, r
       let usouRapido = rapido;
       let texto: string;
       try {
-        texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia, marca?.recuperarLimiteSaida === true);
+        texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia, marca?.recuperarLimiteSaida === true,marca?.uso);
       } catch (e) {
         // A resposta vazia/truncada por max_tokens lança antes do lerJSON.
         // Recuperação única, no MESMO provedor e na MESMA credencial BYOK.
@@ -1438,7 +1444,7 @@ export async function chamarIA(sistema: string, usuario: string, teto: number, r
             !(e instanceof RecusaDaIA) || !e.limiteSaida) throw e;
         usouRapido = false;
         marca.recuperouLimiteSaida = true;
-        texto = await chamarProvedor(prov, sistema, usuario, Math.min(8000, Math.max(6000, teto * 2)), false, schemaEstrategia, true);
+        texto = await chamarProvedor(prov, sistema, usuario, Math.min(8000, Math.max(6000, teto * 2)), false, schemaEstrategia, true,marca?.uso);
       }
       if (marca) { marca.provedor = prov.nome; marca.modelo = usouRapido ? prov.modeloRapido : prov.modelo; }
       return texto;
@@ -1539,7 +1545,7 @@ export function valeTentarMaior(teto: number, maxChave: string): boolean {
 }
 
 async function chamarProvedor(
-  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>, respostaIntegral = false
+  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>, respostaIntegral = false,uso?:ConsumoEstrategia[]
 ): Promise<string> {
   const escolhido = rapido ? prov.modeloRapido : prov.modelo;
 
@@ -1561,6 +1567,7 @@ async function chamarProvedor(
     });
     if (!r.ok) throw new RecusaDaIA(await explicarRecusa(r, escolhido, prov), r.status, prov.id);
     const j = await r.json();
+    registrarConsumoEstrategia(uso,prov,escolhido,j);
     if(schemaEstrategia){
       console.info('estrategia_ia_consumo',{modelo:escolhido,motivo:j?.stop_reason||'',teto,entrada:j?.usage?.input_tokens??null,saida:j?.usage?.output_tokens??null});
       return extrairJSONClaude(j);
@@ -1694,6 +1701,7 @@ async function chamarProvedor(
      vier vazio, um erro que diz exatamente o que aconteceu. Erro visível é
      muito melhor do que um "não achei nada" que mente com cara de resposta. */
   const j = await r.json();
+  registrarConsumoEstrategia(uso,prov,modelo,j);
   const escolha = (j?.choices || [])[0] || {};
   let conteudo = String(escolha?.message?.content || '');
   const acabouOEspaco = /length|max_tokens/i.test(String(escolha?.finish_reason || ''));
@@ -1705,6 +1713,7 @@ async function chamarProvedor(
     r = await pedir();
     if (r.ok) {
       const j2 = await r.json();
+      registrarConsumoEstrategia(uso,prov,modelo,j2);
       conteudo = String((j2?.choices || [])[0]?.message?.content || '');
     }
   }

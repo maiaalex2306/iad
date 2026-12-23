@@ -1001,7 +1001,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
    const conflito=(x,y)=>!!x&&!!y&&x!==y;
    return !['oferta','segmento','persona','decisao'].some(k=>conflito(a[k],b[k]))&&!['etapas','coreografia'].some(k=>a[k].some((x,j)=>conflito(x,b[k][j])))&&!Object.keys(a.mapa).some(k=>conflito(a.mapa[k],b.mapa[k]));
   };
-  const i=out.teses.findIndex(t=>t.estado==='P'&&(tese.campanha&&t.campanha?codigoCampanha(tese.campanha)===codigoCampanha(t.campanha):!tese.campanha&&!t.campanha&&t.titulo.toLowerCase()===tese.titulo.toLowerCase())&&compativel(t,tese));
+  const i=out.teses.findIndex(t=>tese.campanha&&t.campanha?t.estado==='P'&&codigoCampanha(tese.campanha)===codigoCampanha(t.campanha)&&compativel(t,tese):!tese.campanha&&!t.campanha&&t.titulo.toLowerCase()===tese.titulo.toLowerCase());
   if(i<0){out.teses.push({...tese,estado:'P'});continue;}
   const old=out.teses[i],novo={...old};for(const k of ['campanha','oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
   for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);

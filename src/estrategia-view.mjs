@@ -168,14 +168,15 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  let dialog=root.querySelector('[data-es-progress]');
  if(!dialog){dialog=e('dialog','','es-progress');dialog.dataset.esProgress='1';dialog.setAttribute('aria-labelledby','es-progress-title');dialog.addEventListener('cancel',ev=>{ev.preventDefault();if(!state.progress?.running){state.progress=null;dialog.close();dialog.remove();}});root.append(dialog);}
  const h=e('h3',p.running?'Análise estratégica com IA':p.erros.length?'Análise finalizada com pendências':'Análise concluída');h.id='es-progress-title';
- const total=e('p',p.ok+' de '+p.total+' documentos concluídos','small muted');
+ const total=e('p',p.somenteSintese?(p.sinteseFeitas||0)+' de '+(p.sinteseTotal||0)+' etapas de síntese confirmadas':p.ok+' de '+p.total+' documentos concluídos','small muted');
  const bar=e('progress');bar.max=1;if(!p.running)bar.value=p.erros.length?0:1;bar.setAttribute('aria-label','Progresso global da análise e consolidação; indeterminado durante execução');
  const etapa=e('p',p.running?(p.etapa||'Analisando…'):p.erros.length?'Consulte o Log.':'','es-progress-stage');etapa.setAttribute('role','status');
- const atual=e('p',p.titulo?'Documento: '+p.titulo:'Preparando documentos…','small muted');
+ const atual=e('p',p.somenteSintese?'Reutilizando conhecimento extraído; sem reler os documentos.':p.titulo?'Documento: '+p.titulo:'Preparando documentos…','small muted');
  const tempo=e('p','Tempo decorrido: '+Math.floor(((p.fim||Date.now())-p.inicio)/1000)+' s','small muted');tempo.dataset.esTempo='1';
  const partes=e('progress');partes.max=Math.max(1,p.caracteres);partes.value=p.gravados;partes.setAttribute('aria-label','Caracteres com checkpoint confirmado do documento atual');
  dialog.replaceChildren(h,total,bar,atual,etapa);const etapas=e('ul');for(const [nome,situacao] of [['Preparação e seleção',p.phase==='preparacao'?'Em processamento':'Concluída'],['Leitura, extração e checkpoints',p.finalizados===p.total?(p.ok===p.total?'Concluída':'Com pendências'):p.phase==='leitura'?'Em processamento':p.running?'Aguardando':'Não concluída'],['Síntese MLV e Challenger',p.sinteseOK?'Concluída':p.phase==='consolidacao'&&p.running?'Em processamento':!p.running&&p.sinteseIniciada?'Com pendências':p.running?'Aguardando':'Não executada'],['Gravação e disponibilização',!p.running?(state.dirty?'Não confirmada':p.erros.length?'Parcial, conforme checkpoints':'Concluída'):'Aguardando conclusão']])etapas.append(e('li',nome+' — '+situacao));dialog.append(etapas);
  if(p.running&&p.caracteres&&p.phase==='leitura'){dialog.append(e('p','Documento atual: '+Math.floor(100*p.gravados/p.caracteres)+'% confirmado','small muted'),partes);}
+ if(p.phase==='consolidacao'&&p.sinteseTotal){const s=e('progress');s.max=p.sinteseTotal;s.value=p.sinteseFeitas||0;s.setAttribute('aria-label','Etapas de síntese efetivamente gravadas');dialog.append(e('p',(p.sinteseFeitas||0)+' de '+p.sinteseTotal+' etapas confirmadas','small muted'),s);}
  dialog.append(tempo);
  
  if(!p.running){
@@ -278,12 +279,20 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  show('Conhecimento organizado sem IA. '+r.vinculadas+' vínculos recuperados; '+r.semVinculo+' teses sem vínculo explícito permanecem para revisão.');
  return r;
  }
+ async function atualizarSintese(){
+ const p={running:true,phase:'consolidacao',somenteSintese:true,sinteseIniciada:true,sinteseOK:false,total:0,finalizados:0,ok:0,erros:[],titulo:'',etapa:'Preparando inventário confirmado…',caracteres:0,gravados:0,inicio:Date.now()};
+ state.progress=p;desenharProgresso();
+ const timer=setInterval(()=>{if(!valido())return;const n=root.querySelector('[data-es-tempo]');if(n)n.textContent='Tempo decorrido: '+Math.floor((Date.now()-p.inicio)/1000)+' s';},1000);
+ try{const r=await consolidarEstrategia();p.sinteseOK=!r.falhas;if(r.falhas)p.erros.push('Etapas de síntese pendentes.');}
+ catch(err){p.erros.push(err?.message||'Falha de síntese');throw err;}
+ finally{clearInterval(timer);p.running=false;p.fim=Date.now();if(valido())desenharProgresso();}
+ }
  async function consolidarEstrategia(){
  if(state.dirty)await save('rascunho');else await load(true);
  const revisto=reconciliarAvisosFontes(reconciliarConhecimento(state.working).conteudo);if(JSON.stringify(revisto)!==JSON.stringify(state.working)){state.working=revisto;mark();await save('rascunho',true);}
  const destinos=[...MLV.map(b=>'mlv:'+b[0]),...CHALLENGER.map(b=>'challenger:'+b[0])];
  const plano=planejarConsolidacaoProgressiva(state.working,destinos),fila=plano.lotes.flat();
- let ok=0,falhas=plano.pendencias.length;log('Consolidação iniciada',fila.length+' etapa(s) pendentes; reutilizando sínteses intermediárias confirmadas.');
+ let ok=0,falhas=plano.pendencias.length;progresso({sinteseTotal:fila.length,sinteseFeitas:0});log('Consolidação iniciada',fila.length+' etapa(s) pendentes; reutilizando sínteses intermediárias confirmadas.');
  for(const d of plano.pendencias)log('Pendência de consolidação',d+': contexto individual excede o limite; fontes preservadas.');
  if(!fila.length){show(plano.pendencias.length?'Consolidação com pendências. Consulte o Log.':'Estratégia atualizada.');return {ok:0,falhas:plano.pendencias.length};}
  for(let i=0;i<plano.lotes.length;i++){
@@ -292,10 +301,12 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
   try{r=await ia({acao:'consolidar',modo:'progressivo',revisao:state.baseRevision,destinos:lote});check();}
   catch(err){check();log('Consolidação não confirmada',err.message||'Falha de IA.',{codigo:err.code||'',status:err.status||null});falhas+=plano.lotes.slice(i).flat().length;break;}
   if(!r?.conteudo||Number(r.revisao)!==Number(state.baseRevision))throw Error('Revisão de consolidação não confirmada. Rascunho preservado.');
+  if(r.consumo?.length)log('Consumo de IA informado pelo provedor',r.consumo.map(x=>x.modelo+': '+(x.entrada??'indisponível')+' entrada / '+(x.saida??'indisponível')+' saída').join('; '));
   for(const p of r.pendencias||[])log('Pendência de consolidação',p);
   falhas+=(r.pendencias||[]).length;
-  if(r.confirmados?.length||r.checkpoints?.length){state.working=normalizar(r.conteudo);state.docId=null;mark();await save('rascunho',true);ok+=(r.confirmados||[]).length;log(r.confirmados?.length?'Consolidação gravada':'Checkpoint de síntese gravado',r.confirmados?.length?r.confirmados.join(', '):(r.checkpoints||[]).map(x=>x.destino+' '+x.etapa).join(', '),{revisao:state.baseRevision});}
+  if(r.confirmados?.length||r.checkpoints?.length){state.working=normalizar(r.conteudo);state.docId=null;mark();await save('rascunho',true);ok+=(r.confirmados||[]).length;progresso({sinteseFeitas:(state.progress?.sinteseFeitas||0)+1});log(r.confirmados?.length?'Consolidação gravada':'Checkpoint de síntese gravado',r.confirmados?.length?r.confirmados.join(', '):(r.checkpoints||[]).map(x=>x.destino+' '+x.etapa).join(', '),{revisao:state.baseRevision});}
   else if((r.pendencias||[]).length){falhas+=plano.lotes.slice(i+1).flat().length;break;}
+  else{log('Síntese sem confirmação','Nenhuma etapa confirmada pelo servidor; interrompida para evitar novas chamadas redundantes.');falhas+=plano.lotes.slice(i).flat().length;break;}
  }
  show(falhas?'Síntese com pendências. Consulte o Log.':'Estratégia atualizada. Revise antes de aprovar.');return {ok,falhas};
  }
@@ -539,7 +550,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos})
  const campanhas=auditoria.campanhas;p.append(e('p',campanhas.length+' campanhas identificadas (não equivale à aprovação)'));
  for(const c of campanhas){const d=e('details');d.append(e('summary',c.id+' · '+c.titulo+' — '+c.itens+' fontes, '+c.teses+' teses'));d.append(e('p',(c.validada?'Fontes validadas':'Fontes ainda não validadas')+' · '+c.tesesCompletas+' teses completas · '+(c.lacunas.length?'Revisar cobertura: '+c.lacunas.join(', '):'Categorias operacionais presentes; conferir conteúdo.')));p.append(d);}
  for(const [id,nome] of [['01','Mercado-alvo'],['03','Proposta de valor'],['04','Soluções'],['08','Metas e indicadores']]){const b=state.working.mlv[id];if(b.texto&&b.texto.length<=1400)p.append(e('h4',nome),e('p',b.texto,'es-resumo'));}const lacunas=[...Object.values(state.working.mlv),...Object.values(state.working.challenger)].filter(b=>b.pendencia).length;p.append(e('h4','Próxima decisão'),e('p',lacunas?lacunas+' bloco(s) com informação necessária. Revise antes de aprovar.':'Revise as sínteses e selecione os conteúdos que orientarão a operação.'));
- add(p,ajuda(btn('Aprovar estratégia',abrirAprovacao),'Aprovação','Escolha o conteúdo revisado que passará a orientar a operação. Não envia mensagens.'),btn('Atualizar síntese',()=>run(consolidarEstrategia),'btn ghost'));root.append(p,revisaoFontes());
+ add(p,ajuda(btn('Aprovar estratégia',abrirAprovacao),'Aprovação','Escolha o conteúdo revisado que passará a orientar a operação. Não envia mensagens.'),btn('Atualizar síntese',()=>run(atualizarSintese),'btn ghost'));root.append(p,revisaoFontes());
  }else if(state.tab==='atas'){
  const c=card('Documentos');
  const fi=e('input');fi.type='file';fi.multiple=true;fi.accept=Object.keys(mime).map(x=>'.'+x).join(',');fi.hidden=true;fi.setAttribute('aria-label','Carregar documentos');ajuda(fi,'Carregar documentos',helpCampos['Carregar documentos']);fi.addEventListener('change',()=>{const files=[...(fi.files||[])];if(files.length)run(()=>selecionarArquivos(files));});
