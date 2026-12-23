@@ -105,7 +105,7 @@ const obj = x => x && typeof x==='object' && !Array.isArray(x) ? x : {};
 const str = (x,n=5000) => typeof x==='string'?x.trim().slice(0,n):'';
 export function normalizarCampo(x){
  x=obj(x);const evidencias=Array.isArray(x.evidencias)?x.evidencias.slice(0,12).map(e=>({documento:str(e?.documento,80),trecho:str(e?.trecho,800)})).filter(e=>e.documento&&e.trecho):[];
- const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000),sintese:str(x.sintese,80)};
+ const texto=str(x.texto,20000);return {texto,tipo:TIPOS.includes(x.tipo)?x.tipo:'pendencia',estado:ESTADOS.includes(x.estado)&&(!['A','AJ'].includes(x.estado)||texto)?x.estado:'P',evidencias,pendencia:str(x.pendencia,1000),sintese:str(x.sintese,80),...(x.sintese&&Array.isArray(x.cobertura_sintese?.origens)&&Array.isArray(x.cobertura_sintese?.irrelevantes)?{cobertura_sintese:{origens:idsSintese(x.cobertura_sintese.origens),irrelevantes:idsSintese(x.cobertura_sintese.irrelevantes)}}:{})};
 }
 // Mantém o cursor legado e checkpoints independentes por documento.
 function cursorValido(x){
@@ -208,10 +208,89 @@ export function aplicarConsolidacao(base,preparado,resposta){
   }
   const fontes=[...ids].map(k=>preparado.fontes[k]),ev=new Map(fontes.flatMap(f=>f.evidencias).map(e=>[e.documento+'\u0000'+e.trecho,e]));
   const naturezas=new Set(fontes.map(f=>f.tipo));const tipo=r.tipo==='pendencia'?'pendencia':naturezas.size===1&&naturezas.has(r.tipo)?r.tipo:'hipotese';
-  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:r.pendencia,evidencias:[...ev.values()],sintese:p.assinatura});confirmados.push(p.destino);
+  s[g][id]=normalizarCampo({texto:r.texto,tipo,estado:'P',pendencia:r.pendencia,evidencias:[...ev.values()],sintese:p.assinatura,cobertura_sintese:{origens:[...ids],irrelevantes:[...irrelevantes]}});confirmados.push(p.destino);
  }
  return {conteudo:s,confirmados,pendencias};
 }
+
+// Síntese hierárquica retomável. Cada solicitação tem tamanho limitado e
+// cobre IDs explícitos; os nós intermediários nunca viram estratégia oficial.
+const idsSintese=x=>Array.isArray(x)?x.filter(id=>typeof id==='string'&&id.length>0&&id.length<=120):[];
+function normalizarSintesesParciais(x){
+ const out={};for(const [destino,v] of Object.entries(obj(x))){
+  if(!DESTINOS.includes(destino)||typeof v?.assinatura!=='string')continue;
+  const nos={};for(const [k,r] of Object.entries(obj(v.nos))){
+   if(!/^p\d+_\d+$/.test(k)||!TIPOS.includes(r?.tipo)||typeof r.texto!=='string'||r.texto.length>3000||typeof r.pendencia!=='string'||r.pendencia.length>1000)continue;
+   nos[k]={texto:r.texto,tipo:r.tipo,pendencia:r.pendencia,origens:idsSintese(r.origens),irrelevantes:idsSintese(r.irrelevantes)};
+  }
+  out[destino]={assinatura:str(v.assinatura,80),nos};
+ }return out;
+}
+function arvoreSintese(b){
+ const nos=[],folhas=[];let itens=[],bytes=0;
+ function fechar(){if(!itens.length)return;const id='p0_'+folhas.length;folhas.push(id);nos.push({id,itens,filhos:null});itens=[];bytes=0;}
+ for(const item of b.itens){const n=JSON.stringify(item).length+1;if(itens.length&&(itens.length>=60||bytes+n>48000))fechar();itens.push(item);bytes+=n;}fechar();
+ if(folhas.length<=1)return {direto:true,nos:[]};
+ let nivel=1,ids=folhas;
+ while(ids.length>1){const pais=[];for(let i=0;i<ids.length;i+=10){const id='p'+nivel+'_'+pais.length;pais.push(id);nos.push({id,filhos:ids.slice(i,i+10)});}ids=pais;nivel++;}
+ nos.at(-1).final=true;return {direto:false,nos};
+}
+function itensNoSintese(no,cache){
+ if(!no.filhos)return no.itens;
+ return no.filhos.map(id=>{const r=cache[id];if(!r)throw Error('Checkpoint de síntese ausente.');return {id,documento:'Síntese intermediária',tipo_documento:'misto',tema:'Conjunto de fontes '+id,campanha:'',categoria:'outro',natureza:r.tipo,texto:r.texto||'Sem conteúdo pertinente neste conjunto.',...(r.pendencia?{pendencia:r.pendencia}:{})};});
+}
+function validarNoSintese(no,itens,r){
+ if(!r||typeof r.texto!=='string'||typeof r.pendencia!=='string'||r.pendencia.length>1000||!TIPOS.includes(r.tipo)||!Array.isArray(r.origens)||!Array.isArray(r.irrelevantes))return false;
+ const esperado=new Set(itens.map(i=>i.id)),todos=[...r.origens,...r.irrelevantes];
+ if(todos.length!==esperado.size||new Set(todos).size!==esperado.size||todos.some(x=>!esperado.has(x)))return false;
+ if(!r.origens.length)return !no.final; // grupo sem conteúdo estratégico: não inventar
+ return textoInformativo(r.texto)&&r.texto.length<=(no.final?1400:3000);
+}
+function planoNoSintese(s,b){
+ const arvore=arvoreSintese(b),cache={},pendentes=[];
+ if(arvore.direto)return {arvore,cache,pendentes:[null]};
+ const assinatura='arv1:'+b.assinatura,antigo=s.sinteses_parciais?.[b.destino];
+ const candidatos=antigo?.assinatura===assinatura?antigo.nos:{};
+ for(const no of arvore.nos){
+  if(no.final||no.filhos?.some(id=>!cache[id])){pendentes.push(no);continue;}
+  const r=candidatos?.[no.id],itens=itensNoSintese(no,cache);
+  if(validarNoSintese(no,itens,r))cache[no.id]=r;else pendentes.push(no);
+ }
+ return {arvore,cache,pendentes,assinatura};
+}
+export function planejarConsolidacaoProgressiva(base,destinos){
+ const s=normalizar(base),p=prepararConsolidacao(s,destinos),lotes=[];
+ for(const b of p.blocos)for(const _ of planoNoSintese(s,b).pendentes)lotes.push([b.destino]);
+ return {lotes,pendencias:[]};
+}
+export function prepararConsolidacaoProgressiva(base,destinos){
+ const s=normalizar(base),p=prepararConsolidacao(s,destinos),b=p.blocos[0];
+ if(!b)return {...p,modo:'direto'};
+ const plano=planoNoSintese(s,b);
+ if(plano.arvore.direto)return {modo:'direto',blocos:[b],fontes:p.fontes};
+ const no=plano.pendentes[0],itens=itensNoSintese(no,plano.cache);
+ return {modo:no.final?'final':'parcial',blocos:[{destino:b.destino,atual:'',pendencia_atual:'',itens}],original:{blocos:[b],fontes:p.fontes},no,...plano};
+}
+export function aplicarConsolidacaoProgressiva(base,p,resposta){
+ if(p.modo==='direto')return {...aplicarConsolidacao(base,p,resposta),checkpoints:[]};
+ const s=normalizar(base),b=p.original.blocos[0],rs=resposta?.blocos,r=Array.isArray(rs)&&rs.length===1&&rs[0].destino===b.destino?rs[0]:null;
+ const falha=()=>({conteudo:s,confirmados:[],checkpoints:[],pendencias:[b.destino+': síntese sem cobertura comprovada. Inventário e checkpoints preservados.']});
+ if(!validarNoSintese(p.no,p.blocos[0].itens,r))return falha();
+ if(!p.no.final){
+  const parcial={texto:r.origens.length?r.texto:'',tipo:r.origens.length?r.tipo:'pendencia',pendencia:r.pendencia,origens:r.origens,irrelevantes:r.irrelevantes};
+  s.sinteses_parciais={...(s.sinteses_parciais||{}),[b.destino]:{assinatura:p.assinatura,nos:{...p.cache,[p.no.id]:parcial}}};
+  return {conteudo:s,confirmados:[],checkpoints:[{destino:b.destino,etapa:p.no.id}],pendencias:[]};
+ }
+ const nos=new Map(p.arvore.nos.map(n=>[n.id,n]));
+ const expandir=id=>{const n=nos.get(id),x=p.cache[id];if(!n||!x)return [];return n.filhos?x.origens.flatMap(expandir):x.origens;};
+ const origens=[...new Set(r.origens.flatMap(expandir))];
+ if(!origens.length)return falha();
+ const usados=new Set(origens),irrelevantes=b.itens.map(i=>i.id).filter(id=>!usados.has(id));
+ const resultado=aplicarConsolidacao(s,p.original,{blocos:[{...r,origens,irrelevantes}]});
+ if(resultado.confirmados.length&&resultado.conteudo.sinteses_parciais){delete resultado.conteudo.sinteses_parciais[b.destino];if(!Object.keys(resultado.conteudo.sinteses_parciais).length)delete resultado.conteudo.sinteses_parciais;}
+ return {...resultado,checkpoints:[]};
+}
+
 export const SCHEMA_PROPOSTA_ESTRATEGICA=schemaObj({
  blocos:{type:'array',items:schemaObj({grupo:{type:'string',enum:['mlv','challenger']},id:{type:'string',enum:MLV.map(b=>b[0])},texto:schemaStr,tipo:{type:'string',enum:TIPOS},evidencias:{type:'array',items:schemaStr},pendencia:schemaStr})},
  teses:{type:'array',items:schemaObj({titulo:schemaStr,oferta:schemaStr,segmento:schemaStr,persona:schemaStr,etapas:{type:'array',items:schemaStr},coreografia:{type:'array',items:schemaStr},decisao:schemaStr,mapa:schemaObj(Object.fromEntries(['dono','mobilizador','validador','patrocinador','decisor','bloqueador'].map(k=>[k,schemaStr]))),evidencias:{type:'array',items:schemaStr}})}
@@ -267,9 +346,9 @@ export function converterLeituraDocumental(x,documento,fonte,secaoAnterior=''){
  for(const i of x.itens){
  const us=fontes(i?.origens);
  if(!i||!us||!CATEGORIAS_CONHECIMENTO.includes(i.categoria)||!TIPOS.includes(i.tipo)||!['tema','campanha','codigo','texto'].every(k=>typeof i[k]==='string')||!textoInformativo(i.texto)||i.texto.length>12000||!destinosValidos(i.destinos)||!cita(us).length)return null;
- const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^C\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
+ const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^[A-Z]{1,12}\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
  const id=String(codigo).trim().toUpperCase();if(/^MASTER[- ]\d+$/i.test(id)&&(i.categoria!=='pesquisa'||i.campanha.trim()))return null;
- const marcador=/^(C\d{2,4})-(MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)$/.exec(id);
+ const marcador=/^([A-Z]{1,12}\d{2,4})-(MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)$/.exec(id);
  if(marcador){const cat=marcador[2].startsWith('MSG-')?'mensagem':/^P0/.test(marcador[2])?'post':'pesquisa';if(i.categoria!==cat||codigoCampanha(i.campanha)!==marcador[1])return null;}
  if(id&&marcadoresFonte(fonte,secaoAnterior).includes(id)){
   const ancorado=us.some(u=>marcadoresFonte(u.texto,secaoDocumento(fonte.slice(0,u.inicio))||secaoAnterior).includes(id)||u.texto.toUpperCase().includes(id));
@@ -342,15 +421,15 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior='',c
   // Referência a MSG-01 no texto de uma regra não é cabeçalho de uma
   // mensagem específica. Não transformar menção em identificador obrigatório.
   const simples=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(codigo);
-  let candidato=(simples&&/^C\d{2,4}$/i.test(codigoCampanha(campanha))?codigoCampanha(campanha)+'-'+codigo:codigo).toUpperCase().replace(/^MASTER /,'MASTER-');
+  let candidato=(simples&&/^[A-Z]{1,12}\d{2,4}$/i.test(codigoCampanha(campanha))?codigoCampanha(campanha)+'-'+codigo:codigo).toUpperCase().replace(/^MASTER /,'MASTER-');
   if(simples){const opcoes=esperado.filter(k=>k.endsWith('-'+codigo.toUpperCase())&&ancoras(k).some(id=>ids.includes(id)));if(opcoes.length===1)candidato=opcoes[0];}
-  const especial=/^(?:C\d{2,4}-(?:MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)|MASTER-\d+)$/i.test(candidato);
+  const especial=/^(?:[A-Z]{1,12}\d{2,4}-(?:MSG-(?:LIKE|CONECTA|0[1-5])|P0[1-5]|A\d*|B\d*|C\d*|APOIO)|MASTER-\d+)$/i.test(candidato);
   if(especial||simples){
    const vinculada=esperado.includes(candidato)&&ancoras(candidato).some(id=>ids.includes(id));
    if(vinculada){
     codigo=candidato;
     const cat=/-MSG-/.test(codigo)?'mensagem':/-P0[1-5]$/.test(codigo)?'post':'pesquisa';
-    const grupo=codigo.match(/^(C\d{2,4})-/)?.[1]||'';
+    const grupo=codigo.match(/^([A-Z]{1,12}\d{2,4})-/)?.[1]||'';
     if(categoria!==cat||codigoCampanha(campanha)!==grupo)diagnostico('MARCADOR_NORMALIZADO',campo+'.codigo',ids,false);
     categoria=cat;campanha=grupo;
    }else{
@@ -361,11 +440,11 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior='',c
      referencias=[literal];
      // Regra geral antes da primeira seção de campanha: a fonte, não o
      // rótulo devolvido pelo modelo, determina seu escopo.
-     const pos=fonte.search(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/m);
+     const pos=fonte.search(/^[A-Z]{1,12}\d{2,4}(?:\s*\/\s*(?:\d{2}\s*[—–-]|[A-ZÀ-Ü][A-ZÀ-Ü ]+\s*$)|\s+[·—–]\s+)/m);
      if(categoria==='regra'&&refMensagem&&!secaoAnterior&&mencoes.every(p=>pos<0||p<pos))campanha='';
      diagnostico('REFERENCIA_NAO_E_CABECALHO',campo+'.codigo',ids,false);
     }else if(ehContinuacaoCodigo(fonte,porId.get(ids[0])?.inicio||0,candidato,secaoAnterior,contextoAnterior)){
-     referencias=[candidato];campanha=candidato.match(/^(C\d{2,4})-/)?.[1]||campanha;
+     referencias=[candidato];campanha=candidato.match(/^([A-Z]{1,12}\d{2,4})-/)?.[1]||campanha;
      diagnostico('CONTINUACAO_CABECALHO',campo+'.codigo',ids,false);
     }else diagnostico('CODIGO_SEM_FONTE',campo+'.codigo',ids);
 
@@ -379,8 +458,8 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior='',c
   if(!t||!ids.length||!evidencia(ids).length||!textoInformativo(t.titulo)){diagnostico('TESE_SEM_TITULO_OU_FONTE',campo,ids);continue;}
   if(!Array.isArray(t.origens)||t.origens.some(id=>!porId.has(id)))diagnostico('ORIGEM_INVALIDA',campo+'.origens',ids);
   const etapas=Array.isArray(t.etapas)?t.etapas:[],coreografia=Array.isArray(t.coreografia)?t.coreografia:[];
-  const literal=evidencia(ids).map(e=>e.trecho).join('\n'),candidato=codigoCampanha(t.campanha||t.titulo),codigo=/^C\d{2,4}$/.test(candidato)?candidato:'';
-  const inferidos=[...new Set(ids.map(id=>codigoCampanha(secaoDocumento(fonte.slice(0,porId.get(id).inicio))||secaoAnterior)).filter(id=>/^C\d{2,4}$/.test(id)))];
+  const literal=evidencia(ids).map(e=>e.trecho).join('\n'),candidato=codigoCampanha(t.campanha||t.titulo),codigo=/^[A-Z]{1,12}\d{2,4}$/.test(candidato)?candidato:'';
+  const inferidos=[...new Set(ids.map(id=>codigoCampanha(secaoDocumento(fonte.slice(0,porId.get(id).inicio))||secaoAnterior)).filter(id=>/^[A-Z]{1,12}\d{2,4}$/.test(id)))];
   const campanha=codigo&&(new RegExp('\\b'+codigo+'\\b','i').test(literal)||inferidos.includes(codigo))?codigo:!codigo&&inferidos.length===1?inferidos[0]:'';
   const tese=normalizar({teses:[{...t,campanha,etapas,coreografia,estado:'P',evidencias:evidencia(ids)}]}).teses[0];
   if(!tese){diagnostico('TESE_INVALIDA',campo,ids);continue;}
@@ -397,7 +476,7 @@ export function converterLeituraIncremental(x,documento,fonte,secaoAnterior='',c
  for(const p of pesquisasLiterais(fonte)){
   const ids=ancoras(p.codigo),i=itens.find(i=>i.codigo===p.codigo);
   if(i){i.expressao=p.expressao;if(!i.evidencias.some(e=>e.trecho===p.expressao.slice(0,800)))i.evidencias.push({documento,trecho:p.expressao.slice(0,800)});}
-  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:p.codigo.match(/^(C\d{2,4})-/)?.[1]||'',codigo:p.codigo,expressao:p.expressao,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
+  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:p.codigo.match(/^([A-Z]{1,12}\d{2,4})-/)?.[1]||'',codigo:p.codigo,expressao:p.expressao,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
   ids.forEach(id=>usados.add(id));
  }
  for(const codigo of esperado)if(!itens.some(i=>i.codigo===codigo))diagnostico('MARCADOR_NAO_EXTRAIDO','codigo:'+codigo,ancoras(codigo));
@@ -449,7 +528,7 @@ export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
  const itens=[];
  for(const i of x.itens){
   if(!i||!CATEGORIAS_CONHECIMENTO.includes(i.categoria)||!TIPOS.includes(i.tipo)||!['tema','campanha','codigo','texto'].every(k=>typeof i[k]==='string')||!i.texto.trim()||i.texto.length>12000||!Array.isArray(i.evidencias)||!i.evidencias.length||!i.evidencias.every(s=>typeof s==='string'&&s.trim()&&s.length<=800&&fonte.includes(s)))return null;
-  const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^C\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
+  const codigo=/^MSG-(LIKE|CONECTA|0[1-5])$/i.test(i.codigo)&&/^[A-Z]{1,12}\d{2,4}$/i.test(codigoCampanha(i.campanha))?codigoCampanha(i.campanha)+'-'+i.codigo.toUpperCase():i.codigo;
   itens.push(normalizarItem({...i,codigo,evidencias:i.evidencias.map(trecho=>({documento,trecho}))}));
  }
  // Expressões explícitas são copiadas literalmente do documento, nunca
@@ -458,7 +537,7 @@ export function converterConhecimento(x,documento,fonte,secaoAnterior=''){
   const existente=itens.find(i=>i.codigo.toUpperCase()===p.codigo);
   if(existente){existente.expressao=p.expressao;if(!existente.texto.includes(p.expressao)){if(existente.texto.length+p.expressao.length+30>12000)return null;existente.texto+='\nExpressão original: '+p.expressao;}
    if(!existente.evidencias.some(e=>e.trecho===p.expressao.slice(0,800)))existente.evidencias.push({documento,trecho:p.expressao.slice(0,800)});}
-  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:codigoCampanha(p.codigo).startsWith('C')?codigoCampanha(p.codigo):'',codigo:p.codigo,expressao:p.expressao,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
+  else itens.push(normalizarItem({categoria:'pesquisa',tema:p.tema,campanha:/^[A-Z]{1,12}\d{2,4}$/.test(codigoCampanha(p.codigo))?codigoCampanha(p.codigo):'',codigo:p.codigo,expressao:p.expressao,texto:p.expressao,tipo:'hipotese',evidencias:[{documento,trecho:p.expressao.slice(0,800)}]}));
  }
  if(!itens.length&&!x.sem_informacao.trim())return null;
  if(coberturaFonte(fonte,itens,secaoAnterior).ausentes.length)return null;
@@ -519,10 +598,10 @@ export function campanhasPlanejadas(base){const s=normalizar(base);return catalo
 export function documentosValidados(x){const s=normalizar(x);return Object.fromEntries(Object.entries(s.conhecimento).filter(([id,d])=>d.validado&&!s.documentos_removidos.includes(id)));}
 // Mantém códigos explícitos encontrados em cabeçalhos e associa os registros
 // à campanha sem depender de similaridade de nomes ou da posição no documento.
-export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^(C\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
+export function codigoCampanha(x){const s=String(x||'').trim();return s.match(/^([A-Z]{1,12}\d{2,4})(?=\b|[-_])/i)?.[1].toUpperCase()||s.toLocaleLowerCase('pt-BR');}
 // Somente identidade declarada de campanha cria uma campanha. Produto,
 // regra geral, referência múltipla e nome de lista não criam novas campanhas.
-const codigosEscopo=s=>[...new Set(String(s||'').toUpperCase().match(/\bC\d{2,4}\b/g)||[])];
+const codigosEscopo=s=>[...new Set(String(s||'').toUpperCase().match(/\b[A-Z]{1,12}\d{2,4}\b/g)||[])];
 const escopoComum=s=>!s||/^(geral|gerais|todas?|todos|universal|regras universais)(?:\s*\([^)]*\))?$/i.test(String(s).trim());
 function catalogoCampanhas(docs){
  const m=new Map();
@@ -535,6 +614,46 @@ function catalogoCampanhas(docs){
  return [...m].map(([id,titulo])=>({id,titulo})).sort((a,b)=>a.id.localeCompare(b.id));
 }
 export function listarCampanhas(x){return catalogoCampanhas(documentosValidados(x));}
+
+// Recuperar vínculos históricos sem IA e sem adivinhar equivalências.
+// Um código precisa existir no catálogo da mesma fonte da tese; títulos
+// ambíguos ficam pendentes. Só remover duplicata byte-equivalente em rascunho.
+const chaveTema=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').replace(/[^a-z0-9]+/g,' ').trim();
+export function reconciliarConhecimento(base){
+ const s=normalizar(base),catalogos=new Map(),removidos=new Set(s.documentos_removidos);
+ for(const [doc,k] of Object.entries(s.conhecimento)){
+  if(removidos.has(doc))continue;
+  const cs=catalogoCampanhas({[doc]:k}),map=new Map(cs.map(c=>[c.id,new Set()]));
+  for(const i of k.itens){
+   if(i.categoria!=='campanha'||!map.has(codigoCampanha(i.campanha))||codigosEscopo(i.campanha).length>1)continue;
+   const id=codigoCampanha(i.campanha),tema=chaveTema(i.tema);
+   // Só usar o tema quando a fonte literal documenta o cabeçalho/identidade.
+   if(tema&&tema!==chaveTema(id)&&i.evidencias.some(ev=>ev.documento===doc&&codigosEscopo(ev.trecho).includes(id)&&chaveTema(ev.trecho).includes(tema)))map.get(id).add(tema);
+  }catalogos.set(doc,map);
+ }
+ let vinculadas=0,duplicatas=0;const vistos=new Set(),teses=[];
+ for(const t of s.teses){
+  if(t.estado==='P'&&!t.campanha){
+   const possiveis=new Set(),temas=new Set(),titulo=chaveTema(t.titulo),prefixo=codigoCampanha(t.titulo);
+   for(const ev of t.evidencias){const cat=catalogos.get(ev.documento);if(!cat)continue;
+    for(const id of codigosEscopo(ev.trecho))if(cat.has(id)){possiveis.add(id);for(const tema of cat.get(id))if(titulo===tema||titulo.startsWith(tema+' '))temas.add(id);}
+   }
+   const id=possiveis.has(prefixo)?prefixo:temas.size===1?[...temas][0]:possiveis.size===1?[...possiveis][0]:'';
+   if(id){t.campanha=id;vinculadas++;}
+  }
+  const chave=JSON.stringify(t);if(t.estado==='P'&&vistos.has(chave)){duplicatas++;continue;}vistos.add(chave);teses.push(t);
+ }
+ s.teses=teses;return {conteudo:s,vinculadas,duplicatas,semVinculo:teses.filter(t=>!t.campanha).length};
+}
+export function auditoriaConhecimento(base){
+ const s=normalizar(base),docs=Object.entries(s.conhecimento).filter(([id])=>!s.documentos_removidos.includes(id)),campanhas=campanhasPlanejadas(s),oficiais=new Set(listarCampanhas(s).map(c=>c.id));
+ return {documentos:docs.length,itens:docs.reduce((n,[,d])=>n+d.itens.length,0),completos:docs.filter(([id])=>s.processamento.documentos[id]?.completo).length,teses:s.teses.length,semVinculo:s.teses.filter(t=>!t.campanha).length,consolidados:[...Object.values(s.mlv),...Object.values(s.challenger)].filter(b=>b.sintese).length,campanhas:campanhas.map(c=>{
+  const itens=docs.flatMap(([,d])=>d.itens.filter(i=>!escopoComum(i.campanha)&&codigoCampanha(i.campanha)===c.id&&codigosEscopo(i.campanha).length<=1));
+  const categorias=[...new Set(itens.map(i=>i.categoria))],ts=s.teses.filter(t=>codigoCampanha(t.campanha)===c.id);
+  return {...c,itens:itens.length,categorias,teses:ts.length,tesesCompletas:ts.filter(t=>t.etapas.every(Boolean)&&t.coreografia.every(Boolean)).length,validada:oficiais.has(c.id),lacunas:['oferta','icp','persona','pesquisa','mensagem','post'].filter(k=>!categorias.includes(k))};
+ })};
+}
+
 export function selecionarFontesCampanha(x,alvo){
  const id=codigoCampanha(alvo),docs=documentosValidados(x),catalogo=new Set(catalogoCampanhas(docs).map(c=>c.id));
  const selecionados=i=>escopoComum(i.campanha)||codigoCampanha(i.campanha)===id||codigosEscopo(i.campanha).includes(id);
@@ -552,7 +671,7 @@ export function prepararContextoCampanha(base,alvo){
   for(const p of paragrafos(i.texto)){const a=referencias.get(p)||[];a.push(ref);referencias.set(p,a);}
   return {ref,categoria:i.categoria,tema:i.tema,campanha:i.campanha,codigo:i.codigo,texto:i.texto,tipo:i.tipo,...(i.expressao&&!i.texto.includes(i.expressao)?{expressao:i.expressao}:{}),...(i.destinos.length?{destinos:i.destinos}:{})};
  };
- const documentos=fontes.map((d,j)=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.map((i,k)=>compacto(i,'d'+j+':i'+k)),contexto_nao_classificado:d.contexto_nao_classificado.map((i,k)=>compacto(i,'d'+j+':c'+k))}));
+ const documentos=fontes.map((d,j)=>({titulo:d.titulo,tipo:d.tipo,itens:d.itens.map((i,k)=>compacto(i,'d'+j+':i'+k)),contexto_nao_classificado:[],itens_sem_escopo_a_revisar:d.contexto_nao_classificado.length}));
  const blocos={};
  for(const g of ['mlv','challenger']){
   blocos[g]={};
@@ -568,27 +687,27 @@ export function prepararContextoCampanha(base,alvo){
    blocos[g][k]={texto:residual.join('\n\n'),tipo:b.tipo,estado:b.estado,pendencia:b.pendencia,referencias:[...refs],paragrafos_de_outros_escopos:outros};
   }
  }
- return {estrategia:{...blocos,teses:estrategia.teses.filter(t=>!t.campanha||codigoCampanha(t.campanha)===id).map(({evidencias,...t})=>({...t,...(t.cna_simulacao?{cna_calculado:calcularCNA(t.cna_simulacao)}:{})})),radar:estrategia.radar},fontes:documentos};
+ return {estrategia:{...blocos,teses:estrategia.teses.filter(t=>t.campanha?codigoCampanha(t.campanha)===id:!t.evidencias.length||t.evidencias.every(ev=>!codigosEscopo(ev.trecho).some(k=>k!==id))).map(({evidencias,...t})=>({...t,...(t.cna_simulacao?{cna_calculado:calcularCNA(t.cna_simulacao)}:{})})),radar:estrategia.radar},fontes:documentos};
 }
 // Os marcadores são um controle determinístico de cobertura, não um
 // julgamento semântico. Contabiliza cabeçalhos, não simples menções no texto.
 export function secaoDocumento(texto){
- let secao='';for(const line of String(texto||'').split(/\r?\n/)){if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(line.trim()))secao=line.trim();else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(line.trim()))secao='';}return secao;
+ let secao='';for(const line of String(texto||'').split(/\r?\n/)){if(/^[A-Z]{1,12}\d{2,4}(?:\s*\/\s*(?:\d{2}\s*[—–-]|[A-ZÀ-Ü][A-ZÀ-Ü ]+\s*$)|\s+[·—–]\s+)/i.test(line.trim()))secao=line.trim();else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(line.trim()))secao='';}return secao;
 }
 export function marcadoresFonte(texto,secaoAnterior=''){
  const out=new Set();let secao=secaoAnterior;
  for(const line of String(texto||'').split(/\r?\n/)){
- const s=line.trim();if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(s))secao=s;else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(s))secao='';
- const m=s.match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
+ const s=line.trim();if(/^[A-Z]{1,12}\d{2,4}(?:\s*\/\s*(?:\d{2}\s*[—–-]|[A-ZÀ-Ü][A-ZÀ-Ü ]+\s*$)|\s+[·—–]\s+)/i.test(s))secao=s;else if(/^(REGRAS UNIVERSAIS|EXECUÇÃO|MÉTODO CHALLENGER|CONTRATO DE RETORNO)\s*\/|^BLOCO\s+\d+/i.test(s))secao='';
+ const m=s.match(/^([A-Z]{1,12}\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO|P0[1-5]|MSG-(?:LIKE|CONECTA|0[1-5]))|MASTER[- ]0[1-9])\s*(?:[|—:–]|$)/i);
  if(m)out.add(m[1].toUpperCase().replace(/^MASTER /,'MASTER-'));
- const msg=s.match(/^MSG-(LIKE|CONECTA|0[1-5])$/i);if(msg&&/^C\d{2,4}\s*\/\s*04\b/i.test(secao))out.add(codigoCampanha(secao)+'-MSG-'+msg[1].toUpperCase());
+ const msg=s.match(/^MSG-(LIKE|CONECTA|0[1-5])$/i);if(msg&&/^[A-Z]{1,12}\d{2,4}\s*\/\s*(?:04\b|LINKEDIN\b)/i.test(secao))out.add(codigoCampanha(secao)+'-MSG-'+msg[1].toUpperCase());
  }return [...out];
 }
 // O cabeçalho pode estar na unidade anterior. A passagem atual continua
 // sustentando o conteúdo; o cabeçalho anterior fornece somente o vínculo.
 function ultimoMarcador(prefixo,secao){
  const recorte=String(prefixo||'').slice(-1600),linhas=recorte.split(/\r?\n/);
- let ultimo='';for(const l of linhas){if(/^C\d{2,4}\s*\/\s*\d{2}\s*[—–-]/i.test(l.trim())){secao=l.trim();ultimo='';}
+ let ultimo='';for(const l of linhas){if(/^[A-Z]{1,12}\d{2,4}(?:\s*\/\s*(?:\d{2}\s*[—–-]|[A-ZÀ-Ü][A-ZÀ-Ü ]+\s*$)|\s+[·—–]\s+)/i.test(l.trim())){secao=l.trim();ultimo='';}
  const m=marcadoresFonte(l,secao);if(m.length)ultimo=m.at(-1);}
  return ultimo;
 }
@@ -612,13 +731,13 @@ export function reconciliarDocumento(base,id,texto){
   if(u.estado!=='pendente'||!/^CODIGO_SEM_FONTE \(itens\[\d+\]\.codigo\)$/.test(u.justificativa))continue;
   const atual=texto.slice(u.inicio,u.fim),secao=secaoDocumento(texto.slice(0,u.inicio)),anterior=ultimoMarcador(texto.slice(0,u.inicio),secao);
   if(!anterior||!canonico(anterior)||marcadoresFonte(atual,secao).some(k=>!canonico(k)))continue;
-  const curto=anterior.replace(/^C\d{2,4}-/,'');
+  const curto=anterior.replace(/^[A-Z]{1,12}\d{2,4}-/,'');
   const candidatos=d.itens.filter(i=>!i.codigo&&i.evidencias.some(ev=>ev.documento===id&&ev.trecho.length>=30&&atual.includes(ev.trecho))&&(
     queries.has(anterior)?i.categoria==='pesquisa'&&atual.includes(queries.get(anterior))&&i.texto.includes(queries.get(anterior)):
     i.categoria==='mensagem'&&(i.tema+' '+i.texto).toUpperCase().includes(curto)
   ));
   if(!candidatos.length)continue;
-  for(const i of candidatos){i.referencias=[...new Set([...i.referencias,anterior])];i.campanha=anterior.match(/^(C\d{2,4})-/)?.[1]||i.campanha;}
+  for(const i of candidatos){i.referencias=[...new Set([...i.referencias,anterior])];i.campanha=anterior.match(/^([A-Z]{1,12}\d{2,4})-/)?.[1]||i.campanha;}
   u.estado='extraida';u.justificativa='Continuação do cabeçalho '+anterior+' comprovada no original; conteúdo e marcadores preservados.';
   eventos.push({codigo:'CONTINUACAO_RECONCILIADA',inicio:u.inicio,fim:u.fim,detalhe:anterior});
  }
@@ -631,7 +750,7 @@ export function reconciliarDocumento(base,id,texto){
   for(const ev of parcial.evidencias){
    if(ev.documento!==id){valido=false;break;}
    const pos=texto.indexOf(ev.trecho);if(pos<0||texto.indexOf(ev.trecho,pos+1)>=0){valido=false;break;}
-   const codigo=codigoCampanha(secaoDocumento(texto.slice(0,pos)));if(!/^C\d{2,4}$/.test(codigo)){valido=false;break;}escopos.push(codigo);
+   const codigo=codigoCampanha(secaoDocumento(texto.slice(0,pos)));if(!/^[A-Z]{1,12}\d{2,4}$/.test(codigo)){valido=false;break;}escopos.push(codigo);
   }
   const ids=[...new Set(escopos)];if(!valido||ids.length!==1)continue;
   const matches=s.teses.filter(t=>t.campanha===ids[0]&&t.estado==='P'&&t.etapas.filter(Boolean).length===9);
@@ -665,7 +784,7 @@ export function reconciliarDocumento(base,id,texto){
 }
 export function pesquisasLiterais(texto){
  const linhas=String(texto||'').split(/\r?\n/),out=[];for(let j=0;j<linhas.length-1;j++){
- const m=linhas[j].trim().match(/^(C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|\s*(.+)$/i);if(!m)continue;
+ const m=linhas[j].trim().match(/^([A-Z]{1,12}\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|\s*(.+)$/i);if(!m)continue;
  const expressao=linhas[j+1].trim();if(!expressao.startsWith('(')||!expressao.includes('"')||expressao.length>12000)continue;
  out.push({codigo:m[1].toUpperCase().replace(/^MASTER /,'MASTER-'),tema:m[2],expressao});
  }return out;
@@ -717,7 +836,7 @@ export function preservarDiretrizesCampanha(x,fontes,alvo){
    if(chaves.length!==1)continue;
    codigo=chaves[0];
   }
-  const m=codigo.match(/^(?:(C\d{2,4})-)?(MSG-(?:LIKE|CONECTA|0[1-5])|(?:POST-|P)0[1-5])$/);
+  const m=codigo.match(/^(?:([A-Z]{1,12}\d{2,4})-)?(MSG-(?:LIKE|CONECTA|0[1-5])|(?:POST-|P)0[1-5])$/);
   if(!m||(m[1]&&m[1]!==id)||(!m[1]&&escopo&&!escopoComum(escopo)&&codigoCampanha(escopo)!==id))continue;
   const chave=m[2].startsWith('MSG-')?m[2]:m[2].replace(/^P(?:OST-)?/,'POST-');
   if((i.categoria==='mensagem'&&!MSG_IDS.includes(chave))||(i.categoria==='post'&&!POST_IDS.includes(chave)))continue;
@@ -789,7 +908,7 @@ export function trechosEstrategicos(texto,inicio=0,fim=texto.length,max=4000){
    let quebra=texto.lastIndexOf('\n',q-1);
    while(quebra>=p+Math.floor(max/2)){
     const anterior=texto.slice(texto.lastIndexOf('\n',quebra-1)+1,quebra).trim();
-    if(!/^(?:C\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|/i.test(anterior)&&!/^MSG-(?:LIKE|CONECTA|0[1-5])$/i.test(anterior)){q=quebra+1;break;}
+    if(!/^(?:[A-Z]{1,12}\d{2,4}-(?:A\d*|B\d*|C\d*|APOIO)|MASTER[- ]0[1-9])\s*\|/i.test(anterior)&&!/^MSG-(?:LIKE|CONECTA|0[1-5])$/i.test(anterior)){q=quebra+1;break;}
     quebra=texto.lastIndexOf('\n',quebra-1);
    }
    if(/[\uD800-\uDBFF]/.test(texto[q-1]))q--;
@@ -852,7 +971,7 @@ export function normalizar(x){
  ...(t?.cna_simulacao&&typeof t.cna_simulacao==='object'?{cna_simulacao:normalizarCNA(t.cna_simulacao)}:{}),
  estado:ESTADOS.includes(t?.estado)?t.estado:'P'})).filter(t=>t.titulo):[],
  radar:{termos:str(x.radar?.termos,250),automatico:x.radar?.automatico===true},
- processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos)};
+ processamento:normalizarProcessamento(x.processamento),conhecimento:normalizarConhecimento(x.conhecimento),documentos_removidos:normalizarRemovidos(x.documentos_removidos),...(Object.keys(obj(x.sinteses_parciais)).length?{sinteses_parciais:normalizarSintesesParciais(x.sinteses_parciais)}:{})};
 }
 export function aplicarProposta(base, proposta, documento, textoFonte){
  const out=normalizar(base),p=normalizar(proposta),alteracoes=[];
@@ -884,7 +1003,7 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
 }
 export function contextoAprovado(x){
  const s=normalizar(x);for(const g of ['mlv','challenger'])for(const k of Object.keys(s[g]))if(!['A','AJ'].includes(s[g][k].estado))s[g][k]=normalizarCampo(null);
- s.teses=s.teses.filter(t=>['A','AJ'].includes(t.estado));s.conhecimento=documentosValidados(x);return s;
+ s.teses=s.teses.filter(t=>['A','AJ'].includes(t.estado));s.conhecimento=documentosValidados(x);delete s.sinteses_parciais;return s;
 }
 export function divisaoTexto(texto,max=36000){
  if(typeof texto!=='string'||!texto.trim())throw Error('Ata sem texto utilizável.');

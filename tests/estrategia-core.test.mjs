@@ -190,3 +190,47 @@ test('material operacional exige etapa, campanha e briefing aprovado da revisão
 });
 
 test('editorial conta Unicode, espaços, quebras e hashtags distintas; exige padrão aprovado',async()=>{const {normalizarPlanoEditorial,contarPost,validarPostEditorial,registroEditorial,amostraEditorial,metricasEditorial}=await import('../src/estrategia-core.mjs');const texto='Á'.repeat(92)+'\n\n#custos',p={caracteres:101,hashtags:1,largura:1600,altura:2000,formato:'jpeg',imagem_obrigatoria:true,regras:'Voz profissional',fontes:''};assert.equal(contarPost(texto),101);assert.ok(normalizarPlanoEditorial(p));assert.ok(validarPostEditorial(texto,p).ok);assert.equal(validarPostEditorial(texto+' ',p).ok,false);assert.equal(validarPostEditorial(texto,p,[texto]).ok,false);assert.equal(normalizarPlanoEditorial({...p,caracteres:0}),null);const b={id:'b',revisao:1,conteudo:{campanha_id:'C01'}},plano={id:'p',conteudo:{plano:p}},a={tipo:'post',estado:'aprovado',revisao:1,conteudo:{editorial_v:1,editorial_tipo:'post',briefing_id:'b',campanha_id:'C01',plano_id:'p',post_id:'POST-01',texto,revisao_humana:true,auditoria_id:'a'}};assert.ok(registroEditorial(a,b,'p','post'));assert.ok(amostraEditorial(a,b,plano));assert.ok(!amostraEditorial({...a,estado:'rascunho'},b,plano));assert.ok(!amostraEditorial(a,{...b,id:'outro'},plano));assert.equal(metricasEditorial({data:'2026-02-30',impressoes:5}),null);assert.equal(metricasEditorial({data:'2026-12-22',impressoes:0}).impressoes,0);assert.equal(metricasEditorial({data:'2026-12-22',impressoes:0}).alcance,null);});
+
+
+import {reconciliarConhecimento,auditoriaConhecimento,planejarConsolidacaoProgressiva,prepararConsolidacaoProgressiva,aplicarConsolidacaoProgressiva} from '../src/estrategia-core.mjs';
+test('identidade universal: campanhas de diferentes prefixos, cabeçalhos por canal e escopo explícito',()=>{
+ const x=normalizar({conhecimento:{d:{validado:true,itens:[{categoria:'campanha',campanha:'EDU01',tema:'Matrículas',texto:'EDU01 · Matrículas',evidencias:[{documento:'d',trecho:'EDU01 · Matrículas'}]},{categoria:'campanha',campanha:'SAU02',tema:'Agenda',texto:'SAU02 · Agenda',evidencias:[{documento:'d',trecho:'SAU02 · Agenda'}]},{categoria:'campanha',campanha:'EDU01 / SAU02',texto:'Referência múltipla'},{categoria:'regra',campanha:'Geral',texto:'Parar na resposta'},{categoria:'mensagem',campanha:'VAR01',texto:'Outro mercado'}]}}});
+ assert.equal(codigoCampanha('EDU01 · Matrículas'),'EDU01');assert.equal(codigoCampanha('sau02 / LINKEDIN'),'SAU02');assert.equal(codigoCampanha('ABC123 — teste'),'ABC123');
+ assert.deepEqual(listarCampanhas(x).map(c=>c.id),['EDU01','SAU02']);
+ assert.equal(secaoDocumento('EDU01  /  LINKEDIN\nMSG-01\nTexto'),'EDU01  /  LINKEDIN');
+ assert.deepEqual(coberturaFonte('MSG-01\nTexto',[{codigo:'EDU01-MSG-01'}],'EDU01 / LINKEDIN').ausentes,[]);
+ assert.ok(!selecionarFontesCampanha(x,'EDU01')[0].itens.some(i=>i.campanha==='VAR01'));
+});
+test('recuperação sem IA usa fonte da mesma campanha, preserva ambiguidade, aprovação e conteúdo',()=>{
+ const item=(id,tema)=>({categoria:'campanha',campanha:id,tema,texto:id+' · '+tema,evidencias:[{documento:'d',trecho:id+' · '+tema}]});
+ const tese=(titulo,trecho,estado='P')=>({titulo,estado,evidencias:[{documento:'d',trecho}]});
+ const x=normalizar({conhecimento:{d:{itens:[item('EDU01','Matrículas'),item('EDU02','Redes e franquias')]}},teses:[tese('EDU01 — Matrículas','EDU01 e EDU02'),tese('Redes e franquias: crescer','EDU01 EDU02'),tese('Ambígua','EDU01 EDU02'),tese('Aprovada','EDU01','A'),tese('Matrículas','EDU01'),tese('Matrículas','EDU01')]});
+ const before=JSON.stringify(x.conhecimento),r=reconciliarConhecimento(x);
+ assert.deepEqual(r.conteudo.teses.map(t=>t.campanha),['EDU01','EDU02','','','EDU01']);
+ assert.equal(r.duplicatas,1);assert.equal(r.conteudo.teses[3].estado,'A');assert.equal(JSON.stringify(r.conteudo.conhecimento),before);
+ assert.equal(reconciliarConhecimento(r.conteudo).vinculadas,0);
+ assert.equal(auditoriaConhecimento(r.conteudo).campanhas.length,2);
+});
+test('síntese hierárquica cobre contexto grande, salva cada etapa e retoma sem reprocessar fontes',()=>{
+ const itens=Array.from({length:230},(_,i)=>({categoria:'fato',tema:'Tema '+i,campanha:'EDU01',texto:('Contexto comercial específico '+i+' ').repeat(55),tipo:'fato',destinos:['challenger:05'],evidencias:[{documento:'d',trecho:'Fonte '+i}]}));
+ let b=normalizar({conhecimento:{d:{titulo:'Manual',itens}}});const destino='challenger:05',antes=JSON.stringify(b.conhecimento),p0=planejarConsolidacaoProgressiva(b,[destino]);
+ assert.ok(p0.lotes.length>3);let quantidade=0;
+ while(planejarConsolidacaoProgressiva(b,[destino]).lotes.length){
+  const p=prepararConsolidacaoProgressiva(b,[destino]),ids=p.blocos[0].itens.map(i=>i.id);
+  assert.ok(JSON.stringify(p.blocos).length<80000);
+  const raw={blocos:[{destino,texto:'Contexto específico por segmento e função.',tipo:'fato',pendencia:'',origens:ids,irrelevantes:[]}]};
+  if(!quantidade){const falha=aplicarConsolidacaoProgressiva(b,p,{blocos:[{...raw.blocos[0],origens:ids.slice(1)}]});assert.equal(falha.checkpoints.length,0);assert.equal(falha.pendencias.length,1);}
+  const r=aplicarConsolidacaoProgressiva(b,p,raw);assert.equal(r.pendencias.length,0);
+  b=normalizar(JSON.parse(JSON.stringify(r.conteudo)));quantidade++;assert.ok(quantidade<=p0.lotes.length);
+ }
+ assert.equal(quantidade,p0.lotes.length);assert.equal(JSON.stringify(b.conhecimento),antes);
+ assert.equal(b.challenger['05'].estado,'P');assert.equal(b.challenger['05'].cobertura_sintese.origens.length,itens.length);assert.ok(!b.sinteses_parciais);
+});
+test('checkpoint deixa de ser reutilizado quando fonte muda; estratégia oficial não é sobrescrita',()=>{
+ const itens=Array.from({length:80},(_,i)=>({categoria:'fato',texto:'Fonte específica '+i,tipo:'fato',destinos:['mlv:01'],evidencias:[{documento:'d',trecho:'Fonte específica '+i}]}));
+ let b=normalizar({conhecimento:{d:{itens}}});const p=prepararConsolidacaoProgressiva(b,['mlv:01']);
+ const r=aplicarConsolidacaoProgressiva(b,p,{blocos:[{destino:'mlv:01',texto:'Mercado específico.',tipo:'fato',pendencia:'',origens:p.blocos[0].itens.map(i=>i.id),irrelevantes:[]}]});b=r.conteudo;
+ assert.equal(prepararConsolidacaoProgressiva(b,['mlv:01']).no.id,'p0_1');b.conhecimento.d.itens[0].texto='Informação revisada';
+ assert.equal(prepararConsolidacaoProgressiva(b,['mlv:01']).no.id,'p0_0');
+ b.mlv['01'].texto='Aprovado';b.mlv['01'].estado='A';assert.equal(planejarConsolidacaoProgressiva(b,['mlv:01']).lotes.length,0);
+});
