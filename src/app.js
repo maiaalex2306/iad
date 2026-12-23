@@ -655,7 +655,7 @@
     root.dataset.escopo=escopo;
     const valido=()=>root.isConnected&&location.hash==='#/estrategia'&&escopoEstrategia()===escopo;
     const pendente=moduloEstrategia||(moduloEstrategia=import(new URL('src/estrategia-view.mjs',document.baseURI).href).catch(e=>{moduloEstrategia=null;throw e;}));
-    pendente.then(m=>{if(valido())return m.mountEstrategia({root,nuvem:global.IADNuvem,usuario:A.atual(),valido,lerDocumentos:()=>carregarOpcional('IADDocumentos','documentos.js')});})
+    pendente.then(m=>{if(valido())return m.mountEstrategia({root,nuvem:global.IADNuvem,usuario:A.atual(),valido,registrarAtividade:()=>{if(valido())houveAcao();},lerDocumentos:()=>carregarOpcional('IADDocumentos','documentos.js')});})
       .catch(()=>{if(valido())root.textContent='Não foi possível abrir a estratégia. Recarregue a página. Nenhuma carteira foi alterada.';});
   }
   let moduloInteligencia = null;
@@ -1198,7 +1198,8 @@
      numa máquina de sala de reunião.
 
      O que conta como ação: clicar, digitar, rolar, tocar na tela, e voltar
-     para a aba. MOVER O MOUSE NÃO CONTA, de propósito: um mouse encostado numa
+     para a aba, além de respostas reais da IA e gravações confirmadas da estratégia.
+     O relógio visual e as chamadas pendentes não contam. MOVER O MOUSE NÃO CONTA, de propósito: um mouse encostado numa
      mesa que treme mantém a sessão viva para sempre, e aí o recurso existe no
      código e não existe na prática.
 

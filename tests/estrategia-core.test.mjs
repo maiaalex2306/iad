@@ -285,3 +285,20 @@ test('referência cruzada literal não se torna segunda prioridade no mesmo segm
  assert.deepEqual(prepararPrioridades(b).referencias_cruzadas,[['EDU01','EDU02']]);
  b.portfolio.segmentos[0].campanhas.pop();assert.equal(validarPortfolio(b).ok,true);
 });
+
+// Exercita o relógio real do app com tempo controlado, sem provedor nem navegador.
+import {readFileSync as lerArquivoOcio} from 'node:fs';
+import {runInNewContext as executarOcio} from 'node:vm';
+test('inatividade: progresso real prolonga sessão; 20 minutos sem progresso encerram',()=>{
+ const app=lerArquivoOcio(new URL('../src/app.js',import.meta.url),'utf8');
+ const trecho=app.slice(app.indexOf('  const MINUTOS_ATE_SAIR ='),app.indexOf('  function mostrarContagem()'));
+ let agora=0,saidas=0,avisos=0;const ctx={Date:{now:()=>agora},A:{atual:()=>({id:'gestor'})},sairPorOcio:()=>{saidas++;},mostrarContagem:()=>{avisos++;}};
+ executarOcio(trecho+'\nthis.atividade=houveAcao;this.vigiar=vigiarOcio;',ctx);
+ for(let i=1;i<=12;i++){agora=i*10*60000;ctx.atividade();ctx.vigiar();assert.equal(saidas,0);}
+ agora+=19*60000;ctx.vigiar();assert.equal(saidas,0);assert.equal(avisos,1);
+ agora+=60000;ctx.vigiar();assert.equal(saidas,1);
+ assert.match(app,/registrarAtividade:\(\)=>\{if\(valido\(\)\)houveAcao\(\);\}/);
+ const view=lerArquivoOcio(new URL('../src/estrategia-view.mjs',import.meta.url),'utf8');
+ assert.match(view,/await nuvem\.estrategiaIA\(p\);check\(\);registrarAtividade\(\)/);
+ assert.match(view,/state\.oficial=rows\[0\];registrarAtividade\(\)/);
+});
