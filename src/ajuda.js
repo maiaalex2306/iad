@@ -14,29 +14,49 @@
 
   const MARGEM = 8;
   let balao = null;
-  let alvoAtual = null;
+  let alvoAtual = null, ligado = false, fecharTimer = 0, suprimido = null;
+  const ID = 'iad-ajuda-contextual';
+  const cancelarFechar = () => { if (fecharTimer) global.clearTimeout(fecharTimer); fecharTimer = 0; };
 
   function criar() {
     if (balao) return balao;
     balao = document.createElement('div');
     balao.className = 'balao-ajuda';
     balao.setAttribute('role', 'tooltip');
+    balao.id = ID;
+    balao.setAttribute('aria-hidden','true');
     document.body.appendChild(balao);
+    balao.addEventListener('pointerenter', cancelarFechar);
+    balao.addEventListener('pointerleave', function(e){if (!alvoAtual?.contains(e.relatedTarget)) agendarFechar();});
     return balao;
   }
 
   function esconder() {
+    cancelarFechar();
+    if (alvoAtual) {
+      const ids=(alvoAtual.getAttribute('aria-describedby')||'').split(/\s+/).filter(x=>x&&x!==ID);
+      if(ids.length)alvoAtual.setAttribute('aria-describedby',ids.join(' '));else alvoAtual.removeAttribute('aria-describedby');
+    }
     alvoAtual = null;
-    if (balao) balao.classList.remove('visivel');
+    if (balao) {balao.classList.remove('visivel');balao.setAttribute('aria-hidden','true');}
+  }
+  function agendarFechar(){
+    cancelarFechar();fecharTimer=global.setTimeout(()=>{if(alvoAtual?.matches(':focus-within'))return;esconder();},180);
   }
 
   function mostrar(el) {
     const texto = el.getAttribute('data-ajuda');
-    if (!texto) return;
+    if (!texto || !el.isConnected || el===suprimido) return;
+    if (alvoAtual!==el) esconder();else cancelarFechar();
     alvoAtual = el;
 
     const b = criar();
-    const esc = global.IADUI.esc;
+    // Native modal dialogs have their own top layer; keep help inside the
+    // currently open dialog when required, otherwise attach to the body.
+    const dialog=el.closest('dialog[open]');const parent=dialog||document.body;
+    if(b.parentNode!==parent)parent.appendChild(b);
+    const esc = function(value){const n=document.createElement('span');n.textContent=String(value??'');return n.innerHTML;};
+    const descritos=new Set((el.getAttribute('aria-describedby')||'').split(/\s+/).filter(Boolean));descritos.add(ID);el.setAttribute('aria-describedby',[...descritos].join(' '));
     const titulo = el.getAttribute('data-ajuda-titulo');
 
     /* Havia dois balões no app: este, flutuante, e um segundo escrito dentro
@@ -49,7 +69,7 @@
        contiver o caractere, e esse dia sempre chega. */
     let linhas = [];
     const bruto = el.getAttribute('data-ajuda-linhas');
-    if (bruto) { try { linhas = JSON.parse(bruto) || []; } catch (e) { linhas = []; } }
+    if (bruto) { try { const parsed=JSON.parse(bruto);linhas=Array.isArray(parsed)?parsed.filter(l=>Array.isArray(l)):[]; } catch (e) { linhas = []; } }
 
     const alerta = el.getAttribute('data-ajuda-alerta');
 
@@ -66,7 +86,9 @@
     b.style.top = '0px';
     b.style.maxHeight = '';
     b.style.overflowY = '';
+    b.style.maxWidth = '';
     b.classList.add('visivel');
+    b.setAttribute('aria-hidden','false');
 
     const r = el.getBoundingClientRect();
     const cx = b.offsetWidth, cy = b.offsetHeight;
@@ -114,9 +136,10 @@
        inteira menos as margens, quando é lateral. Em qualquer dos casos o
        balão passa a CABER onde foi posto, e o encosto abaixo não tem como
        trazê-lo de volta por cima do elemento. */
+    if(vao.eixo==='x'&&cx>vao.cabe)b.style.maxWidth=Math.max(1,vao.cabe)+'px';
     const teto = vao.eixo === 'y' ? vao.cabe : altura - 2 * MARGEM;
-    if (cy > teto) {
-      b.style.maxHeight = Math.max(48, teto) + 'px';
+    if (b.offsetHeight > teto) {
+      b.style.maxHeight = Math.max(1, teto) + 'px';
       b.style.overflowY = 'auto';
     }
 
@@ -133,29 +156,30 @@
     const presoY = function (v) { return Math.min(Math.max(MARGEM, v), Math.max(MARGEM, altura - ch - MARGEM)); };
     if (vao.eixo === 'y') { x = presoX(x); } else { y = presoY(y); }
 
-    b.style.left = Math.round(x + global.scrollX) + 'px';
-    b.style.top = Math.round(y + global.scrollY) + 'px';
+    b.style.left = Math.round(x) + 'px';
+    b.style.top = Math.round(y) + 'px';
   }
 
   function ligar() {
-    /* Delegação: vale para o que já está na tela e para o que for redesenhado,
-       que neste app é a tela inteira a cada ação. */
-    document.addEventListener('mouseover', function (e) {
-      const el = e.target.closest ? e.target.closest('[data-ajuda]') : null;
-      if (el === alvoAtual) return;
-      if (el) mostrar(el); else esconder();
+    if(ligado)return;ligado=true;
+    const alvo=n=>n?.closest?.('[data-ajuda]')||null;
+    document.addEventListener('pointerover', function(e){
+      if(balao?.contains(e.target)){cancelarFechar();return;}
+      const el=alvo(e.target);
+      if(suprimido&&el!==suprimido)suprimido=null;
+      if(el===alvoAtual){cancelarFechar();return;}
+      if(el)mostrar(el);else if(alvoAtual)agendarFechar();
     });
-    document.addEventListener('focusin', function (e) {
-      const el = e.target.closest ? e.target.closest('[data-ajuda]') : null;
-      if (el) mostrar(el);
+    document.addEventListener('pointerout',function(e){
+      if(!alvoAtual||!alvoAtual.contains(e.target)||alvoAtual.contains(e.relatedTarget)||balao?.contains(e.relatedTarget))return;
+      if(suprimido===alvoAtual)suprimido=null;agendarFechar();
     });
-    document.addEventListener('focusout', esconder);
-    document.addEventListener('click', esconder);
-    /* Sem esconder ao rolar: a posição é gravada em coordenadas do documento,
-       então o balão acompanha o elemento. Esconder ali apagava a ajuda de quem
-       rolava a página para chegar até o botão — que é como se chega à maioria
-       deles. Redimensionar muda o layout, aí sim o cálculo perde a validade. */
-    global.addEventListener('resize', esconder);
+    document.addEventListener('focusin', function(e){const el=alvo(e.target);if(el){suprimido=null;mostrar(el);}else if(!balao?.contains(e.target))esconder();});
+    document.addEventListener('focusout',function(e){if(alvoAtual?.contains(e.target)&&!alvoAtual.contains(e.relatedTarget)&&!balao?.contains(e.relatedTarget))esconder();});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape'&&alvoAtual){suprimido=alvoAtual;esconder();}});
+    document.addEventListener('click',function(e){if(balao?.contains(e.target))return;suprimido=alvoAtual;esconder();});
+    document.addEventListener('scroll',function(e){if(balao?.contains(e.target))return;if(alvoAtual){if(alvoAtual.isConnected)mostrar(alvoAtual);else esconder();}},true);
+    global.addEventListener('resize',()=>{if(alvoAtual?.isConnected)mostrar(alvoAtual);else esconder();});
   }
 
   global.IADAjuda = { ligar: ligar, esconder: esconder };

@@ -27,6 +27,7 @@ try{
 b=await chromium.launch({headless:true});
 const p=await b.newPage({acceptDownloads:true});const errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('http://127.0.0.1:'+server.address().port);
 await p.addScriptTag({url:'/src/documentos.js'});
+await p.addScriptTag({url:'/src/ajuda.js'});await p.evaluate(()=>{IADAjuda.ligar();IADAjuda.ligar();});
 await p.evaluate(async()=>{
 const {mountEstrategia}=await import('/src/estrategia-view.mjs');const {normalizar,converterLeituraDocumental,unidadesLeitura,aplicarProposta,incorporarConhecimento,prepararConsolidacao,aplicarConsolidacao,validarPropostaSeis}=await import('/src/estrategia-core.mjs');
 window.db={documentos:[],revisoes:[],acoes:[],monitor:[],anexos:[]};window.byok=true;window.iaChamadas=0;window.qaLeiturasRevisao=0;window.qaExtracoes=0;
@@ -53,8 +54,9 @@ await p.getByText('Versão oficial aprovada e gravada.').waitFor();
 assert.equal(await p.locator('img').count(),0);
 await p.getByRole('button',{name:'Central de criação'}).click();
 await p.getByRole('heading',{name:'Sugestão de roteiro — LinkedIn'}).waitFor();
-assert.equal(await p.locator('.es-flow button').count(),8);assert.equal(await p.getByRole('button',{name:'Gerar todas as campanhas',exact:true}).count(),0);
-await p.getByRole('button',{name:'04 · Classificar e aprovar A/B/C',exact:true}).click();
+assert.equal(await p.locator('.es-flow button').count(),4);assert.equal(await p.getByRole('button',{name:'Gerar todas as campanhas',exact:true}).count(),0);
+await p.getByRole('button',{name:'02 · Preparação da Planilha de Leads',exact:true}).click();
+await p.getByRole('button',{name:'Classificar e aprovar A/B/C',exact:true}).click();
 await p.getByRole('heading',{name:'O que falta para continuar',exact:true}).waitFor();assert.ok(await p.getByRole('button',{name:/Revisar e aprovar estratégia|Revisar e aprovar campanha|Gerar campanha|Configurar IA da empresa|Usar campanha aprovada|Revisar documentos/}).count());
 for(const [value,label] of [['telefone','Telefonemas'],['email','E-mails'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']]){await p.getByLabel('Canal / material',{exact:true}).selectOption(value);await p.getByRole('heading',{name:'Sugestão de roteiro — '+label}).waitFor();assert.ok(await p.locator('.es-flow button').count()>=5);}
 await p.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
@@ -272,11 +274,19 @@ for(const width of [1366,1024,390]){
 }
 await p.setViewportSize({width:1366,height:850});
 console.log('PASS: CSS real, nomes de documentos legíveis, checkboxes dimensionados, sem sobreposição/overflow em 1366, 1024 e 390 px.');
-// Testa os oito passos da UI, sem gastar créditos ou usar dados pessoais reais.
+// Testa as quatro fases e as oito atividades, sem IA ou dados reais.
 await p.getByRole('button',{name:'Central de criação',exact:true}).click();
 await p.getByRole('button',{name:'Gerar filtros',exact:true}).click();await p.getByRole('heading',{name:'Perfil de empresa e lead buscado',exact:true}).waitFor();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);
-await p.getByRole('button',{name:'02 · Obter os perfis',exact:true}).click();assert.equal(await p.getByLabel('Quantidade de perfis efetivamente coletados').count(),0);assert.equal(await p.getByRole('button',{name:'Registrar coleta',exact:true}).count(),0);await p.getByRole('button',{name:'Importar meu CSV',exact:true}).waitFor();
-await p.getByRole('button',{name:'Importar meu CSV',exact:true}).click();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);for(const titulo of ['04 · Classificar e aprovar A/B/C','05 · Gerar LIKE, conexão e M1 a M5','06 · Auditar e aprovar mensagens','07 · Preparar planilha de produção','08 · Importar resultados e melhorar']){await p.getByRole('button',{name:titulo,exact:true}).click();await p.getByRole('heading',{name:'O que falta para continuar',exact:true}).waitFor();assert.equal(await p.getByRole('button',{name:/Revisar e aprovar estratégia|Revisar e aprovar campanha|Gerar campanha|Configurar IA da empresa|Usar campanha aprovada|Revisar documentos/}).count(),1);}await p.getByRole('button',{name:'03 · Baixar e importar a base CSV',exact:true}).click();
+await p.getByRole('button',{name:'Obter os perfis',exact:true}).click();assert.equal(await p.getByLabel('Quantidade de perfis efetivamente coletados').count(),0);assert.equal(await p.getByRole('button',{name:'Registrar coleta',exact:true}).count(),0);await p.getByRole('button',{name:'Importar meu CSV',exact:true}).waitFor();
+await p.getByRole('button',{name:'Importar meu CSV',exact:true}).click();assert.equal(await p.getByRole('link',{name:'Abrir LinkLeads',exact:true}).count(),0);for(const [fase,titulo] of [['02 · Preparação da Planilha de Leads','Classificar e aprovar A/B/C'],['03 · Geração de Conteúdo','Gerar LIKE, conexão e M1 a M5'],['03 · Geração de Conteúdo','Auditar e aprovar mensagens'],['03 · Geração de Conteúdo','Preparar planilha de produção'],['04 · Resultados e Melhoria','Importar resultados e melhorar']]){await p.getByRole('button',{name:fase,exact:true}).click();await p.getByRole('button',{name:titulo,exact:true}).click();await p.getByRole('heading',{name:'O que falta para continuar',exact:true}).waitFor();assert.equal(await p.getByRole('button',{name:/Revisar e aprovar estratégia|Revisar e aprovar campanha|Gerar campanha|Configurar IA da empresa|Usar campanha aprovada|Revisar documentos/}).count(),1);}await p.getByRole('button',{name:'02 · Preparação da Planilha de Leads',exact:true}).click();await p.getByRole('button',{name:'Baixar e importar a base CSV',exact:true}).click();
+// Ajuda real em elementos redesenhados e focados, posicionada fora do alvo.
+const faseQA=p.getByRole('button',{name:'01 · Filtros de Leads e Empresas',exact:true});const tipQA=p.locator('#iad-ajuda-contextual');
+await faseQA.hover();await tipQA.waitFor({state:'visible'});assert.match(await tipQA.innerText(),/Defina o público/);assert.equal(await faseQA.getAttribute('aria-describedby'),'iad-ajuda-contextual');
+const [aRect,tRect]=await Promise.all([faseQA.boundingBox(),tipQA.boundingBox()]);assert.ok(tRect.x+tRect.width<=aRect.x||tRect.x>=aRect.x+aRect.width||tRect.y+tRect.height<=aRect.y||tRect.y>=aRect.y+aRect.height,'Tooltip sobreposto ao alvo');
+await tipQA.hover();await p.waitForTimeout(250);assert.ok(await tipQA.isVisible());await p.keyboard.press('Escape');await tipQA.waitFor({state:'hidden'});
+await p.getByRole('button',{name:'03 · Geração de Conteúdo',exact:true}).focus();await tipQA.waitFor({state:'visible'});assert.match(await tipQA.innerText(),/Crie, revise/);await p.keyboard.press('Escape');
+for(const width of [1366,1024,390]){await p.setViewportSize({width,height:850});const cards=await p.locator('.es-fases-linkedin .es-step').evaluateAll(ns=>ns.map(n=>({w:n.clientWidth,sw:n.scrollWidth,h:n.clientHeight,sh:n.scrollHeight})));assert.equal(cards.length,4);assert.ok(cards.every(x=>x.sw<=x.w+1&&x.sh<=x.h+1),JSON.stringify({width,cards}));}
+await p.setViewportSize({width:1366,height:850});console.log('PASS: quatro fases, oito atividades, tooltip real por hover/foco/Escape e layout responsivo.');
 // Fluxo com Chromium e IndexedDB reais; IA e nuvem simuladas.
 await p.evaluate(async()=>{
  const {montarLote}=await import('/src/estrategia-lote-view.mjs');

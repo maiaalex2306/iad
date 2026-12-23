@@ -73,6 +73,19 @@ const roteiros={
  ]
 };
 export function roteiroCanal(canal){return roteiros[canal]||roteiros.linkedin;}
+// Agrupamento exclusivamente visual. IDs de execução, registros e permissões
+// continuam os mesmos oito, inclusive os saltos vindos dos painéis de lote.
+export const FASES_LINKEDIN=Object.freeze([
+ {titulo:'Filtros de Leads e Empresas',descricao:'Defina o público e obtenha os perfis.',entrega:'Base original de perfis',icone:'search',ids:['pesquisa','perfis']},
+ {titulo:'Preparação da Planilha de Leads',descricao:'Importe, classifique e aprove os leads.',entrega:'Base A/B/C aprovada',icone:'sheet',ids:['download','abc']},
+ {titulo:'Geração de Conteúdo',descricao:'Crie, revise e exporte as mensagens.',entrega:'Planilhas prontas para produção',icone:'message',ids:['mensagens','auditoria','producao']},
+ {titulo:'Resultados e Melhoria',descricao:'Avalie o retorno e aprimore a abordagem.',entrega:'Resultados e recomendações',icone:'chart',ids:['resultados']}
+].map(f=>Object.freeze({...f,ids:Object.freeze(f.ids)})));
+export function fasesRoteiro(canal){
+ const etapas=roteiroCanal(canal);
+ if(canal!=='linkedin')return etapas.map((x,i)=>({titulo:x.titulo,descricao:x.orientacao,entrega:x.entrega,ids:[x.id],indices:[i]}));
+ return FASES_LINKEDIN.map(f=>({...f,indices:f.ids.map(id=>etapas.findIndex(e=>e.id===id))}));
+}
 export function tituloCanal(canal){return CANAIS_CRIACAO.find(x=>x[0]===canal)?.[1]||'LinkedIn';}
 export function acaoMaterialCanal(canal){return ['telefone','multicanal','consulta'].includes(canal)?'consulta':canal;}
 export function promptsRoteiro(campanha,canal){
