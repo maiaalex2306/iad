@@ -634,11 +634,14 @@ export function reconciliarConhecimento(base){
  let vinculadas=0,duplicatas=0;const vistos=new Set(),teses=[];
  for(const t of s.teses){
   if(t.estado==='P'&&!t.campanha){
-   const possiveis=new Set(),temas=new Set(),titulo=chaveTema(t.titulo),prefixo=codigoCampanha(t.titulo);
+   const possiveis=new Set(),temas=new Set(),titulo=chaveTema(t.titulo),tituloCurto=chaveTema(t.titulo.split(/[:—–·]/)[0]),prefixo=codigoCampanha(t.titulo);
    for(const ev of t.evidencias){const cat=catalogos.get(ev.documento);if(!cat)continue;
-    for(const id of codigosEscopo(ev.trecho))if(cat.has(id)){possiveis.add(id);for(const tema of cat.get(id))if(titulo===tema||titulo.startsWith(tema+' '))temas.add(id);}
+    for(const id of codigosEscopo(ev.trecho))if(cat.has(id)){possiveis.add(id);for(const tema of cat.get(id))if(titulo===tema||tituloCurto===tema)temas.add(id);}
    }
-   const id=possiveis.has(prefixo)?prefixo:temas.size===1?[...temas][0]:possiveis.size===1?[...possiveis][0]:'';
+   // Uma referência isolada no fim de uma unidade pode ser o próximo cabeçalho.
+   // Exigir identidade no próprio título ou tema exato comprovado, não mera menção.
+   const noTitulo=codigosEscopo(t.titulo).filter(id=>possiveis.has(id));
+   const id=possiveis.has(prefixo)?prefixo:noTitulo.length===1?noTitulo[0]:temas.size===1?[...temas][0]:'';
    if(id){t.campanha=id;vinculadas++;}
   }
   const chave=JSON.stringify(t);if(t.estado==='P'&&vistos.has(chave)){duplicatas++;continue;}vistos.add(chave);teses.push(t);
@@ -830,10 +833,11 @@ export function preservarDiretrizesCampanha(x,fontes,alvo){
   // conteúdo explicita uma única diretriz e o escopo é a mesma campanha.
   if(continuacao){
    if(!escopo||escopoComum(escopo)||codigoCampanha(escopo)!==id||codigosEscopo(escopo).length>1)continue;
-   if(codigosEscopo(i.texto).some(k=>k!==id))continue;
    const padrao=i.categoria==='mensagem'?/\b(MSG-(?:LIKE|CONECTA|0[1-5]))\b/gi:/\b((?:POST-|P)0[1-5])\b/gi;
    const chaves=[...new Set([...String(i.texto).matchAll(padrao)].map(m=>m[1].toUpperCase().replace(/^P(?:OST-)?/,'POST-')))];
    if(chaves.length!==1)continue;
+   // P01 e POST-01 são marcadores editoriais, não escopo de campanha.
+   if(codigosEscopo(String(i.texto).replace(padrao,'')).some(k=>k!==id))continue;
    codigo=chaves[0];
   }
   const m=codigo.match(/^(?:([A-Z]{1,12}\d{2,4})-)?(MSG-(?:LIKE|CONECTA|0[1-5])|(?:POST-|P)0[1-5])$/);
@@ -992,7 +996,12 @@ export function aplicarProposta(base, proposta, documento, textoFonte){
  // Uma tese existente aprovada não é substituída automaticamente. Sugestões novas ficam pendentes.
  for(const tese of p.teses){
   tese.evidencias=tese.evidencias.filter(e=>e.documento===documento&&textoFonte.includes(e.trecho));
-  const i=out.teses.findIndex(t=>tese.campanha&&t.campanha?tese.campanha===t.campanha:t.titulo.toLowerCase()===tese.titulo.toLowerCase());
+  const compativel=(a,b)=>{
+   // Mesmo identificador não torna teses de personas/decisões diferentes equivalentes.
+   const conflito=(x,y)=>!!x&&!!y&&x!==y;
+   return !['oferta','segmento','persona','decisao'].some(k=>conflito(a[k],b[k]))&&!['etapas','coreografia'].some(k=>a[k].some((x,j)=>conflito(x,b[k][j])))&&!Object.keys(a.mapa).some(k=>conflito(a.mapa[k],b.mapa[k]));
+  };
+  const i=out.teses.findIndex(t=>t.estado==='P'&&(tese.campanha&&t.campanha?codigoCampanha(tese.campanha)===codigoCampanha(t.campanha):!tese.campanha&&!t.campanha&&t.titulo.toLowerCase()===tese.titulo.toLowerCase())&&compativel(t,tese));
   if(i<0){out.teses.push({...tese,estado:'P'});continue;}
   const old=out.teses[i],novo={...old};for(const k of ['campanha','oferta','segmento','persona','decisao'])if(tese[k])novo[k]=tese[k];
   for(const k of ['etapas','coreografia'])novo[k]=old[k].map((v,j)=>tese[k][j]||v);

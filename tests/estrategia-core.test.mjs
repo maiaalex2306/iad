@@ -234,3 +234,13 @@ test('checkpoint deixa de ser reutilizado quando fonte muda; estratégia oficial
  assert.equal(prepararConsolidacaoProgressiva(b,['mlv:01']).no.id,'p0_0');
  b.mlv['01'].texto='Aprovado';b.mlv['01'].estado='A';assert.equal(planejarConsolidacaoProgressiva(b,['mlv:01']).lotes.length,0);
 });
+
+test('não usa menção ao cabeçalho seguinte para associar uma tese transversal',()=>{
+ const x={conhecimento:{d:{itens:[{categoria:'campanha',campanha:'SAU02',tema:'Capacidade de atendimento',texto:'SAU02 · Capacidade de atendimento',evidencias:[{documento:'d',trecho:'SAU02 · Capacidade de atendimento'}]}]}},teses:[{titulo:'Da conversa ao diagnóstico',evidencias:[{documento:'d',trecho:'Conclusão de outra tese.\nSAU02 / CONTEÚDO'}]}]};
+ assert.equal(reconciliarConhecimento(x).conteudo.teses[0].campanha,'');
+});
+test('teses de mesma campanha com personas ou etapas divergentes não substituem aprovadas',()=>{
+ const a=normalizar({teses:[{campanha:'SAU01',titulo:'Agendamento',persona:'Gestor de operações',estado:'A',etapas:['Fato documentado']}]});
+ const r=aplicarProposta(a,{teses:[{campanha:'SAU01',titulo:'Agendamento',persona:'Diretor comercial',etapas:['Outro fato']}],extracao:{}},'d','texto').conteudo;
+ assert.equal(r.teses.length,2);assert.equal(r.teses[0].estado,'A');assert.equal(r.teses[0].persona,'Gestor de operações');assert.equal(r.teses[1].estado,'P');
+});
