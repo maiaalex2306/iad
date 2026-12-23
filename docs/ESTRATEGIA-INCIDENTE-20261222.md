@@ -1,0 +1,7 @@
+# Estratégia Comercial: recuperação e checkpoints — 22/12/2026
+
+Produção: 63 revisões Irrah persistidas; revisão 63 tinha 1.976.794 bytes de JSONB textual. O PostgreSQL rejeitou 11 INSERTs (constraint iad_estrategia_revisoes_conteudo_check, limite 2.000.000 bytes), depois de respostas da IA. O limite passou a 16.000.000 bytes em produção e foi validado; a revisão 64 real (2.000.774 bytes) confirmou recuperação. A ampliação é limitada e não altera RLS ou originais. Para recuperar rascunho ainda na tela, clicar Tentar salvar, sem reanalisar, antes de recarregar. Não reenviar documentos originais.
+
+O frontend candidato v286.148 elimina seis consultas redundantes após cada checkpoint de extração, usando a representação persistida retornada pelo INSERT; mantém histórico de metadados, revisões imutáveis e salvamento de edições. Pausar após o trecho atual não cancela uma chamada de provedor já em curso, mas salva sua resposta e impede o próximo trecho ou síntese. Falha de gravação interrompe novos consumos e oferece Tentar salvar. A retomada usa planejarLeitura e não reprocessa unidades confirmadas. Nenhuma alteração nos modelos, prompts, tamanho dos trechos ou regras de cobertura.
+
+O volume e custo de chamadas ainda dependem da extensão e densidade dos documentos; a ampliação não é arquitetura ilimitada. Inventário incremental por documento, sem replicar o rascunho integral a cada trecho, é evolução distinta a avaliar com testes de carga.
