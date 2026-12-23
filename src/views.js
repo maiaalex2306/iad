@@ -8516,7 +8516,7 @@
       '</div>' +
       '<ul class="achados">' + linhas + '</ul>' +
       '</div><div class="rodape">' +
-      '<button class="btn ghost" value="cancelar" type="submit">Cancelar</button>' +
+      '<button class="btn ghost" data-cancelar-lh type="button">Cancelar</button>' +
       '<button class="btn" value="ok" type="submit">' + (doLinkLeads ? 'Importar os marcados' : 'Confirmar importação') + '</button>' +
       '</div></form>';
   }
