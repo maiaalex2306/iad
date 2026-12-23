@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 const val=(s,n)=>String(s??'').trim().slice(0,n);
@@ -11,7 +11,7 @@ export function importarLote(texto){
  const header=rows[0].map(s=>String(s).trim());if(header.some(x=>!x)||new Set(header.map(normalizeHeader)).size!==header.length)throw Error('Cabeçalhos vazios ou duplicados. Revise o CSV.');
  const fields=columnsFromCsvHeader(header),leads=[],problemas=[],seen=new Set(),indices=new Map();
  const normalizados=header.map(normalizeHeader);normalizados.forEach((h,j)=>indices.set(h,j));
- const pertinentes=/^(nome|name|fullname|nomecompleto|firstname|lastname|customfirstname|customlastname|originalfirstname|originallastname|currentcompany|currentcompanyposition|locationname|staffcount|staffcountrangestart|staffcountrangeend|cargo|funcao|jobtitle|position|headline|role|empresa|company|companyname|organizacao|account|industry|setor|segmento|localizacao|location|city|cidade|state|estado|country|pais|porte|employees|headcount|tamanhodaempresa|companysize|erp|tecnologia|technology|resumoperfil|about|summary|descricao|evidencia|evidencias|contexto|observacoesprofissionais|website|site|posttexto|postcontent|interacaoreal|interacao|comentariolead|comentariodolead)$/;
+ const pertinentes=/^(nome|name|fullname|nomecompleto|firstname|lastname|customfirstname|customlastname|originalfirstname|originallastname|currentcompany|currentcompanyposition|locationname|staffcount|staffcountrangestart|staffcountrangeend|cargo|funcao|jobtitle|position|headline|role|empresa|company|companyname|organizacao|account|industry|setor|segmento|localizacao|location|city|cidade|state|estado|country|pais|porte|employees|headcount|tamanhodaempresa|companysize|erp|tecnologia|technology|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|descricao|descricaodaempresa|companydescription|experiencia|experience|experiencias|competencias|skills|jobfunction|function|departamento|department|responsabilidades|responsibilities|evidencia|evidencias|contexto|observacoesprofissionais|website|site|posttexto|postcontent|interacaoreal|interacao|comentariolead|comentariodolead)$/;
  const contextoCols=normalizados.flatMap((h,j)=>pertinentes.test(h)?[j]:[]);
  const interacaoIndex=normalizados.findIndex(h=>['interacaoreal','interacao','comentariodolead','comentariolead'].includes(h));
  let invalidos=0,duplicados=0;
@@ -27,15 +27,16 @@ export function importarLote(texto){
   const field=(keys,n)=>{for(const k of keys){const j=indices.get(k);if(j!==undefined&&val(cells[j],n))return val(cells[j],n);}return '';};
   const nome=field(['fullname','nomecompleto','name','nome'],160)||val([field(['customfirstname','originalfirstname','firstname'],80),field(['customlastname','originallastname','lastname'],80)].filter(Boolean).join(' '),160)||read('nome',160);
   const empresa=field(['currentcompany','companyname','empresa','company'],240)||read('empresa',240);
-  const cargo=field(['currentcompanyposition','jobtitle','cargo','position'],240)||read('cargo',240);
-  const contexto=val(contextoCols.map(j=>header[j]+': '+cells[j]).join('\n'),3500);
+  const cargo=field(['currentcompanyposition','jobtitle','cargo','position','funcao','jobfunction','function','role','headline'],240)||read('cargo',240);
+  const primeiro_nome=field(['customfirstname','originalfirstname','firstname','primeironome'],80)||nome.split(/\s+/)[0]||'';
+  const contexto=val(contextoCols.filter(j=>String(cells[j]??'').trim()).map(j=>header[j]+': '+val(cells[j],/^(resumoperfil|resumo|sumario|sumarioprofissional|about|summary|descricao|descricaodaempresa|companydescription)$/.test(normalizados[j])?1800:600)).join('\n'),3500);
   const localizacao=field(['locationname','localizacao','location','cidade','city'],240),setor=field(['industry','setor','segmento'],240),porte=field(['staffcount','employees','companysize','porte','headcount'],120);
-  leads.push({linha,id:String(linha),perfil:found.profile,nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
+  leads.push({linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
 }
 export function entradaLead(r,acao){
- const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:r.contexto,interacao:r.interacao};
+ const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:r.contexto,interacao:r.interacao,...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
  if(acao!=='classificar_lote')Object.assign(item,{classe:r.classificacao?.classe,justificativa:r.classificacao?.justificativa});
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
@@ -204,18 +205,9 @@ export function exemplosParaGeracao(rows,amostra,alvos){
  })}));
 }
 export function verificarRedacao(r){
- const first=String(r.nome||'').trim().split(/\s+/)[0],norm=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim(),out=[];
- for(const m of r.mensagens||[]){
-  if(!/^MSG-0[1-5]$/.test(m.id)||m.estado!=='rascunho')continue;
-  const t=m.texto.trim(),n=[...t].length,avisos=[];
-  if(first&&norm(t).split(/[\s,!:;—-]/)[0]!==norm(first))avisos.push('Conferir primeiro nome no início');
-  if(m.id==='MSG-01'&&!/\b(?:obrigad[ao]|agradeco|agradecid[ao])\b/.test(norm(t)))avisos.push('Conferir agradecimento pela conexão');
-  if(n<250||n>400)avisos.push('Fora da faixa preferencial 250–400 caracteres');
-  if(!/[?]$/.test(t))avisos.push('Conferir CTA final; encerramento pode ser diferente');
-  if(t.split(/\n\s*\n/).some(p=>p.length>180))avisos.push('Conferir parágrafos longos; linhas variam pela largura');
-  if(avisos.length)out.push({id:m.id,caracteres:n,avisos});
- }
- return out;
+ return (r.mensagens||[]).flatMap(m=>{const avisos=problemasRedacaoMensagem(r,m),t=String(m.texto||'').trim(),n=[...t.normalize('NFC').replace(/\r\n?/g,'\n')].length;
+ if(m.estado==='rascunho'&&t.split(/\n\s*\n/).some(p=>p.length>180))avisos.push('Conferir parágrafos longos; linhas variam pela largura');
+ return avisos.length?[{id:m.id,caracteres:n,avisos}]:[];});
 }
 export function assinaturaProducao(meta,rows){
  return JSON.stringify({briefing:meta.briefingId,revisao:meta.revisao,rows:rows.filter(r=>r.aprovacao&&prontoParaProducao(r)).map(r=>({id:r.id,perfil:r.perfil,classe:r.classificacao.classe,mensagens:r.mensagens,aprovacao:r.aprovacao}))});
