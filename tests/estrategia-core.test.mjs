@@ -302,3 +302,66 @@ test('inatividade: progresso real prolonga sessão; 20 minutos sem progresso enc
  assert.match(view,/await nuvem\.estrategiaIA\(p\);check\(\);registrarAtividade\(\)/);
  assert.match(view,/state\.oficial=rows\[0\];registrarAtividade\(\)/);
 });
+
+import {falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,marcadoresFonte} from '../src/estrategia-core.mjs';
+test('sinal técnico não é lacuna comercial e síntese anterior é protegida',()=>{
+ const pendencia='Novas informações no inventário documental; revisar consolidação deste bloco.';
+ assert.equal(estadoEstrategico({estado:'P',texto:'Mercado',pendencia}),'A sintetizar');
+ assert.equal(estadoEstrategico({estado:'P',texto:'Mercado',pendencia,sintese:'acr2:old'}),'Atualização necessária');
+ const base={mlv:{'01':{texto:'Síntese anterior',sintese:'acr2:old',evidencias:[{documento:'d',trecho:'Mercado'}]}}};
+ const x=aplicarProposta(base,{extracao:{},mlv:{'01':{texto:'Nova fonte',evidencias:[{documento:'d',trecho:'Nova fonte'}]}}},'d','Nova fonte').conteudo;
+ assert.equal(x.mlv['01'].texto,'Síntese anterior');assert.equal(x.mlv['01'].sintese,'acr2:old');assert.equal(estadoEstrategico(x.mlv['01']),'Atualização necessária');
+});
+test('pendências independentes não são recusas de autenticação, crédito ou rede',()=>{
+ for(const err of [erroDocumentoPendente('lacuna'),{code:'IA_SINTESE_COBERTURA',status:422},{code:'IA_COBERTURA_INCOMPLETA',status:422}])assert.equal(falhaLocalEstrategia(err),true);
+ for(const err of [{status:401},{status:403},{status:429},{status:502},Error('Sem crédito'),Error('Rede indisponível')])assert.equal(falhaLocalEstrategia(err),false);
+});
+test('aliases de mensagem são cabeçalhos de LinkedIn, não menções gerais',()=>{
+ const texto='EDU01  /  LINKEDIN\nLike / comentário opcional\nConexão\nM1 · Teach\nM2 · Reframe\nEm M1, agradeça.\nEDU02 / EMAIL\nM3 · Impact';
+ assert.deepEqual(marcadoresFonte(texto),['EDU01-MSG-LIKE','EDU01-MSG-CONECTA','EDU01-MSG-01','EDU01-MSG-02']);
+ assert.deepEqual(marcadoresFonte('Em M1, agradeça.\nConexão'),[]);
+});
+test('fonte parcial tem evidências e continua distinta da conclusão integral',()=>{
+ const s=normalizar({conhecimento:{d:{itens:[{texto:'Mercado',destinos:['mlv:01'],evidencias:[{documento:'d',trecho:'Mercado'}]}]}}});
+ assert.deepEqual(fontesBloco(s,'mlv:01'),{itens:1,fontes:1,parciais:1});
+ assert.equal(prepararConsolidacao(s,['mlv:01']).blocos.length,1);
+});
+
+test('reconciliação de aliases não atribui M1 ao convite anterior na mesma unidade',()=>{
+ const prefixo='EDU01 / LINKEDIN\nConexão\n',unidade='Texto do convite de conexão anterior.\nM1 · Teach\nMuito obrigada por aceitar a conexão.\n',texto=prefixo+unidade;
+ const item={categoria:'mensagem',campanha:'EDU01',tema:'Convite de conexão',texto:'Convite de conexão anterior.',evidencias:[{documento:'doc',trecho:unidade.trim()}]};
+ const base=normalizar({conhecimento:{doc:{itens:[item],trechos:[{inicio:0,fim:texto.length,unidades:[{inicio:0,fim:prefixo.length,estado:'extraida'},{inicio:prefixo.length,fim:texto.length,estado:'pendente',justificativa:'CODIGO_SEM_FONTE (itens[0].codigo)'}]}]}}});
+ const errado=reconciliarDocumento(base,'doc',texto);
+ assert.equal(errado.eventos.length,0);assert.equal(errado.conteudo.conhecimento.doc.itens[0].codigo,'');
+ base.conhecimento.doc.itens[0].tema='M1 Teach';base.conhecimento.doc.itens[0].texto='Muito obrigada por aceitar a conexão.';
+ const certo=reconciliarDocumento(base,'doc',texto);
+ assert.equal(certo.eventos.length,1);assert.equal(certo.conteudo.conhecimento.doc.itens[0].codigo,'EDU01-MSG-01');
+});
+
+import {limitarContextoCriacao} from '../src/estrategia-core.mjs';
+test('manual multicanal não transforma texto sem escopo em regra de outra campanha',()=>{
+ const x=normalizar({conhecimento:{d:{tipo:'manual_campanhas',validado:true,itens:[
+ {categoria:'campanha',campanha:'C01',texto:'Campanha um'},{categoria:'campanha',campanha:'C02',texto:'Campanha dois'},
+ {categoria:'mensagem',campanha:'',texto:'Modelo sem vínculo'},{categoria:'regra',campanha:'Geral',texto:'Regra geral validada'},
+ {categoria:'mensagem',campanha:'C01',texto:'Mensagem específica'}
+ ]}}});
+ const f=selecionarFontesCampanha(x,'C01')[0];assert.ok(f.itens.some(i=>i.texto==='Regra geral validada'));assert.ok(f.itens.some(i=>i.texto==='Mensagem específica'));assert.ok(!f.itens.some(i=>i.texto==='Modelo sem vínculo'));assert.ok(f.contexto_nao_classificado.some(i=>i.texto==='Modelo sem vínculo'));
+ assert.ok(!prepararContextoMaterial(x).fontes[0].itens.some(i=>i.campanha==='C02'));
+});
+test('limite do pedido completo mantém textos obrigatórios e referências, sem apagar inventário',()=>{
+ const q='("CFO" OR "Controller")',itens=[
+ {ref:'r1',categoria:'regra',campanha:'',texto:'Regra obrigatória'},
+ {ref:'r2',categoria:'pesquisa',campanha:'C01',codigo:'C01-A',texto:q,expressao:q},
+ {ref:'r3',categoria:'fato',campanha:'',texto:'Fonte citada no bloco'},
+ ...Array.from({length:12},(_,n)=>({ref:'s'+n,categoria:'outro',campanha:'',texto:'Suplemento '+n+' '+ 'x'.repeat(1500)}))];
+ const ctx={estrategia:{mlv:{'01':{texto:'Síntese',referencias:['r3']}},challenger:{}},fontes:[{titulo:'Fonte',itens}]},antes=JSON.stringify(ctx);
+ const r=limitarContextoCriacao(ctx,{campanha:'C01',operacional:{briefing:'y'.repeat(1000)}},6000);
+ assert.ok(JSON.stringify(r).length<=6000);assert.ok(r.contexto_selecionado.suplementares_nao_enviados>0);for(const id of ['r1','r2','r3'])assert.ok(r.fontes[0].itens.some(i=>i.ref===id));
+ assert.equal(r.fontes[0].itens.find(i=>i.ref==='r2').expressao,q);assert.equal(JSON.stringify(ctx),antes);assert.ok(r.fontes[0].itens.every(i=>itens.some(o=>JSON.stringify(o)===JSON.stringify(i))));
+ assert.throws(()=>limitarContextoCriacao(ctx,{campanha:'C01',operacional:{briefing:'y'.repeat(6000)}},6000),/contexto obrigatório/);
+});
+
+test('pesquisa geral codificada permanece obrigatória mesmo quando expressão está dentro do texto',()=>{
+ const query='("CEO" OR "Diretor")';const ctx={estrategia:{mlv:{},challenger:{}},fontes:[{titulo:'Fonte',itens:[{ref:'q',categoria:'pesquisa',campanha:'',codigo:'MASTER-01',texto:query},...Array.from({length:20},(_,n)=>({ref:'f'+n,categoria:'fato',campanha:'',texto:'x'.repeat(1000)}))]}]};
+ const r=limitarContextoCriacao(ctx,{campanha:'C01'},4000);assert.ok(r.fontes[0].itens.some(i=>i.codigo==='MASTER-01'&&i.texto===query));assert.ok(r.contexto_selecionado.suplementares_nao_enviados>0);
+});
