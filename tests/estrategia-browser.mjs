@@ -446,12 +446,12 @@ console.log('PASS: botão inativo sem atualização necessária, ajuda contextua
 await p.getByRole('button',{name:'Visão estratégica',exact:true}).click();
 await p.getByLabel('Consultar segmento',{exact:true}).selectOption('Educação');
 const antesSeis=await p.evaluate(()=>({acoes:db.acoes.length,ia:iaChamadas,conhecimento:JSON.stringify(db.revisoes.at(-1).conteudo.conhecimento),oficial:db.revisoes.filter(r=>r.estado==='aprovado').at(-1).revisao}));
-p.once('dialog',d=>d.accept());await p.getByRole('button',{name:'Propor seis campanhas com IA',exact:true}).click();
+await p.getByRole('button',{name:'Propor seis campanhas com IA',exact:true}).click();
 await p.getByRole('dialog',{name:'Acompanhamento da criação'}).getByText('100% · 4 de 4 etapas concluídas',{exact:true}).waitFor();await p.getByRole('button',{name:'Conferir resultado',exact:true}).click();
 await p.getByText('6 / 6 prioridades neste segmento',{exact:true}).waitFor();assert.equal(await p.locator('.es-port-tile').count(),6);assert.equal(await p.getByText('Valor agregado',{exact:true}).count(),6);
 assert.ok(await p.getByText('Pesquisa de mercado · 1 fontes públicas',{exact:true}).isVisible());
 assert.deepEqual(await p.evaluate(()=>({acoes:db.acoes.length,ia:iaChamadas,conhecimento:JSON.stringify(db.revisoes.at(-1).conteudo.conhecimento),oficial:db.revisoes.filter(r=>r.estado==='aprovado').at(-1).revisao})),{...antesSeis,ia:antesSeis.ia+2});
-p.once('dialog',d=>d.accept());await p.getByRole('button',{name:'Propor seis campanhas com IA',exact:true}).click();
+await p.getByRole('button',{name:'Propor seis campanhas com IA',exact:true}).click();
 await p.getByRole('dialog',{name:'Acompanhamento da criação'}).getByText('100% · 4 de 4 etapas concluídas',{exact:true}).waitFor();await p.getByRole('button',{name:'Conferir resultado',exact:true}).click();
 assert.equal(await p.evaluate(()=>qaPesquisas),1);assert.equal(await p.evaluate(()=>iaChamadas),antesSeis.ia+3);
 await p.getByRole('button',{name:'Aprovar estratégia',exact:true}).click();const aprovSeis=p.getByRole('dialog',{name:'Revisar e aprovar estratégia'});await aprovSeis.getByRole('button',{name:'Selecionar todos os conteúdos elegíveis'}).click();await aprovSeis.getByRole('button',{name:'Confirmar aprovação'}).click();await p.getByText('Versão oficial aprovada e gravada.').waitFor();
