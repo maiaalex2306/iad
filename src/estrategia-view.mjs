@@ -1,7 +1,7 @@
 import {montarPosts} from './estrategia-posts-view.mjs';
 import {montarLote,montarPreviaCsv} from './estrategia-lote-view.mjs';
 import {CANAIS_CRIACAO,roteiroCanal,fasesRoteiro,tituloCanal,acaoMaterialCanal,promptsRoteiro,campanhaOperacional,tituloCampanha,filtrosProspeccaoMLV,pendenciaCampanha} from './estrategia-roteiros.mjs';
-import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao,planejarConsolidacaoProgressiva,reconciliarConhecimento,auditoriaConhecimento,normalizarPortfolio,validarPortfolio,pesquisaPortfolio,registrarPesquisaPortfolio,prepararPrioridades,LIMITE_CAMPANHAS_SEGMENTO,METODOLOGIA_ACR,estadoEstrategico,contratoBloco,destinosAtualizacaoEstrategica,rotuloBlocoEstrategico,bloqueioAprovacaoBloco,montarRascunhoDocumental,LIMITE_FALHAS_SINTESE_SEGUIDAS,mesmoConteudoRevisao,reciboRevisaoConfere,falhaGravacaoAmbigua,falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,reconciliarAvisosFontes,campanhasPlanejadas,promptsCampanha,incorporarTeseCampanha,normalizarCNA,resumoPipeline,recuperarEstrategiaAnterior,validarCampanha,textoCampanha,PAPEIS_DECISAO,validarPostEditorial} from './estrategia-core.mjs';
+import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao,planejarConsolidacaoProgressiva,reconciliarConhecimento,auditoriaConhecimento,normalizarPortfolio,validarPortfolio,pesquisaPortfolio,registrarPesquisaPortfolio,prepararPrioridades,LIMITE_CAMPANHAS_SEGMENTO,METODOLOGIA_ACR,estadoEstrategico,contratoBloco,destinosAtualizacaoEstrategica,rotuloBlocoEstrategico,bloqueioAprovacaoBloco,montarRascunhoDocumental,LIMITE_FALHAS_SINTESE_SEGUIDAS,mesmoConteudoRevisao,reciboRevisaoConfere,falhaGravacaoAmbigua,falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,reconciliarAvisosFontes,campanhasPlanejadas,promptsCampanha,incorporarTeseCampanha,normalizarCNA,resumoPipeline,recuperarEstrategiaAnterior,validarCampanha,textoCampanha,PAPEIS_DECISAO,validarPostEditorial,contextoProspeccao,expressaoProspeccao} from './estrategia-core.mjs';
 const tabs=[['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['visao','Visão estratégica'],['criacao','Central de criação'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['historico','Histórico e aprovações']];
 const ajudaAbas={atas:'Carregue, selecione e analise os documentos. A IA preserva as fontes e consolida o planejamento.',mlv:'Os 13 blocos descrevem mercado, dor, valor, aquisição e economia. Revise as conclusões.',challenger:'Os sete conceitos transformam a estratégia em argumentos e decisões. Consulte as teses por campanha.',visao:'Confira prioridades e lacunas. Aprovar torna a versão a referência oficial, sem disparar mensagens.',criacao:'Prepare as campanhas da estratégia aprovada. Os materiais ficam em rascunho.',radar:'Escolha temas públicos e consulte mudanças que afetam a estratégia.',analise:'Consulte oportunidades reais e recomendações. Ausência de dados não significa resultado zero.',historico:'Consulte versões aprovadas. Os checkpoints técnicos ficam no Log.'};
 function ajuda(n,t,desc){n.dataset.ajudaTitulo=t;n.dataset.ajuda=desc;return n;}
@@ -641,6 +641,27 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  if(motivo==='revisar')return {texto:'O plano desta campanha está pronto para revisão, mas ainda não foi aprovado.',botao:b('Revisar e aprovar campanha',()=>{state.revisarCampanha=true;render();queueMicrotask(()=>root.querySelector('[data-es-revisar-campanha]')?.scrollIntoView({block:'start'}));},'Abre o plano da campanha para conferência e aprovação.')};
  return null;
  }
+ async function prepararProspeccao(){
+ const oficial=state.oficial,ctx=contextoProspeccao(oficial?.conteudo,state.playbookAlvo);if(!oficial||!ctx)throw Error('Selecione uma campanha aprovada na Visão estratégica.');
+ const revisao=oficial.revisao,segmento=ctx.segmento,id=ctx.id;
+ const p={title:'Preparar prospecção',label:ctx.titulo,done:0,running:true,status:'Consultando pesquisa existente…',etapas:['Identificar empresas reais do segmento','Cruzar cases, dores, soluções e personas','Salvar filtros e orientações','Disponibilizar resultado']};
+ const passo=(n,status)=>{p.done=n;p.status=status;desenharCriacao();};state.criando=p;desenharCriacao();
+ try{
+  const anteriores=await q('acoes',{tipo:'consulta',revisao,prospeccao_segmento:segmento,order:'criado_em.desc',limit:100});check();
+  const salvo=anteriores.find(a=>a.conteudo?.prospeccao_v===1&&a.conteudo.prospeccao_etapa==='filtros'&&a.conteudo.campanha_id===id);
+  if(salvo){state.prospeccaoSalva=salvo;state.filtrosDiretos=null;p.running=false;passo(4,'Prospecção existente recuperada. Nenhuma chamada de IA necessária.');return;}
+  let pesquisa=anteriores.find(a=>a.conteudo?.prospeccao_v===1&&a.conteudo.prospeccao_etapa==='mercado');
+  if(!pesquisa){
+   passo(0,'Pesquisando empresas em fontes públicas…');
+   const z=await ia({acao:'pesquisar_alvos',campanha:id,revisao});check();if(Number(z.revisao)!==Number(revisao)||z.conteudo?.segmento!==segmento||z.conteudo?.prospeccao_etapa!=='mercado')throw Error('Pesquisa não confirmada.');
+   const rows=await insert('acoes',{tipo:'consulta',revisao,conteudo:z.conteudo});check();if(!rows?.[0])throw Error('Pesquisa não gravada.');pesquisa=rows[0];state.actions.unshift(pesquisa);
+  }
+  passo(1,'Relacionando as empresas ao case e à campanha; preparando critérios e cargos…');
+  const z=await ia({acao:'preparar_prospeccao',campanha:id,revisao,pesquisa_id:pesquisa.id});check();if(Number(z.revisao)!==Number(revisao)||z.conteudo?.campanha_id!==id||z.conteudo?.segmento!==segmento||z.conteudo?.prospeccao_etapa!=='filtros'||!z.conteudo.prospeccao)throw Error('Prospecção não confirmada.');
+  passo(2,'Salvando a prospecção da campanha…');const rows=await insert('acoes',{tipo:'consulta',revisao,conteudo:z.conteudo});check();if(!rows?.[0])throw Error('Filtros não gravados.');
+  state.prospeccaoSalva=rows[0];state.actions.unshift(rows[0]);state.filtrosDiretos=null;p.running=false;passo(4,'Empresas, perfil, personas e filtros disponíveis.');show('Prospecção preparada e salva. Nenhuma mensagem foi enviada.');
+ }catch(err){p.running=false;p.error=String(err?.message||'Falha na prospecção.');desenharCriacao();throw err;}
+ }
  function renderPesquisaOperacional(etapa){
  const seguir=(titulo,id)=>ajuda(btn(titulo,()=>irEtapa(id)),titulo,'Abre a atividade indicada, sem executar ações externas.');
  const p=card(etapa==='pesquisa'?'Perfil de empresa e lead buscado':'Como coletar os leads');
@@ -649,7 +670,19 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
   const link=ajuda(e('a','Abrir Sales Navigator','btn ghost'),'Sales Navigator','Abre a ferramenta externa em outra aba.');link.href='https://www.linkedin.com/sales/';link.target='_blank';link.rel='noopener noreferrer';
   p.append(link,seguir('Importar meu CSV','download'));return p;
  }
- const oficial=state.oficial,dados=filtrosProspeccaoMLV(oficial?.conteudo||state.working,state.playbookAlvo,{somenteAprovado:!!oficial}),blocos=dados.blocos;
+ const oficial=state.oficial,ctx=contextoProspeccao(oficial?.conteudo,state.playbookAlvo),dados=filtrosProspeccaoMLV(oficial?.conteudo||state.working,state.playbookAlvo,{somenteAprovado:!!oficial}),blocos=dados.blocos;
+ const salvo=[state.prospeccaoSalva,...state.actions].find(a=>a&&Number(a.revisao)===Number(oficial?.revisao)&&a.conteudo?.prospeccao_v===1&&a.conteudo.prospeccao_etapa==='filtros'&&a.conteudo.campanha_id===state.playbookAlvo&&a.conteudo.segmento===ctx?.segmento),pros=salvo?.conteudo?.prospeccao;
+ if(ctx)p.append(e('p','Segmento: '+ctx.segmento),e('p','Campanha: '+ctx.titulo),e('p','Dor a investigar: '+(ctx.prioridade.dor||'Conforme estratégia aprovada.')));
+ if(pros){
+  p.append(e('h4','Empresas de referência para prospecção'));
+  if(pros.referencia_case)p.append(e('p',pros.referencia_case));
+  if(!pros.empresas.length)p.append(e('p','Pesquisa pública sem empresas confirmadas. Os critérios abaixo derivam da estratégia; não são uma lista de empresas pesquisadas.'));
+  for(const x of pros.empresas){const z=e('section','','es-card'),a=ajuda(e('a',x.nome),'Fonte de mercado','Abre a página pública que sustenta o exemplo.');const u=urlPublica(x.url);if(u){a.href=u;a.target='_blank';a.rel='noopener noreferrer';}z.append(a,e('p',x.caracteristicas),e('p','Aderência: '+x.aderencia),e('p','Confirmar: '+x.qualificar,'small muted'));p.append(z);}
+  p.append(e('h4','Características das empresas'));for(const x of pros.caracteristicas)p.append(e('p',x.criterio+': '+x.orientacao));
+  p.append(e('h4','Quem procurar'));for(const x of pros.personas)p.append(e('p',x.classe+' · '+x.cargos.join(', ')),e('p',x.responsabilidade+' | Dor: '+x.dor+' | Indicador: '+x.indicador,'small'));
+  dados.empresas=expressaoProspeccao(pros.termos_empresas);dados.cargos=expressaoProspeccao(pros.personas.flatMap(x=>x.cargos));
+  dados.campos=[{campo:'Setores',valor:pros.setores.join(', ')},{campo:'Localização da empresa',valor:pros.localizacao},{campo:'Porte / funcionários',valor:pros.porte},{campo:'Tecnologia / ERP',valor:pros.tecnologia}];dados.criterios=pros.exclusoes?[pros.exclusoes]:[];
+ }else if(ctx){const preparar=ajuda(btn('Pesquisar empresas e preparar filtros',()=>run(prepararProspeccao)),'Preparar prospecção','Pesquisa empresas públicas e usa case, dores, soluções e personas aprovados. Usa a IA da empresa somente quando não houver resultado salvo nesta revisão.');preparar.disabled=!state.iaAtiva;p.append(preparar,e('p','Os filtros abaixo são iniciais; prepare a prospecção para obter exemplos reais de empresas e perfis por responsabilidade.','small muted'));}
  p.append(e('p',oficial?'Fonte: MLV e personas da campanha aprovada · revisão '+oficial.revisao:'Rascunho: MLV e personas da campanha em revisão. Confira antes de usar.','small muted'));
  const chave=[oficial?.revisao||'rascunho',state.playbookAlvo,dados.empresas,dados.cargos].join('|');
  if(state.filtrosDiretos?.chave!==chave)state.filtrosDiretos={chave,empresas:dados.empresas,cargos:dados.cargos};
@@ -666,8 +699,9 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  for(const x of dados.campos)empresas.append(e('p',x.campo+': '+(x.valor||'Não restringir — sem definição explícita para este segmento.'),'small'));
  p.append(empresas);
  const cargos=filtro('02 · Pesquisar profissionais','Cargo atual','cargos','Em Filtros de leads, use Cargo atual e restrinja a busca às empresas selecionadas. Os termos vêm das personas da campanha.');
- if(!dados.personas)cargos.append(e('p','A campanha ainda não tem personas especificadas. Informe os cargos que deseja pesquisar; nenhuma classificação foi presumida.','small muted'));
+ if(!dados.personas&&!pros)cargos.append(e('p','A campanha ainda não tem personas especificadas. Informe os cargos que deseja pesquisar; nenhuma classificação foi presumida.','small muted'));
  p.append(cargos);
+ if(pros)for(const classe of ['A','B','C']){const xs=pros.personas.filter(x=>x.classe===classe).flatMap(x=>x.cargos);if(!xs.length)continue;const exp=expressaoProspeccao(xs);p.append(ajuda(btn('Copiar cargos '+classe,()=>run(async()=>{await navigator.clipboard.writeText(exp);show('Filtro de cargos copiado.');}),'btn ghost'),'Cargos '+classe,'Copia a expressão de busca dos perfis desta prioridade.'));}
  if(dados.criterios.length||dados.personas||blocos.length){const detalhes=e('details');detalhes.append(e('summary','Conferir critérios e fontes da pesquisa'));
   for(const x of dados.criterios)detalhes.append(e('p',x));
   if(dados.personas)detalhes.append(e('h4','Personas da campanha'),e('p',dados.personas));
@@ -788,12 +822,16 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  }else if(state.tab==='criacao'){
  const c=card('Central de criação','Escolha uma campanha e o que deseja produzir. O IaD prepara, você confere e aprova. Nenhum material é enviado automaticamente.');
  const campanhas=listarCampanhas(state.oficial?.conteudo),planejadas=campanhasPlanejadas(state.working),ids=campanhas.map(x=>x.id);
- const disponiveis=[...new Map([...campanhas,...planejadas.filter(x=>!ids.includes(x.id)),...state.actions.filter(a=>a.tipo==='campanha'&&a.conteudo?.campanha&&a.conteudo?.campanha_id).map(a=>({id:a.conteudo.campanha_id,titulo:a.conteudo.campanha.titulo}))].map(x=>[x.id,x])).values()];
+ const todosDisponiveis=[...new Map([...campanhas,...planejadas.filter(x=>!ids.includes(x.id)),...state.actions.filter(a=>a.tipo==='campanha'&&a.conteudo?.campanha&&a.conteudo?.campanha_id).map(a=>({id:a.conteudo.campanha_id,titulo:a.conteudo.campanha.titulo}))].map(x=>[x.id,x])).values()];
+ const gruposCriacao=(state.oficial?.conteudo?.portfolio?.segmentos||state.working.portfolio?.segmentos||[]).filter(g=>g.campanhas.length);
+ const grupoCriacao=gruposCriacao.find(g=>g.nome===state.visaoSegmento)||gruposCriacao.find(g=>g.campanhas.some(c=>c.id===state.playbookAlvo))||gruposCriacao[0];
+ const disponiveis=grupoCriacao?todosDisponiveis.filter(x=>grupoCriacao.campanhas.some(c=>c.id===x.id)):todosDisponiveis;
  if(!disponiveis.some(x=>x.id===state.playbookAlvo)){const novo=disponiveis[0]?.id||'';if((state.playbookAlvo||'')!==novo){state.materialSelecionado='';state.roteiroEtapa=0;}state.playbookAlvo=novo;}
  const escolhidaId=state.playbookAlvo,versoes=state.actions.filter(a=>a.conteudo?.campanha&&a.conteudo.campanha_id===escolhidaId);
  if(!versoes.some(a=>a.id===state.materialSelecionado))state.materialSelecionado=(versoes.find(a=>campanhaOperacional(a,state.oficial,ids))||versoes[0])?.id||'';
  const escolhida=versoes.find(a=>a.id===state.materialSelecionado),briefing=escolhida?.conteudo?.campanha,operacional=campanhaOperacional(escolhida,state.oficial,ids);
  const seletores=e('div','','es-creation-selectors');
+ if(grupoCriacao)seletores.append(ajuda(field('Segmento da campanha',select(gruposCriacao.map(g=>[g.nome,g.nome]),grupoCriacao.nome,x=>{state.visaoSegmento=x;state.playbookAlvo='';state.materialSelecionado='';state.roteiroEtapa=0;render();})),'Segmento da campanha','Utiliza as campanhas do segmento definido na Visão estratégica. Não mistura mercados.'));
  if(disponiveis.length)seletores.append(campo('Consultar campanha',select(disponiveis.map(x=>[x.id,(x.descoberta?'':x.id+' · ')+tituloCampanha(x.id,x.titulo)+(ids.includes(x.id)?' — disponível':' — a revisar')]),escolhidaId,x=>{state.playbookAlvo=x;state.materialSelecionado='';state.roteiroEtapa=0;render();})));
  else seletores.append(e('p','Nenhuma campanha identificada nos documentos. Revise Atas e conhecimento e Visão estratégica.'));
  seletores.append(campo('Canal / material',select(CANAIS_CRIACAO,state.canalPlaybook||'linkedin',x=>{state.canalPlaybook=x;state.roteiroEtapa=0;render();})));

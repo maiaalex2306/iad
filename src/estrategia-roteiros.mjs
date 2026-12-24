@@ -7,7 +7,7 @@ const etapa=(id,titulo,orientacao,entrega,acao)=>Object.freeze({id,titulo,orient
 const s=etapa;
 const roteiros={
  linkedin:[
- s('pesquisa','Preparar filtros do Sales Navigator','Consulte o perfil definido no MLV. Escolha primeiro as empresas e depois os profissionais.','Pesquisas e filtros conferidos','pesquisas'),
+ s('pesquisa','Preparar filtros do Sales Navigator','Use o segmento e a campanha escolhidos para identificar empresas semelhantes aos cases, o perfil de conta e os profissionais responsáveis.','Pesquisas e filtros conferidos','pesquisas'),
  s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
  s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
  s('abc','Classificar e aprovar A/B/C','Analise as empresas e os profissionais. Confira os grupos A, B e C e os motivos antes de aprovar.','Base A/B/C aprovada','lote'),

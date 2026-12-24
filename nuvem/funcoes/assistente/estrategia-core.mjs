@@ -1062,6 +1062,37 @@ export function selecionarFontesCampanha(x,alvo){
 // Montar contexto de campanha sem duplicar texto de bloco e inventário.
 // Parágrafo não idêntico à fonte validada (incluindo edição do gestor)
 // sempre permanece. O original, as evidências e o rascunho não mudam.
+// Prospecção operacional: o segmento e a campanha oficial definem o escopo.
+// A web recebe somente o setor público; cases e estratégia ficam no contexto
+// privado da IA própria da empresa, nunca nos termos de busca.
+export function contextoProspeccao(base,alvo){
+ const id=codigoCampanha(alvo),s=contextoAprovado(base),p=prioridadeCampanha(s,id),campanha=listarCampanhas(base).find(c=>c.id===id);
+ if(!p||!campanha||!p.segmento)return null;
+ const blocos=Object.fromEntries(['01','02','03','04','09','11'].flatMap(k=>s.mlv[k]?.texto?[[k,s.mlv[k].texto]]:[]));
+ const fontes=selecionarFontesCampanha(base,id).flatMap(d=>d.itens.filter(i=>['icp','persona','oferta'].includes(i.categoria)||/case|caso de sucesso|cliente de refer[eê]ncia/i.test(i.tema||'')).map(i=>({documento:d.titulo,tema:i.tema,categoria:i.categoria,texto:i.texto})));
+ return {id,titulo:campanha.titulo,segmento:p.segmento,prioridade:{dor:p.dor,solucao:p.solucao,beneficios:p.beneficios,diferenciais:p.diferenciais,valor:p.valor,personas:p.personas,tese:p.tese,confirmar:p.confirmar},mlv:blocos,fontes:fontes.slice(0,80)};
+}
+export const SCHEMA_PROSPECCAO=schemaObj({
+ objetivo:schemaStr,referencia_case:schemaStr,caracteristicas:{type:'array',items:schemaObj({criterio:schemaStr,orientacao:schemaStr})},
+ empresas:{type:'array',items:schemaObj({nome:schemaStr,url:schemaStr,aderencia:schemaStr,qualificar:schemaStr})},
+ personas:{type:'array',items:schemaObj({classe:{type:'string',enum:['A','B','C']},cargos:{type:'array',items:schemaStr},responsabilidade:schemaStr,dor:schemaStr,indicador:schemaStr})},
+ termos_empresas:{type:'array',items:schemaStr},setores:{type:'array',items:schemaStr},localizacao:schemaStr,porte:schemaStr,tecnologia:schemaStr,exclusoes:schemaStr
+});
+export const PROMPT_PROSPECCAO='Prepare somente a prospecção da campanha e do segmento oficiais informados. Não reescreva o MLV, não crie campanha, não gere mensagens. Entregue orientações curtas e utilizáveis. Primeiro empresas reais da pesquisa pública fornecida (empresa e URL exatas; não invente nome, filial, porte, interesse, dor, resultados nem fonte). Se não houver pesquisa confirmada, lista de empresas vazia, nunca simule pesquisa. Se houver case interno pertinente, explique em referencia_case as características replicáveis da conta e quais empresas semelhantes procurar; case não é automaticamente novo prospect. Não cite resultados de case não validados; diferencie referências internas de evidências públicas. Use a prioridade vigente como decisão, mesmo se a redação histórica do MLV disser não homologada. Filtre os blocos ao segmento, não mencione expansões ou outros mercados. Defina características objetivas, critérios de inclusão/exclusão e sinais de oportunidade. Relacione os responsáveis reais pelo processo à dor, benefício e indicador; proponha cargos pesquisáveis A/B/C, distinguindo donos do resultado, validadores e apoio. Inclua títulos em português e inglês quando pertinentes, não nomes de pessoas. A classe é hipótese de priorização, não prova de autoridade. Forneça termos curtos para palavras-chave de empresas, setores (nomes sugeridos para conferência no Sales Navigator), localização, porte e tecnologia apenas quando explicitamente definidos; caso contrário string vazia. Não transforme hipótese em exigência. Retorne somente JSON estruturado, com até oito empresas e nove perfis, sem duplicar marca/grupo quando houver evidência de relação. Não omita case pertinente ou os termos de pesquisa. Cada orientação deve levar a uma ação concreta.';
+const termosProspeccao=xs=>[...new Map((Array.isArray(xs)?xs:[]).flatMap(x=>{const t=typeof x==='string'?x.trim().replace(/["“”]/g,'').replace(/\s+/g,' '):'';return t.length>=2&&t.length<=100&&!/^(AND|OR|NOT)$/i.test(t)?[[t.toLowerCase(),t]]:[];})).values()].slice(0,18);
+export function expressaoProspeccao(xs){return termosProspeccao(xs).map(x=>'"'+x+'"').join(' OR ');}
+export function validarProspeccao(raw,ctx,mercado){
+ if(!ctx||!raw||!str(raw.objetivo,500)||!Array.isArray(raw.caracteristicas)||!Array.isArray(raw.empresas)||!Array.isArray(raw.personas))return null;
+ const fontes=Array.isArray(mercado?.empresas)?mercado.empresas:[],porFonte=new Map(fontes.map(x=>[urlPublica(x.url),x]));
+ const empresas=[],vistos=new Set();
+ for(const e of raw.empresas){const fonte=porFonte.get(urlPublica(e.url));if(!fonte||String(fonte.nome).trim().toLowerCase()!==String(e.nome).trim().toLowerCase()||vistos.has(fonte.url)||!str(e.aderencia,500)||!str(e.qualificar,300))return null;vistos.add(fonte.url);empresas.push({...fonte,aderencia:str(e.aderencia,500),qualificar:str(e.qualificar,300)});}
+ if(fontes.length&&!empresas.length||empresas.length>8)return null;
+ const caracteristicas=raw.caracteristicas.map(x=>({criterio:str(x?.criterio,100),orientacao:str(x?.orientacao,400)})).filter(x=>x.criterio&&x.orientacao).slice(0,12);
+ const personas=raw.personas.map(x=>({classe:x.classe,cargos:termosProspeccao(x.cargos),responsabilidade:str(x.responsabilidade,350),dor:str(x.dor,350),indicador:str(x.indicador,200)}));
+ if(!caracteristicas.length||!personas.length||personas.length>9||personas.some(x=>!['A','B','C'].includes(x.classe)||!x.cargos.length||!x.responsabilidade||!x.dor||!x.indicador))return null;
+ const termos=termosProspeccao(raw.termos_empresas);if(!termos.length)return null;
+ return {segmento:ctx.segmento,campanha:ctx.id,objetivo:str(raw.objetivo,500),referencia_case:str(raw.referencia_case,1000),empresas,caracteristicas,personas,termos_empresas:termos,setores:termosProspeccao(raw.setores),localizacao:str(raw.localizacao,300),porte:str(raw.porte,300),tecnologia:str(raw.tecnologia,300),exclusoes:str(raw.exclusoes,1000),pesquisa_estado:mercado?.estado||'indisponivel'};
+}
 export function prepararContextoCampanha(base,alvo){
  const id=codigoCampanha(alvo),{conhecimento,...estrategia}=contextoAprovado(base),prioridade=prioridadeCampanha(base,alvo);
  const fontes=selecionarFontesCampanha(base,alvo),paragrafos=t=>String(t||'').split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean);
