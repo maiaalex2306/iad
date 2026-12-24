@@ -1,6 +1,6 @@
 import {montarPosts} from './estrategia-posts-view.mjs';
 import {montarLote,montarPreviaCsv} from './estrategia-lote-view.mjs';
-import {CANAIS_CRIACAO,roteiroCanal,fasesRoteiro,tituloCanal,acaoMaterialCanal,promptsRoteiro,campanhaOperacional,tituloCampanha,perfilProspeccaoMLV,pendenciaCampanha} from './estrategia-roteiros.mjs';
+import {CANAIS_CRIACAO,roteiroCanal,fasesRoteiro,tituloCanal,acaoMaterialCanal,promptsRoteiro,campanhaOperacional,tituloCampanha,filtrosProspeccaoMLV,pendenciaCampanha} from './estrategia-roteiros.mjs';
 import {MLV,CHALLENGER,TESE,COREOGRAFIA,ESTADOS,TIPOS,ACOES,normalizar,divisaoTexto,temValidacao,podeAcessar,urlPublica,calcularCNA,lerProcessamento,marcarProcessamento,listarCampanhas,trechosEstrategicos,subdividirTrechoEstrategico,CODIGO_LIMITE_SAIDA,CODIGO_COBERTURA,avaliarDocumento,planejarLeitura,registrarFaixaPendente,removerDocumentoAtivo,restaurarDocumentoAtivo,prepararConsolidacao,reconciliarDocumento,planejarConsolidacao,planejarConsolidacaoProgressiva,reconciliarConhecimento,auditoriaConhecimento,normalizarPortfolio,validarPortfolio,pesquisaPortfolio,registrarPesquisaPortfolio,prepararPrioridades,LIMITE_CAMPANHAS_SEGMENTO,METODOLOGIA_ACR,estadoEstrategico,contratoBloco,destinosAtualizacaoEstrategica,rotuloBlocoEstrategico,bloqueioAprovacaoBloco,montarRascunhoDocumental,LIMITE_FALHAS_SINTESE_SEGUIDAS,mesmoConteudoRevisao,reciboRevisaoConfere,falhaGravacaoAmbigua,falhaLocalEstrategia,erroDocumentoPendente,fontesBloco,reconciliarAvisosFontes,campanhasPlanejadas,promptsCampanha,incorporarTeseCampanha,normalizarCNA,resumoPipeline,recuperarEstrategiaAnterior,validarCampanha,textoCampanha,PAPEIS_DECISAO,validarPostEditorial} from './estrategia-core.mjs';
 const tabs=[['atas','Atas e conhecimento'],['mlv','MLV Canvas'],['challenger','Challenger Sales'],['visao','Visão estratégica'],['criacao','Central de criação'],['radar','Radar estratégico'],['analise','Prospecção e pipeline'],['historico','Histórico e aprovações']];
 const ajudaAbas={atas:'Carregue, selecione e analise os documentos. A IA preserva as fontes e consolida o planejamento.',mlv:'Os 13 blocos descrevem mercado, dor, valor, aquisição e economia. Revise as conclusões.',challenger:'Os sete conceitos transformam a estratégia em argumentos e decisões. Consulte as teses por campanha.',visao:'Confira prioridades e lacunas. Aprovar torna a versão a referência oficial, sem disparar mensagens.',criacao:'Prepare as campanhas da estratégia aprovada. Os materiais ficam em rascunho.',radar:'Escolha temas públicos e consulte mudanças que afetam a estratégia.',analise:'Consulte oportunidades reais e recomendações. Ausência de dados não significa resultado zero.',historico:'Consulte versões aprovadas. Os checkpoints técnicos ficam no Log.'};
@@ -649,14 +649,31 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
   const link=ajuda(e('a','Abrir Sales Navigator','btn ghost'),'Sales Navigator','Abre a ferramenta externa em outra aba.');link.href='https://www.linkedin.com/sales/';link.target='_blank';link.rel='noopener noreferrer';
   p.append(link,seguir('Importar meu CSV','download'));return p;
  }
- const oficial=state.oficial,blocos=perfilProspeccaoMLV(oficial?.conteudo||state.working,{somenteAprovado:!!oficial});
- p.append(e('p',oficial?'Fonte: MLV aprovado · revisão '+oficial.revisao:'Fonte: MLV em revisão. Confira antes de usar.','small muted'));
- for(const bloco of blocos){
-  const h=ajuda(e('h4',bloco.titulo),'MLV · '+bloco.id,'Informações do bloco '+bloco.id+' do MLV, apresentadas sem nova geração de IA.');p.append(h);
-  const lista=e('ul','','es-simple-list');for(const linha of bloco.linhas)lista.append(e('li',linha));p.append(lista);
- }
- if(!blocos.length)p.append(e('p','Os blocos Segmentos de clientes e Adotantes iniciais ainda não têm conteúdo disponível nesta versão do MLV.'),btn('Consultar MLV',()=>run(()=>mudarAba('mlv')),'btn ghost'));
- else p.append(ajuda(btn('Copiar perfil do MLV',()=>run(async()=>{await navigator.clipboard.writeText(blocos.map(b=>b.titulo+'\n'+b.linhas.join('\n')).join('\n\n'));show('Perfil do MLV copiado.');}),'btn ghost'),'Copiar perfil','Copia somente o conteúdo dos blocos apresentados, sem criar novos filtros.'));
+ const oficial=state.oficial,dados=filtrosProspeccaoMLV(oficial?.conteudo||state.working,state.playbookAlvo,{somenteAprovado:!!oficial}),blocos=dados.blocos;
+ p.append(e('p',oficial?'Fonte: MLV e personas da campanha aprovada · revisão '+oficial.revisao:'Rascunho: MLV e personas da campanha em revisão. Confira antes de usar.','small muted'));
+ const chave=[oficial?.revisao||'rascunho',state.playbookAlvo,dados.empresas,dados.cargos].join('|');
+ if(state.filtrosDiretos?.chave!==chave)state.filtrosDiretos={chave,empresas:dados.empresas,cargos:dados.cargos};
+ const filtro=(titulo,rotulo,k,desc)=>{
+  const box=e('section','','es-card');box.append(ajuda(e('h4',titulo),titulo,desc));
+  const controle=area(state.filtrosDiretos[k],x=>{state.filtrosDiretos[k]=x;copiar.disabled=!x.trim();},3);
+  controle.setAttribute('aria-label',rotulo);controle.placeholder='Informe os termos de pesquisa, se necessário';
+  const copiar=ajuda(btn('Copiar '+(k==='empresas'?'filtro de empresas':'filtro de cargos'),()=>run(async()=>{await navigator.clipboard.writeText(controle.value.trim());show('Filtro copiado.');}),'btn ghost'),'Copiar filtro',desc);
+  copiar.disabled=!controle.value.trim();box.append(field(rotulo,controle),copiar);return box;
+ };
+ if(!blocos.length)p.append(e('p','O MLV ainda não contém perfil disponível. Você pode preencher as buscas manualmente ou consultar o MLV.'),btn('Consultar MLV',()=>run(()=>mudarAba('mlv')),'btn ghost'));
+ p.append(e('p','Copie as expressões para os campos indicados no Sales Navigator. São termos iniciais de busca, editáveis; não é necessário preparar um plano nem chamar a IA.'));
+ const empresas=filtro('01 · Pesquisar empresas','Palavras-chave de empresas','empresas','No Sales Navigator, abra Filtros de contas e use a busca por palavras-chave. Confira o setor e os critérios de qualificação.');
+ for(const x of dados.campos)empresas.append(e('p',x.campo+': '+(x.valor||'Não restringir — sem definição explícita para este segmento.'),'small'));
+ p.append(empresas);
+ const cargos=filtro('02 · Pesquisar profissionais','Cargo atual','cargos','Em Filtros de leads, use Cargo atual e restrinja a busca às empresas selecionadas. Os termos vêm das personas da campanha.');
+ if(!dados.personas)cargos.append(e('p','A campanha ainda não tem personas especificadas. Informe os cargos que deseja pesquisar; nenhuma classificação foi presumida.','small muted'));
+ p.append(cargos);
+ if(dados.criterios.length||dados.personas||blocos.length){const detalhes=e('details');detalhes.append(e('summary','Conferir critérios e fontes da pesquisa'));
+  for(const x of dados.criterios)detalhes.append(e('p',x));
+  if(dados.personas)detalhes.append(e('h4','Personas da campanha'),e('p',dados.personas));
+  for(const bloco of blocos){detalhes.append(e('h4',bloco.titulo));const lista=e('ul','','es-simple-list');for(const linha of bloco.linhas)lista.append(e('li',linha));detalhes.append(lista);}
+  p.append(detalhes);}
+ const link=ajuda(e('a','Abrir Sales Navigator','btn ghost'),'Sales Navigator','Abre a ferramenta externa; nenhuma pesquisa é executada automaticamente.');link.href='https://www.linkedin.com/sales/';link.target='_blank';link.rel='noopener noreferrer';p.append(link);
  p.append(seguir('Ir para coleta de perfis','perfis'));return p;
  }
  function renderRoteiro(escolhida,operacional){
