@@ -7,7 +7,7 @@ const etapa=(id,titulo,orientacao,entrega,acao)=>Object.freeze({id,titulo,orient
 const s=etapa;
 const roteiros={
  linkedin:[
- s('pesquisa','Preparar filtros do Sales Navigator','Gere os filtros abaixo. Escolha primeiro as empresas e depois os cargos dos profissionais.','Pesquisas e filtros conferidos','pesquisas'),
+ s('pesquisa','Preparar filtros do Sales Navigator','Consulte o perfil definido no MLV. Escolha primeiro as empresas e depois os profissionais.','Pesquisas e filtros conferidos','pesquisas'),
  s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
  s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
  s('abc','Classificar e aprovar A/B/C','Analise as empresas e os profissionais. Confira os grupos A, B e C e os motivos antes de aprovar.','Base A/B/C aprovada','lote'),
@@ -102,6 +102,17 @@ export function campanhaOperacional(acao,oficial,ids){
 export function tituloCampanha(id,titulo){const t=String(titulo||id),k=String(id);if(t.toUpperCase()===k.toUpperCase())return k;return t.slice(0,k.length).toUpperCase()===k.toUpperCase()&&/^[\s·—:-]/.test(t.slice(k.length))?t.slice(k.length).replace(/^[\s·—:-]+/,'').trim()||k:t;}
 
 
+// Fonte direta para o LinkedIn: somente os blocos do MLV, sem briefing,
+// inventário documental, inferência de cargos, pesquisa externa ou chamadas de IA.
+export function perfilProspeccaoMLV(base,{somenteAprovado=false}={}){
+ const s=normalizar(base);
+ return [['01','Empresas que devemos procurar'],['11','Perfil dos primeiros clientes e sinais de oportunidade']].flatMap(([id,titulo])=>{
+  const b=s.mlv[id],texto=String(b?.texto||'').trim();
+  if(!texto||somenteAprovado&&!['A','AJ'].includes(b?.estado))return [];
+  const linhas=texto.split(/\n+/).map(l=>l.replace(/^\s*[•●▪]\s*/u,'').trim()).filter(Boolean);
+  return [{id,titulo,linhas,aprovado:['A','AJ'].includes(b.estado)}];
+ });
+}
 // Prévia determinística a partir dos dados já analisados; nunca inventa
 // região, porte ou ERP. Rascunhos são explicitamente não aprovados.
 export function filtrosSalesNavigator(base,alvo,briefing,somenteValidados=false){
