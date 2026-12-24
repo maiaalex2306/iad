@@ -128,7 +128,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   if(!ctx||Number(pedido.revisao)!==Number(oficial.revisao))return responder({erro:'Selecione segmento e campanha da revisão oficial vigente.'},409);
   if(acao==='pesquisar_alvos'){
    let mercado:any={estado:'indisponivel',empresas:[],consultado_em:new Date().toISOString()};
-   try{const r=await radar('Segmento público: '+ctx.segmento,fila,lerJSON,'prospeccao');mercado={estado:r.noticias.length?'concluida':'sem_fontes',consultado_em:mercado.consultado_em,provedor:r.provedor,empresas:r.noticias.map(x=>({nome:x.titulo,url:x.url,publicacao:x.publicacao,caracteristicas:x.resumo}))};}
+   try{const r=await radar('Segmento público: '+ctx.segmento,fila,lerJSON,'prospeccao');mercado={estado:r.noticias.length?'concluida':'sem_fontes',consultado_em:mercado.consultado_em,provedor:r.provedor,empresas:r.noticias.map((x:{titulo:string;url:string;publicacao:string;resumo:string})=>({nome:x.titulo,url:x.url,publicacao:x.publicacao,caracteristicas:x.resumo}))};}
    catch(e){console.warn('estrategia_prospeccao_web_indisponivel',{tenant,acao,erro:e instanceof Error?e.message.slice(0,200):''});}
    return responder({revisao:oficial.revisao,conteudo:{prospeccao_v:1,prospeccao_etapa:'mercado',campanha_id:ctx.id,segmento:ctx.segmento,titulo:'Pesquisa de empresas — '+ctx.titulo,texto:'Pesquisa pública '+mercado.estado+' · '+mercado.empresas.length+' empresas com fontes.',mercado}});
   }
