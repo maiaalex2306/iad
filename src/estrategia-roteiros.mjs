@@ -1,5 +1,5 @@
 // Roteiros operacionais: configuração declarativa sem chamada de IA, sem disparos.
-import {validarCampanha,promptsCampanha,normalizar,codigoCampanha} from './estrategia-core.mjs';
+import {validarCampanha,promptsCampanha,normalizar,codigoCampanha,prioridadeCampanha} from './estrategia-core.mjs';
 export const CANAIS_CRIACAO=Object.freeze([
  ['linkedin','LinkedIn'],['email','E-mails'],['telefone','Telefonemas'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']
 ]);
@@ -7,7 +7,7 @@ const etapa=(id,titulo,orientacao,entrega,acao)=>Object.freeze({id,titulo,orient
 const s=etapa;
 const roteiros={
  linkedin:[
- s('pesquisa','Preparar filtros do Sales Navigator','Consulte o perfil definido no MLV. Escolha primeiro as empresas e depois os profissionais.','Pesquisas e filtros conferidos','pesquisas'),
+ s('pesquisa','Preparar filtros do Sales Navigator','Use o segmento e a campanha escolhidos para identificar empresas semelhantes aos cases, o perfil de conta e os profissionais responsáveis.','Pesquisas e filtros conferidos','pesquisas'),
  s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
  s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
  s('abc','Classificar e aprovar A/B/C','Analise as empresas e os profissionais. Confira os grupos A, B e C e os motivos antes de aprovar.','Base A/B/C aprovada','lote'),
@@ -112,6 +112,46 @@ export function perfilProspeccaoMLV(base,{somenteAprovado=false}={}){
   const linhas=texto.split(/\n+/).map(l=>l.replace(/^\s*[•●▪]\s*/u,'').trim()).filter(Boolean);
   return [{id,titulo,linhas,aprovado:['A','AJ'].includes(b.estado)}];
  });
+}
+// Filtros operacionais derivados somente do MLV e da persona da campanha
+// selecionada no portfólio. São sugestões editáveis de pesquisa, não fatos novos.
+const chaveFiltro=s=>String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+function termosFiltro(valores){
+ const vistos=new Set(),r=[];
+ for(const x of valores){const t=String(x||'').replace(/["“”]/g,'').replace(/\s+/g,' ').trim().replace(/^[\s:;,.—-]+|[\s:;,.—-]+$/g,'');const k=chaveFiltro(t);
+  if(t.length<2||t.length>100||vistos.has(k)||/^(?:and|or|not)$/i.test(t))continue;vistos.add(k);r.push(t);
+ }return r.slice(0,12);
+}
+const booleanaFiltro=xs=>termosFiltro(xs).map(t=>'"'+t+'"').join(' OR ');
+const separarFiltro=t=>String(t||'').split(/\s*(?:[,;/]|\s+e\s+|\s+ou\s+)\s*/i);
+function termosPersonaFiltro(texto){
+ const r=[];
+ for(const frase of String(texto||'').split(/\n+|[.;]\s*/)){
+  const s=frase.trim();
+  if(!s||/^(?:mapear|identificar|confirmar|validar|verificar|investigar|envolver|priorizar)\b/i.test(s))continue;
+  // Preserva as funções explícitas; não transforma papéis abstratos em cargos.
+  const limpo=s.replace(/(?:validador(?:a)? t[eé]cnic[oa]|dire[cç][aã]o)\s*\(([^)]+)\)/gi,'$1').replace(/\([^)]*\)/g,'').replace(/\s+(?:como|para|respons[aá]vel por)\s+.*$/i,'');
+  for(const x of separarFiltro(limpo)){const t=x.replace(/^(?:persona|classe|lead)\s+[ABC]\s*[:—-]\s*/i,'').trim();if(!/^(?:dono do processo|patrocinador(?: interno)?|validador(?: t[eé]cnico)?|influenciador|decisor|comit[eê])$/i.test(t))r.push(t);}
+ }
+ return termosFiltro(r);
+}
+export function filtrosProspeccaoMLV(base,alvo,{somenteAprovado=false}={}){
+ const blocos=perfilProspeccaoMLV(base,{somenteAprovado}),mercado=blocos.find(b=>b.id==='01'),linhas=mercado?.linhas||[],prioridade=prioridadeCampanha(base,alvo);
+ if(!mercado)return {segmento:'',empresas:'',cargos:'',campos:[],criterios:[],personas:'',blocos};
+ const segmento=String(prioridade?.segmento||'').split('(')[0].trim();
+ const inicial=linhas.find(x=>/^(?:mercado inicial|segmento priorit[aá]rio|segmento inicial)\s*:/i.test(x));
+ // Não reutiliza subsegmentos de outro mercado quando a campanha muda.
+ const podeUsar=!!segmento&&!!inicial&&chaveFiltro(inicial).includes(chaveFiltro(segmento));
+ const sub=podeUsar?linhas.filter(x=>/^subsegmentos?\s*:/i.test(x)).flatMap(x=>separarFiltro(x.replace(/^[^:]+:\s*/,'').split(/\.\s+/)[0]).map(y=>y.replace(/\s+(?:com|sem)\s+.+$/i,''))):[];
+ const campos=[
+ ['Setor',segmento],
+ ['Localização da empresa',podeUsar?linhas.find(x=>/^(?:localiza[cç][aã]o|geografia|regi[aã]o|pa[ií]s|estado|sede)(?: da empresa)?\s*:/i.test(x))?.replace(/^[^:]+:\s*/,''):''],
+ ['Porte / funcionários',podeUsar?linhas.find(x=>/^(?:porte|funcion[aá]rios|n[uú]mero de funcion[aá]rios|headcount)\s*:/i.test(x))?.replace(/^[^:]+:\s*/,''):''],
+ ['Tecnologia / ERP',podeUsar?linhas.find(x=>/^(?:tecnologia(?:\s*\/\s*ERP)?|ERP)\s*:/i.test(x))?.replace(/^[^:]+:\s*/,''):'']
+ ].map(([campo,valor])=>({campo,valor:valor||''}));
+ const personas=String(prioridade?.personas||'');
+ const criterios=podeUsar?linhas.filter(x=>/^crit[eé]rios de (?:inclus[aã]o|exclus[aã]o)\s*:/i.test(x)):[];
+ return {segmento,empresas:booleanaFiltro([segmento,...sub]),cargos:booleanaFiltro(termosPersonaFiltro(personas)),campos,criterios,personas,blocos};
 }
 // Prévia determinística a partir dos dados já analisados; nunca inventa
 // região, porte ou ERP. Rascunhos são explicitamente não aprovados.
