@@ -658,7 +658,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
   const controle=area(state.filtrosDiretos[k],x=>{state.filtrosDiretos[k]=x;copiar.disabled=!x.trim();},3);
   controle.setAttribute('aria-label',rotulo);controle.placeholder='Informe os termos de pesquisa, se necessário';
   const copiar=ajuda(btn('Copiar '+(k==='empresas'?'filtro de empresas':'filtro de cargos'),()=>run(async()=>{await navigator.clipboard.writeText(controle.value.trim());show('Filtro copiado.');}),'btn ghost'),'Copiar filtro',desc);
-  copiar.disabled=!controle.value.trim();box.append(field(rotulo,controle),copiar);return box;
+  copiar.disabled=!controle.value.trim();box.append(ajuda(field(rotulo,controle),rotulo,desc),copiar);return box;
  };
  if(!blocos.length)p.append(e('p','O MLV ainda não contém perfil disponível. Você pode preencher as buscas manualmente ou consultar o MLV.'),btn('Consultar MLV',()=>run(()=>mudarAba('mlv')),'btn ghost'));
  p.append(e('p','Copie as expressões para os campos indicados no Sales Navigator. São termos iniciais de busca, editáveis; não é necessário preparar um plano nem chamar a IA.'));
