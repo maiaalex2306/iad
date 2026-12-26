@@ -10,7 +10,7 @@ const roteiros={
  s('pesquisa','Preparar filtros do Sales Navigator','Use o segmento e a campanha escolhidos para identificar empresas semelhantes aos cases, o perfil de conta e os profissionais responsáveis.','Pesquisas e filtros conferidos','pesquisas'),
  s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
  s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
- s('abc','Classificar e aprovar A/B/C','Analise as empresas e os profissionais. Confira os grupos A, B e C e os motivos antes de aprovar.','Base A/B/C aprovada','lote'),
+ s('abc','Classificar e aprovar A/B/C','Classifique todos os registros de A a F. Confira os motivos e aprove os grupos A, B e C para prospecção.','Base A/B/C aprovada','lote'),
  s('mensagens','Gerar LIKE, conexão e M1 a M5','Gere cinco exemplos de leads, confira os sete tipos de mensagem e aprove a amostra antes de gerar o restante.','Sete diretrizes e mensagens revisáveis por lead','lote'),
  s('auditoria','Auditar e aprovar mensagens','Confira a qualidade das mensagens. Corrija apenas o necessário e aprove as mensagens aptas.','Material aprovado pelo gestor','lote'),
  s('producao','Preparar planilha de produção','Confira os leads e mensagens aprovados. Aprove e baixe os arquivos para utilizar na ferramenta externa.','Arquivo final para execução autorizada','lote'),
@@ -90,10 +90,7 @@ export function tituloCanal(canal){return CANAIS_CRIACAO.find(x=>x[0]===canal)?.
 export function acaoMaterialCanal(canal){return ['telefone','multicanal','consulta'].includes(canal)?'consulta':canal;}
 export function promptsRoteiro(campanha,canal){
  if(!validarCampanha(campanha))return [];
- if(canal==='telefone'||canal==='multicanal'){
-  const base=promptsCampanha(campanha,canal==='telefone'?'reuniao':'consulta')[0];
-  return [{...base,id:canal==='telefone'?'TELEFONE':'MULTICANAL',tema:canal==='telefone'?'Telefonema consultivo':'Jornada coordenada',funcao:canal==='telefone'?'Preparar ligação individual':'Coordenar canais',formato:canal==='telefone'?'Abertura, perguntas, objeções, próximo compromisso e registro':'Sequência por canal, gatilhos, responsável e critérios de parada',prompt:base.prompt+'\n\n'+(canal==='telefone'?'Adapte ao telefonema: identifique-se, confirme disponibilidade, respeite autorização e recusa, faça perguntas breves, prepare objeções e não presuma reunião ou compromisso.':'Coordene LinkedIn, e-mail, telefonema, WhatsApp e reuniões conforme autorização, histórico e pertinência. Interrompa sequências na resposta, evite contatos duplicados e registre o resultado efetivo.')}];
- }
+
  return promptsCampanha(campanha,canal);
 }
 export function campanhaOperacional(acao,oficial,ids){

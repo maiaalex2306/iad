@@ -1,6 +1,6 @@
 // Cópia explícita, versionada e íntegra. Nenhum dado sai do tenant.
 import {normalizeProfile,normalizeHeader} from './linkedin-csv.mjs';
-import {mensagensLoteValidas,CLASSES_LOTE} from './estrategia-core.mjs';
+import {mensagensLoteValidas,CLASSES_LOTE,CLASSES_LOTE_LEGADO} from './estrategia-core.mjs';
 import {MAX_LOTE_ROWS} from './estrategia-lote-core.mjs';
 const PARTE=4*1024*1024,MAX=64*PARTE;
 const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -12,7 +12,7 @@ export function validarCopiaLote(x,briefing){
  for(const r of x.rows){
   if(!obj(r)||typeof r.id!=='string'||!/^\d{1,8}$/.test(r.id)||!Number.isInteger(r.linha)||r.linha<2||r.id!==String(r.linha)||ids.has(r.id)||linhas.has(r.linha)||typeof r.perfil!=='string'||!r.perfil||normalizeProfile(r.perfil)!==r.perfil||perfis.has(r.perfil)||!Array.isArray(r.originais)||r.originais.length!==m.header.length||r.originais.some(v=>typeof v!=='string'))return false;
   if(['nome','empresa','cargo','contexto','interacao'].some(k=>typeof r[k]!=='string'))return false;
-  if(r.classificacao&&!CLASSES_LOTE.includes(r.classificacao.classe))return false;
+  if(r.classificacao&&![...CLASSES_LOTE,...CLASSES_LOTE_LEGADO].includes(r.classificacao.classe))return false;
   if(r.baseAprovada&&(!['A','B','C'].includes(r.classificacao?.classe)||!r.empresa||!r.cargo||!r.classificacao?.justificativa?.trim()))return false;
   if(r.mensagens&&!mensagensLoteValidas(r.mensagens,true))return false;
   ids.add(r.id);perfis.add(r.perfil);linhas.add(r.linha);
