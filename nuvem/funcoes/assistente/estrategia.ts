@@ -147,6 +147,8 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   return responder({revisao:oficial.revisao,consumo:r.uso,conteudo:{prospeccao_v:1,prospeccao_etapa:'filtros',campanha_id:ctx.id,segmento:ctx.segmento,pesquisa_id:pesquisa.id,...(politica?{briefing_id:politica.briefing_id}:{}),titulo:'Prospecção — '+ctx.titulo,texto:r.json.objetivo,prospeccao:r.json}});
  }
  if(ACOES_LOTE.includes(acao)){
+ // Contratos antigos não podem consumir IA e receber classes incompatíveis.
+ if(acao==='classificar_lote'&&pedido.versao_prompt!==PROMPT_QUALIFICACAO_VERSAO)return responder({erro:'Atualize o IaD para utilizar a classificação A–F. Nenhuma classificação foi executada.',code:'IA_CONTRATO_CLASSIFICACAO'},409);
  const briefingId=pedido.briefing_id;
  if(!uuid(briefingId)||Number(pedido.revisao)!==Number(oficial.revisao))return responder({erro:'Selecione briefing aprovado da revisão oficial vigente.'},409);
  const rows=await get('iad_estrategia_acoes?tenant_id=eq.'+esc(tenant)+'&id=eq.'+esc(String(briefingId))+'&tipo=eq.campanha&estado=eq.aprovado&revisao=eq.'+esc(String(oficial.revisao))+'&select=id,revisao,conteudo&limit=1');
