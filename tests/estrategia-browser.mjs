@@ -541,6 +541,28 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  await p.getByRole('dialog',{name:'Log da estratégia comercial'}).getByText(/Importação CSV confirmada/).waitFor();
  await p.getByRole('dialog',{name:'Log da estratégia comercial'}).getByText(/Lote recuperado/).waitFor();await p.getByRole('dialog',{name:'Log da estratégia comercial'}).getByText(/Falha de classificação simulada para retomada/).waitFor();
  await p.getByRole('dialog',{name:'Log da estratégia comercial'}).getByRole('button',{name:'Fechar',exact:true}).click();
+ // Um novo briefing aprovado não pode selecionar silenciosamente uma base ambígua
+ // nem apagar as mensagens e aprovações do briefing anterior.
+ const originalBriefing=await p.getByLabel('Material da campanha',{exact:true}).inputValue();
+ await p.evaluate(async id=>{const a=db.acoes.find(x=>x.id===id);db.acoes.push({...structuredClone(a),id:'qa-continuidade-novo',anterior_id:a.id,criado_em:new Date().toISOString()});await window.remount();},originalBriefing);
+ await p.getByRole('button',{name:'Central de criação',exact:true}).click();
+ await p.getByLabel('Segmento da campanha',{exact:true}).selectOption('Educação');
+ await p.getByLabel('Consultar campanha',{exact:true}).selectOption(campanhaContinuidade);
+ await p.getByLabel('Material da campanha',{exact:true}).selectOption('qa-continuidade-novo');
+ await p.getByRole('button',{name:'02 · Preparação da Planilha de Leads',exact:true}).click();
+ await p.getByRole('button',{name:'Baixar e importar a base CSV',exact:true}).click();
+ await painelReal.getByRole('heading',{name:'Bases importadas anteriormente',exact:true}).waitFor();
+ await painelReal.getByRole('button',{name:/Recuperar continuidade.csv.*briefing/}).click();
+ await painelReal.getByText('continuidade.csv · 6 linhas · 6 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
+ await painelReal.getByRole('button',{name:'Ir para classificação A/B/C',exact:true}).click();
+ await painelReal.getByRole('heading',{name:'Classe A · 0',exact:true}).waitFor();
+ await p.getByLabel('Material da campanha',{exact:true}).selectOption(originalBriefing);
+ await painelReal.getByRole('heading',{name:'Classe A · 6',exact:true}).waitFor();
+ await p.getByRole('button',{name:'03 · Geração de Conteúdo',exact:true}).click();
+ await p.getByRole('button',{name:'Preparar planilha de produção',exact:true}).click();
+ await painelReal.getByRole('heading',{name:'Prévia real dos primeiros 5 leads liberados',exact:true}).waitFor();
+ assert.ok(await painelReal.getByRole('button',{name:'Baixar planilha final',exact:true}).isEnabled());
+ console.log('PASS: múltiplas bases exigem seleção, novo briefing usa originais e histórico anterior permanece exportável.');
  console.log('PASS: Central oficial, importação antes da aprovação, novo briefing, recuperação, classificação, mensagens, três CSVs e Log; IA simulada.');
 
 assert.deepEqual(errors,[]);
