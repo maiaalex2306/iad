@@ -140,3 +140,16 @@ export function recuperarCopiaLocal(db,scope,campaign,snapshot){
   };
  });
 }
+
+// Descoberta apenas de metadados do mesmo gestor/empresa/papel. Não altera lotes anteriores.
+export function listarMetasLote(db,scope){
+ const prefix=JSON.parse(scopeKeyOf(scope)).slice(0,4);
+ return run(db,['meta'],'readonly',(tx,done)=>{
+  const req=tx.objectStore('meta').getAll();
+  req.onsuccess=()=>done((req.result||[]).flatMap(meta=>{
+   let k;try{k=JSON.parse(meta.scope);}catch{return [];}
+   if(!Array.isArray(k)||k.length!==5||!prefix.every((v,i)=>v===k[i])||!meta.campaign)return [];
+   return [{meta,scope:{userId:k[0],tenantId:k[1],role:k[2],tenantFilter:k[3],ownerFilter:k[4]}}];
+  }));
+ });
+}
