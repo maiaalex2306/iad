@@ -87,7 +87,9 @@ export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
- const intelHeaders=intelCampos.map(k=>'IAD_'+k.toUpperCase());
+ // Preserve byte-for-byte the format of already approved historical exports.
+ const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&r.classificacao?.versao===PROMPT_QUALIFICACAO_VERSAO&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ const intelHeaders=incluirIntel?intelCampos.map(k=>'IAD_'+k.toUpperCase()):[];
  const extras=tipo==='producao'?[...baseHeaders,...intelHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:[...baseHeaders,...intelHeaders];
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
  const used=new Set(meta.header.map(normalizeHeader));
@@ -99,7 +101,7 @@ export function exportarLote(meta,rows,tipo){
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
   const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao.classe,r.classificacao.score,r.classificacao.justificativa];
-  {for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
+  if(incluirIntel){for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
   if(tipo==='producao'){for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao,m.estado);}for(const id of MSG_IDS.filter(id=>/^MSG-0[1-5]$/.test(id)))vals.push(r.mensagens.find(m=>m.id===id).texto);}
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
