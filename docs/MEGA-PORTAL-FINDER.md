@@ -1,0 +1,5 @@
+# Portal Finder candidato
+Identidade externa usa papel finder com perfil legado inativo e sem tenant; autorização exclusiva por membro ativo, e-mail confirmado no GoTrue, Finder e empresa ativos. Reserva de e-mail por gestor/admin, cadastro próprio por convite reservado. Entrada comercial privada, aprovação gerencial cria oportunidade existente no modelo IaD com origem Finder, idempotência e histórico. Não expor carteira interna ao parceiro. Testar com GoTrue real e revisar todas as funções privilegiadas antes de publicar ou criar usuários externos. Não é publicação em produção. Não combinar com etapa01-papeis-finder.sql (restrição de papel substituída por esta estratégia).
+
+
+Carteira LH própria: entrada durável direta, consulta paginada, normalização e classificação reutilizadas, dossiê calculado ao abrir, revisão CAS, Pipeline/Nutrição, observações e próxima tarefa em texto. Encaminhamento voluntário reutiliza a indicação existente; baixa explícita após revisão. Não disponibiliza o CRM interno nem acesso a outros parceiros. O teste Chromium inclui carteira própria e encaminhamento; homologação de provedores externos permanece pendente.

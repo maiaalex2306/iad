@@ -1,0 +1,159 @@
+#iad-estrategia-root .es-row{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.5rem 0}
+#iad-estrategia-root .es-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:1rem 0}
+#iad-estrategia-root .es-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:.75rem}
+#iad-estrategia-root .es-card,#iad-estrategia-root .es-block{border:1px solid var(--linha,#9ca3af70);border-radius:12px;padding:.9rem;margin:.5rem 0;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-block summary{font-weight:600;cursor:pointer}
+#iad-estrategia-root .es-label{display:block;margin:.6rem 0;font-weight:600}
+#iad-estrategia-root .es-label input:not([type=checkbox]),#iad-estrategia-root .es-label textarea,#iad-estrategia-root .es-label select,#iad-estrategia-root .es-card textarea{display:block;width:100%;box-sizing:border-box;font:inherit}
+#iad-estrategia-root .es-prev{border-left:3px solid #397bc1;padding-left:.6rem;white-space:pre-wrap}
+#iad-estrategia-root .es-metric{font-size:1.7rem;display:block}
+#iad-estrategia-root .es-status{min-height:1.4rem;font-weight:500;white-space:pre-wrap}
+#iad-estrategia-root .btn{margin:.2rem .2rem .2rem 0}
+
+/* Usa a tipografia, os botões e as variáveis de tema do IaD. */
+#iad-estrategia-root .es-progress{box-sizing:border-box;width:min(92vw,620px);max-height:85vh;overflow:auto;border:1px solid var(--linha,#ded5e7);border-radius:16px;padding:1.4rem;background:var(--card,#fff);color:inherit;font:inherit;box-shadow:0 18px 60px #25133a30}
+#iad-estrategia-root .es-progress::backdrop{background:#21102f65}
+#iad-estrategia-root .es-progress h3{margin:0 0 1rem;color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress progress{display:block;width:100%;height:12px;accent-color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress-stage{font-weight:600;color:var(--primaria,#461477)}
+#iad-estrategia-root .es-progress ul{overflow-wrap:anywhere}
+/* Neutraliza width:100% e padding dos inputs de texto no CSS global. */
+#iad-estrategia-root input[type=checkbox]{width:16px;height:16px;min-width:16px;max-width:16px;flex:0 0 16px;margin:0;padding:0;accent-color:var(--primaria,#461477);cursor:pointer}
+
+/* Lista operacional: uma linha por documento, com estado e remoção. */
+#iad-estrategia-root .es-doc-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.75rem;border:0;border-bottom:1px solid var(--linha,#9ca3af70);border-radius:0;padding:.55rem 0;margin:0}
+#iad-estrategia-root .es-doc-name{display:flex;align-items:center;gap:.65rem;min-width:0;cursor:pointer}
+#iad-estrategia-root .es-doc-name h3{flex:1 1 auto;min-width:0;font-size:.95rem;line-height:1.4;margin:0;font-weight:500;overflow-wrap:anywhere}
+#iad-estrategia-root .es-doc-row>.btn{justify-self:end;white-space:nowrap}
+#iad-estrategia-root .es-doc-state{font-size:.82rem;white-space:nowrap;color:inherit}
+#iad-estrategia-root .es-doc-ok{color:#237b46}
+#iad-estrategia-root .es-card>details{margin-top:.8rem}
+#iad-estrategia-root .es-card>details>summary{cursor:pointer;font-size:.9rem}
+@media(max-width:520px){#iad-estrategia-root .es-doc-row{grid-template-columns:minmax(0,1fr) auto;gap:.35rem .65rem}#iad-estrategia-root .es-doc-state{grid-column:1;padding-left:1.65rem}#iad-estrategia-root .es-doc-row>.btn{grid-column:2;grid-row:1 / 3}}
+
+#iad-estrategia-root .es-grid{align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+#iad-estrategia-root .es-resumo{white-space:pre-wrap;line-height:1.5}
+#iad-estrategia-root .es-block details{margin:.5rem 0}
+#iad-estrategia-root .es-label:has(input[type=checkbox]){display:flex;gap:.5rem;align-items:center;justify-content:flex-start}
+#iad-estrategia-root .es-label:has(input[type=checkbox]) input[type=checkbox]{order:-1}
+
+/* Mesmo sistema visual de Inteligência Comercial: tokens ACP e superfícies globais. */
+#iad-estrategia-root{color:var(--text);min-width:0;display:grid;gap:16px;padding-bottom:16px}
+#iad-estrategia-root .es-hero{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 28px;border-radius:18px;background:linear-gradient(116deg,var(--acp-brand-fundo,#4a1078),var(--acp-brand-fundo2,#6816a8));border-right:4px solid var(--acp-accent,#ff682c);color:#fff;box-shadow:var(--acp-shadow);min-width:0}
+#iad-estrategia-root .es-hero-copy{min-width:0;flex:1}
+#iad-estrategia-root .es-hero h2{font-size:clamp(1.3rem,2.4vw,2rem);font-weight:750;line-height:1.2;letter-spacing:-.03em;color:#fff;margin:8px 0}
+#iad-estrategia-root .es-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0}
+#iad-estrategia-root .es-hero .es-eyebrow,#iad-estrategia-root .es-hero-subtitle{color:rgba(255,255,255,.92);margin:0}
+#iad-estrategia-root .es-hero-stat{display:grid;gap:6px;border-left:1px solid rgba(255,255,255,.28);padding-left:22px;min-width:140px}
+#iad-estrategia-root .es-hero-stat strong{font-size:1.2rem;color:#fff}
+#iad-estrategia-root .es-tabs{margin:0;gap:6px;padding:8px;border:1px solid var(--line);background:var(--surface);border-radius:13px}
+#iad-estrategia-root .es-tabs .btn{margin:0}
+#iad-estrategia-root .es-hero-controls{margin:0;gap:10px}
+#iad-estrategia-root .es-status{margin:0;color:var(--muted);font-size:.85rem}
+#iad-estrategia-root .es-status:empty{display:none}
+#iad-estrategia-root .es-card,#iad-estrategia-root .es-block{background:var(--surface);border-color:var(--line);border-radius:17px;padding:20px 22px;margin:0;box-shadow:var(--acp-shadow)}
+#iad-estrategia-root .es-card>h3{font-size:1.16rem;line-height:1.3;letter-spacing:-.02em;margin:0 0 8px;color:var(--text)}
+#iad-estrategia-root .es-card>p{line-height:1.55}
+#iad-estrategia-root .es-block{padding:16px 18px}
+#iad-estrategia-root .es-doc-row{box-shadow:none;border-radius:0;padding:.55rem 0}
+#iad-estrategia-root .es-progress{background:var(--surface);color:var(--text);border-color:var(--line)}
+#iad-estrategia-root .es-progress h3,#iad-estrategia-root .es-progress-stage{color:var(--text)}
+#iad-estrategia-root .es-doc-ok{color:var(--ok)}
+#iad-estrategia-root :is(button,input,select,textarea,a):focus-visible{outline:3px solid var(--acp-accent,#ff682c);outline-offset:2px}
+#iad-estrategia-root .es-creation-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px}
+#iad-estrategia-root .es-creation-context,#iad-estrategia-root .es-step-detail{padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:13px;margin:10px 0}
+#iad-estrategia-root .es-creation-context p{margin:6px 0}
+#iad-estrategia-root .es-route-card{margin:16px 0}
+#iad-estrategia-root .es-flow{list-style:none;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
+#iad-estrategia-root .es-flow li{min-width:0;margin:0}
+#iad-estrategia-root .es-step{width:100%;min-height:48px;text-align:left;display:block;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+#iad-estrategia-root .es-step[aria-pressed=true]{background:var(--acp-brand-fundo,#4a1078);color:#fff;border-color:var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-step-detail h3{margin:6px 0;font-size:1.08rem}
+#iad-estrategia-root .es-delivery{font-weight:650}
+@media(max-width:620px){#iad-estrategia-root .es-hero{flex-direction:column;align-items:flex-start;padding:18px;gap:14px}#iad-estrategia-root .es-hero-stat{border-left:0;border-top:1px solid rgba(255,255,255,.28);padding:12px 0 0;min-width:0;width:100%}#iad-estrategia-root .es-card,#iad-estrategia-root .es-block{padding:12px}#iad-estrategia-root .es-doc-row{padding:.55rem 0}#iad-estrategia-root .es-flow{grid-template-columns:1fr}}
+
+#iad-estrategia-root .es-lote-panel{margin:14px 0;min-width:0}#iad-estrategia-root .es-lote-stat{padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);min-width:0}#iad-estrategia-root .es-lote-panel .es-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}#iad-estrategia-root .es-lote-panel .es-block{margin:8px 0}#iad-estrategia-root .es-lote-panel textarea{width:100%;box-sizing:border-box}
+
+#iad-estrategia-root .es-filtro-expressao{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}#iad-estrategia-root .es-table-scroll{max-width:100%;overflow:auto}#iad-estrategia-root .es-lote-table{border-collapse:collapse;width:100%;font-size:.85rem}#iad-estrategia-root .es-lote-table :is(th,td){text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:8px;min-width:110px;max-width:260px;overflow-wrap:anywhere}#iad-estrategia-root .es-lote-panel .es-resumo{overflow-wrap:anywhere}
+
+/* Central de Criação: uma ação principal e informação de apoio sob demanda. */
+#iad-estrategia-root .es-simple-list{padding-left:1.5rem;line-height:1.5}#iad-estrategia-root .es-simple-list li{margin:0 0 .8rem}#iad-estrategia-root .es-simple-list p{margin:.25rem 0}#iad-estrategia-root .es-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px}#iad-estrategia-root .es-filter-field{padding:12px;box-shadow:none}#iad-estrategia-root .es-filter-field h4,#iad-estrategia-root .es-query h4{margin:0 0 .5rem}#iad-estrategia-root .es-filter-field p{margin:.35rem 0;font-size:.9rem}#iad-estrategia-root .es-query{border-bottom:1px solid var(--line);padding:12px 0;min-width:0}#iad-estrategia-root .es-query:last-child{border:0}#iad-estrategia-root .es-next-action{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin:12px 0}#iad-estrategia-root .es-next-action p{margin:0 0 8px}#iad-estrategia-root .es-step-detail{scroll-margin-top:12px}
+
+@media(min-width:621px){#iad-estrategia-root .es-flow{grid-template-columns:repeat(4,minmax(0,1fr))}#iad-estrategia-root .es-flow .es-step{height:100%}}@media(min-width:621px) and (max-width:1000px){#iad-estrategia-root .es-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+#iad-estrategia-root .es-post-panel{min-width:0;overflow-wrap:anywhere}#iad-estrategia-root .es-post-panel .es-block{margin:10px 0;padding:12px}#iad-estrategia-root .es-post-panel textarea{width:100%;min-width:0;box-sizing:border-box}#iad-estrategia-root .es-post-panel [data-editorial-valido=true]{font-weight:600}#iad-estrategia-root .es-post-panel img{border-radius:8px;object-fit:contain}
+
+/* Central e Radar: hierarquia visual, mesmos tokens institucionais. */
+#iad-estrategia-root .es-radar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin:12px 0}#iad-estrategia-root .es-radar-tile{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);background:var(--surface);padding:14px;border-radius:10px;box-shadow:none;border-top:3px solid var(--acp-brand-fundo,#4a1078)}#iad-estrategia-root .es-radar-tile h4{margin:0 0 8px}#iad-estrategia-root .es-radar-tile .btn{white-space:normal;margin:4px 4px 4px 0}#iad-estrategia-root .es-progress progress{width:100%}#iad-estrategia-root .es-filtro-expressao{max-height:320px;overflow:auto}#iad-estrategia-root .es-lote-panel .es-block details{margin:6px 0 12px}#iad-estrategia-root .es-step-detail .es-delivery{border-left:3px solid var(--acp-brand-fundo,#4a1078);padding-left:10px}
+
+/* Portfólio executivo: identidade IaD, hierarquia visual, detalhes sob demanda. */
+#iad-estrategia-root .es-port-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#iad-estrategia-root .es-port-kpi{padding:18px;min-height:122px;box-shadow:none}
+#iad-estrategia-root .es-port-label{font-size:.83rem;font-weight:650;margin:0 0 10px}
+#iad-estrategia-root .es-port-number{font-size:clamp(1.6rem,3vw,2.25rem);line-height:1.05;letter-spacing:-.04em;display:block;font-variant-numeric:tabular-nums}
+#iad-estrategia-root .es-port-kpi .small{margin:10px 0 0;line-height:1.45}
+#iad-estrategia-root .es-port-next{border-left:4px solid var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-port-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}
+#iad-estrategia-root .es-port-step{border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+#iad-estrategia-root .es-port-step-number{font-size:.8rem;font-weight:750;color:var(--text);opacity:.6;display:block;margin-bottom:5px}
+#iad-estrategia-root .es-port-step p{margin:5px 0 8px;line-height:1.4}
+#iad-estrategia-root .es-port-state{font-size:.75rem;font-weight:650}
+#iad-estrategia-root .es-port-filters{display:flex;flex-wrap:wrap;align-items:end;gap:14px;margin:12px 0}
+#iad-estrategia-root .es-port-filters label{flex:1 1 230px;max-width:460px;margin:0}
+#iad-estrategia-root .es-port-count{font-weight:650;letter-spacing:-.01em;font-size:.93rem}
+#iad-estrategia-root .es-port-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+#iad-estrategia-root .es-port-tile{border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-tile-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#iad-estrategia-root .es-port-rank{font-size:1.28rem;font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#iad-estrategia-root .es-port-code{font-size:.75rem;font-weight:600;opacity:.7}
+#iad-estrategia-root .es-port-tile h3{font-size:1.15rem;line-height:1.3;margin:10px 0}
+#iad-estrategia-root .es-port-tile h4,#iad-estrategia-root .es-port-library-row h4{font-size:.92rem;margin:12px 0 4px}
+#iad-estrategia-root .es-port-tile p{margin:6px 0;line-height:1.5}
+#iad-estrategia-root .es-port-reason{font-size:.94rem}
+#iad-estrategia-root .es-port-detail{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#iad-estrategia-root .es-port-detail summary{font-size:.88rem;font-weight:600;cursor:pointer}
+#iad-estrategia-root .es-port-quote{padding-left:12px;border-left:2px solid var(--line);font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-empty{grid-column:1/-1;border:1px dashed var(--line);border-radius:12px;padding:20px;margin:0;line-height:1.5}
+#iad-estrategia-root .es-port-library-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;padding:14px 0;border-bottom:1px solid var(--line)}
+#iad-estrategia-root .es-port-library-row h4{margin-top:0}
+#iad-estrategia-root .es-port-library-row button{white-space:normal}
+@media(max-width:950px){#iad-estrategia-root .es-port-kpis,#iad-estrategia-root .es-port-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){#iad-estrategia-root .es-port-cards{grid-template-columns:1fr}#iad-estrategia-root .es-port-tile{padding:14px}#iad-estrategia-root .es-port-kpi{padding:12px;min-height:0}#iad-estrategia-root .es-port-library-row{grid-template-columns:1fr}#iad-estrategia-root .es-port-filters label{max-width:none}}
+
+#iad-estrategia-root .es-port-support{background:var(--surface);border:1px solid var(--line);border-radius:17px;padding:18px;min-width:0;overflow-wrap:anywhere}
+#iad-estrategia-root .es-port-support h3{margin:0 0 8px;font-size:1.16rem}
+
+/* Blocos estratégicos: pergunta, resposta e situação de revisão separadas. */
+#iad-estrategia-root .es-bloco-situacao{display:block;margin:.35rem 0 0 1rem;font-size:.78rem;font-weight:500;color:inherit;opacity:.8}
+#iad-estrategia-root .es-conteudo-bloco{margin:.8rem 0;display:grid;gap:.55rem}
+#iad-estrategia-root .es-conteudo-bloco p{margin:0;line-height:1.5}
+#iad-estrategia-root .es-bloco-confirmar{border-left:2px solid var(--line,#9ca3af70);padding:.55rem .75rem;margin:.75rem 0;font-size:.9rem}
+#iad-estrategia-root .es-bloco-confirmar p{margin:.35rem 0}
+#iad-estrategia-root .es-atualizacao{max-width:100%;margin:.35rem 0}
+#iad-estrategia-root .es-atualizacao p{margin:.35rem 0}
+#iad-estrategia-root .es-atualizacao button:disabled{opacity:.55;cursor:not-allowed}
+
+/* LinkedIn: quatro fases consultáveis, sem confundir navegação com progresso. */
+#iad-estrategia-root .es-fases-linkedin{gap:12px;margin:18px 0}
+#iad-estrategia-root .es-fases-linkedin .es-step{display:flex;flex-direction:column;gap:8px;align-items:flex-start;min-height:164px;height:100%;padding:16px;border-radius:14px;background:var(--surface);border:1px solid var(--line);box-sizing:border-box;box-shadow:none;position:relative;transition:border-color .15s,background .15s}
+#iad-estrategia-root .es-fases-linkedin .es-step:hover{border-color:var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-fases-linkedin .es-step[aria-pressed=true]{background:var(--surface);color:var(--text);border:2px solid var(--acp-brand-fundo,#4a1078);padding:15px;box-shadow:0 3px 12px rgba(74,16,120,.09)}
+#iad-estrategia-root .es-phase-top{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+#iad-estrategia-root .es-phase-icon{width:37px;height:37px;padding:8px;box-sizing:border-box;border-radius:10px;color:var(--text);background:var(--bg)}
+#iad-estrategia-root .es-step[aria-pressed=true] .es-phase-icon{color:#fff;background:var(--acp-brand-fundo,#4a1078)}
+#iad-estrategia-root .es-phase-number{font-size:.78rem;font-weight:700;letter-spacing:.06em;color:var(--muted)}
+#iad-estrategia-root .es-phase-title{font-size:.99rem;font-weight:750;line-height:1.28;overflow-wrap:normal}
+#iad-estrategia-root .es-phase-description{font-size:.84rem;color:var(--muted);font-weight:400;line-height:1.4}
+#iad-estrategia-root .es-phase-state{font-size:.75rem;font-weight:600;margin-top:auto;padding-top:6px;color:var(--muted)}
+#iad-estrategia-root .es-step[aria-pressed=true] .es-phase-state{color:var(--text);font-weight:750}
+#iad-estrategia-root .es-phase-heading{margin-bottom:12px}
+#iad-estrategia-root .es-phase-heading h3{font-size:1.18rem;margin:4px 0}
+#iad-estrategia-root .es-phase-heading p{margin:4px 0;color:var(--muted)}
+#iad-estrategia-root .es-phase-kicker{font-size:.72rem;font-weight:750;letter-spacing:.08em;color:var(--muted)}
+#iad-estrategia-root .es-activity-nav{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px;margin:10px 0 16px}
+#iad-estrategia-root .es-activity{font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;min-height:44px;max-width:100%;white-space:normal;text-align:left;padding:10px 12px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px}
+#iad-estrategia-root .es-activity[aria-pressed=true]{background:var(--acp-brand-fundo,#4a1078);border-color:var(--acp-brand-fundo,#4a1078);color:white}
+#iad-estrategia-root .es-activity-title{margin:0 0 6px;font-size:1.03rem}
+#iad-estrategia-root .es-activity-footer{margin-top:16px;justify-content:space-between}
+@media(max-width:620px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#iad-estrategia-root .es-fases-linkedin .es-step{padding:12px;min-height:155px}#iad-estrategia-root .es-fases-linkedin .es-step[aria-pressed=true]{padding:11px}#iad-estrategia-root .es-phase-title{font-size:.9rem}#iad-estrategia-root .es-activity{flex:1 1 100%}}
+@media(max-width:340px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:1fr}}

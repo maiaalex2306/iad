@@ -1,0 +1,7 @@
+# v286.156 — Seis campanhas e pesquisa de mercado
+
+O portfólio gerado deve conter exatamente seis propostas distintas por segmento escolhido; a edição manual continua possível, e nenhuma proposta é disparada ou ativa automaticamente. O prompt cruza os 20 blocos, dores, processos, soluções, benefícios, diferenciais, valor, decisores e sinais públicos. Campanhas existentes conservam identidade; novas hipóteses recebem identificador estável e referências a blocos. Adaptações para outro segmento possuem identidade distinta, evitando misturar materiais e histórico. Referências cruzadas e duplicidades explícitas são recusadas. Sem base estratégica, não inventar dados.
+
+A pesquisa nativa já usada pelo Radar é reutilizada com escopo setorial, fontes dos últimos 24 meses e URLs verificadas contra citações do provedor; apenas nome público do segmento é pesquisado. Cache por segmento (7 dias; indisponibilidade 1 hora), gravado antes da proposta para evitar repetição. Se a busca falhar, informar e usar hipóteses internas; não alegar pesquisa bem-sucedida. A revisão oficial e os documentos não são alterados. A geração em duas solicitações evita somar timeouts. A Central de criação recebe o contexto da prioridade aprovada e conserva as validações de material.
+
+Limitações: classificação de potencial é qualitativa; a pesquisa nativa depende da IA BYOK e de fontes disponíveis; validação estrutural não comprova a verdade de uma inferência comercial. Não há migração nem mudança de credenciais.
