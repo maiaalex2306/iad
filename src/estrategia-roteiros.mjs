@@ -1,5 +1,5 @@
 // Roteiros operacionais: configuração declarativa sem chamada de IA, sem disparos.
-import {validarCampanha,promptsCampanha,normalizar,codigoCampanha,prioridadeCampanha,promptCanalComercial} from './estrategia-core.mjs';
+import {validarCampanha,promptsCampanha,normalizar,codigoCampanha,prioridadeCampanha} from './estrategia-core.mjs';
 export const CANAIS_CRIACAO=Object.freeze([
  ['linkedin','LinkedIn'],['email','E-mails'],['telefone','Telefonemas'],['whatsapp','WhatsApp'],['post','Posts'],['reuniao','Reuniões'],['consulta','Consultor estratégico'],['multicanal','Multicanal']
 ]);
@@ -90,10 +90,7 @@ export function tituloCanal(canal){return CANAIS_CRIACAO.find(x=>x[0]===canal)?.
 export function acaoMaterialCanal(canal){return ['telefone','multicanal','consulta'].includes(canal)?'consulta':canal;}
 export function promptsRoteiro(campanha,canal){
  if(!validarCampanha(campanha))return [];
- if(canal==='telefone'||canal==='multicanal'){
-  const base=promptsCampanha(campanha,canal==='telefone'?'reuniao':'consulta')[0];
-  return [{...base,id:canal==='telefone'?'TELEFONE':'MULTICANAL',tema:canal==='telefone'?'Telefonema consultivo':'Jornada coordenada',funcao:canal==='telefone'?'Preparar ligação individual':'Coordenar canais',formato:canal==='telefone'?'Abertura, perguntas, objeções, próximo compromisso e registro':'Sequência por canal, gatilhos, responsável e critérios de parada',prompt:base.prompt.replace(promptCanalComercial(canal==='telefone'?'reuniao':'consulta'),promptCanalComercial(canal))+'\n\n'+(canal==='telefone'?'Adapte ao telefonema: identifique-se, confirme disponibilidade, respeite autorização e recusa, faça perguntas breves, prepare objeções e não presuma reunião ou compromisso.':'Coordene LinkedIn, e-mail, telefonema, WhatsApp e reuniões conforme autorização, histórico e pertinência. Interrompa sequências na resposta, evite contatos duplicados e registre o resultado efetivo.')}];
- }
+
  return promptsCampanha(campanha,canal);
 }
 export function campanhaOperacional(acao,oficial,ids){
