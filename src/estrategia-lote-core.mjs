@@ -1,10 +1,27 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
+// Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
+export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.classificacao?.versao===PROMPT_QUALIFICACAO_VERSAO||r.baseAprovada===true);
+const camposConta=/^(?:industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
+const camposPessoa=/^(?:cargo|funcao|jobtitle|position|headline|role|currentcompanyposition|currentcompanyjobtitle|currentcompanypositiondescription|positiondescription|jobfunction|function|departamento|department|responsabilidades|responsibilities|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|experiencia|experience|experiencias|competencias|skills|observacoesprofissionais|evidencia|evidencias|contexto|locationname|localizacao|location|city|cidade|state|estado|country|pais)$/;
+function dadosQualificacao(header,cells,rx,basicos){
+ const linhas=Object.entries(basicos).filter(([,v])=>String(v||'').trim()).map(([k,v])=>k+': '+val(v,240));
+ const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>rx.test(x.k)&&String(x.v||'').trim());
+ // Campos objetivos primeiro, independentemente da ordem original do CSV.
+ const longo=/description|descricao|about|summary|resumo|sumario|experienc|contexto|observacoes/;
+ itens.sort((a,b)=>Number(longo.test(a.k))-Number(longo.test(b.k)));
+ for(const x of itens){const linha=x.h+': '+val(x.v,longo.test(x.k)?1000:400);if(!linhas.includes(linha)&&linhas.join('\n').length+linha.length+1<=3000)linhas.push(linha);}
+ return val(linhas.join('\n'),3000);
+}
+function contextoQualificacao(r,header=[]){
+ const cells=r.originais||[];
+ return {dados_conta:header.length?dadosQualificacao(header,cells,camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}):r.dados_conta||dadosQualificacao([],[],camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}),dados_profissional:header.length?dadosQualificacao(header,cells,camposPessoa,{cargo:r.cargo,localizacao:r.localizacao}):r.dados_profissional||dadosQualificacao([],[],camposPessoa,{cargo:r.cargo,localizacao:r.localizacao})};
+}
 export function importarLote(texto){
  const {rows,separator}=parseCsvTable(texto,{maxRows:MAX_LOTE_ROWS});
  if(rows.length<2)throw Error('Inclua cabeçalho e linhas de dados.');
@@ -31,22 +48,22 @@ export function importarLote(texto){
   const primeiro_nome=field(['customfirstname','originalfirstname','firstname','primeironome'],80)||nome.split(/\s+/)[0]||'';
   const contexto=val(contextoCols.filter(j=>String(cells[j]??'').trim()).map(j=>header[j]+': '+val(cells[j],/^(resumoperfil|resumo|sumario|sumarioprofissional|about|summary|descricao|descricaodaempresa|companydescription)$/.test(normalizados[j])?1800:600)).join('\n'),3500);
   const localizacao=field(['locationname','localizacao','location','cidade','city'],240),setor=field(['industry','setor','segmento'],240),porte=field(['staffcount','employees','companysize','porte','headcount'],120);
-  leads.push({linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'});
+  const lead={linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'};leads.push({...lead,...contextoQualificacao(lead,header)});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
 }
-export function entradaLead(r,acao){
- const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:r.contexto,interacao:r.interacao,...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
- if(acao!=='classificar_lote')Object.assign(item,{classe:r.classificacao?.classe,justificativa:r.classificacao?.justificativa});
+export function entradaLead(r,acao,header=[]){
+ const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:acao==='classificar_lote'&&(header.length||r.dados_conta&&r.dados_profissional)?'':r.contexto,interacao:acao==='classificar_lote'?'':r.interacao,...contextoQualificacao(r,header),...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
+ if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...(c.versao===PROMPT_QUALIFICACAO_VERSAO?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao}),2000)}:{})});}
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
 }
-export function aplicarLote(acao,rows,result){
- const inputs=rows.map(r=>entradaLead(r,acao));
+export function aplicarLote(acao,rows,result,header=[]){
+ const inputs=rows.map(r=>entradaLead(r,acao,header));
  if(!normalizarEntradaLote(acao,inputs)||!validarResultadoLote(acao,result,inputs))throw Error('Resposta não cobre exatamente os leads solicitados.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,classificacao:a,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),classificacao:{...a,versao:PROMPT_QUALIFICACAO_VERSAO},baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });
@@ -60,23 +77,27 @@ export function prontoParaProducao(r){
 }
 export function indicadoresLote(rows){
  const c=Object.fromEntries(CLASSES_LOTE.map(k=>[k,0]));let semClassificacao=0,base=0,gerados=0,auditados=0,prontos=0,aprovados=0;
- for(const r of rows){const k=r.classificacao?.classe;if(Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
+ for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
  return {...c,semClassificacao,base,gerados,auditados,prontos,aprovados,total:rows.length};
 }
 const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
- const extras=tipo==='producao'?[...baseHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:baseHeaders;
+ const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
+ const intelHeaders=intelCampos.map(k=>'IAD_'+k.toUpperCase());
+ const extras=tipo==='producao'?[...baseHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:tipo==='af'?[...baseHeaders,...intelHeaders]:baseHeaders;
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
  const used=new Set(meta.header.map(normalizeHeader));
  const origHeader=meta.header.map(h=>{if(tipo!=='producao'||!/^m[1-5]$/.test(normalizeHeader(h)))return h;used.delete(normalizeHeader(h));let k=h+'_LEGADO',i=1;while(used.has(normalizeHeader(k)))k=h+'_LEGADO_'+(++i);used.add(normalizeHeader(k));return k;});
  const names=extras.map(n=>{let h=n,i=1;while(used.has(normalizeHeader(h)))h=n+'_'+(++i);used.add(normalizeHeader(h));return h;});
- const selecionados=rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ if(tipo==='af'&&rows.some(r=>!classificacaoAtual(r)))throw Error('Conclua a classificação A–F de todos os registros antes de exportar.');
+ const selecionados=tipo==='af'?rows:rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
  if(!selecionados.length)throw Error('Nenhum lead aprovado para exportar.');
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
   const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao.classe,r.classificacao.score,r.classificacao.justificativa];
+  if(tipo==='af'){for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
   if(tipo==='producao'){for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao,m.estado);}for(const id of MSG_IDS.filter(id=>/^MSG-0[1-5]$/.test(id)))vals.push(r.mensagens.find(m=>m.id===id).texto);}
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
