@@ -86,3 +86,5 @@ test('reclassificação preserva decisão legada, retoma somente não aprovados 
  const csv=exportarLote({header:x.header,campanhaId:'C01',briefingId:'b',revisao:1},novos,'af');assert.match(csv,/IAD_FIT_CONTA/);assert.match(csv,/IAD_PROXIMA_ACAO/);assert.equal(csv.trim().split('\r\n').length,3);
  assert.ok(classificacaoAtual({...rows[0],baseAprovada:true,classificacao:{classe:'A',justificativa:'Aprovada antes'}}));
 });
+
+test('ondas de classificação limitam concorrência e cobrem cada lead exatamente uma vez',async()=>{const {ondasLote}=await import('../src/estrategia-lote-core.mjs');const ids=Array.from({length:2498},(_,i)=>i);const ondas=[...ondasLote(ids,10,2)];assert.equal(ondas.length,125);assert.ok(ondas.every(o=>o.length<=2&&o.every(l=>l.length<=10)));assert.deepEqual(ondas.flat(2),ids);assert.deepEqual([...ondasLote(ids.slice(0,5),4,1)].flat(2),ids.slice(0,5));assert.throws(()=>[...ondasLote(ids,0,2)]);});
