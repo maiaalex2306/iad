@@ -3,6 +3,8 @@ import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeH
 import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
+// Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
+export function* ondasLote(rows,n,concorrencia=1){if(!Number.isInteger(n)||n<1||![1,2].includes(concorrencia))throw Error('Limite de lote inválido.');for(let i=0;i<rows.length;i+=n*concorrencia){const onda=[];for(let k=0;k<concorrencia&&i+k*n<rows.length;k++)onda.push(rows.slice(i+k*n,i+(k+1)*n));yield onda;}}
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
 // Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
@@ -86,7 +88,7 @@ export function exportarLote(meta,rows,tipo){
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
  const intelHeaders=intelCampos.map(k=>'IAD_'+k.toUpperCase());
- const extras=tipo==='producao'?[...baseHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:tipo==='af'?[...baseHeaders,...intelHeaders]:baseHeaders;
+ const extras=tipo==='producao'?[...baseHeaders,...intelHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:[...baseHeaders,...intelHeaders];
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
  const used=new Set(meta.header.map(normalizeHeader));
  const origHeader=meta.header.map(h=>{if(tipo!=='producao'||!/^m[1-5]$/.test(normalizeHeader(h)))return h;used.delete(normalizeHeader(h));let k=h+'_LEGADO',i=1;while(used.has(normalizeHeader(k)))k=h+'_LEGADO_'+(++i);used.add(normalizeHeader(k));return k;});
@@ -97,7 +99,7 @@ export function exportarLote(meta,rows,tipo){
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
   const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao.classe,r.classificacao.score,r.classificacao.justificativa];
-  if(tipo==='af'){for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
+  {for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
   if(tipo==='producao'){for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao,m.estado);}for(const id of MSG_IDS.filter(id=>/^MSG-0[1-5]$/.test(id)))vals.push(r.mensagens.find(m=>m.id===id).texto);}
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
