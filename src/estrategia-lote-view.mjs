@@ -3,7 +3,7 @@ import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,pageOf,putLead,deleteCampaign,recuperarCopiaLocal,listarMetasLote} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,LOTE_TAMANHOS} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,ondasLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
@@ -45,7 +45,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
  const status=e('p','','small muted');status.setAttribute('role','status');
  const inform=t=>{msg=t;status.textContent=t;};
  const desenharLote=()=>{if(!live()||!progresso)return;let d=root.querySelector('[data-lote-progresso]');if(!d){d=e('dialog','','es-progress');d.dataset.loteProgresso='1';d.setAttribute('aria-label','Processamento do lote');d.addEventListener('cancel',ev=>ev.preventDefault());root.append(d);}
- const p=progresso,bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;d.replaceChildren(e('h3',p.titulo),e('strong',Math.floor(p.ok*100/Math.max(1,p.total))+'% · '+p.ok+' de '+p.total+' leads gravados','es-metric'),bar,e('p',msg),e('p','Contagem real de registros persistidos. Não estima o tempo restante.','small muted'),b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada. A requisição atual será concluída.');desenharLote();}));
+ const p=progresso,bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;d.replaceChildren(e('h3',p.titulo),e('strong',Math.floor(p.ok*100/Math.max(1,p.total))+'% · '+p.ok+' de '+p.total+' leads gravados','es-metric'),bar,e('p',msg),e('p','Contagem real de registros persistidos. Não estima o tempo restante.','small muted'),b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada. As requisições em andamento serão concluídas.');desenharLote();}));
  if(!d.open)d.showModal();};
 
  const atualizar=async r=>{alive();await putLead(db,r);alterado=true;const i=rows.findIndex(v=>v.id===r.id);if(i>=0)rows[i]=r;};
@@ -71,13 +71,20 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   if(acao==='mensagens_lote'&&!amostraAprovada(rows,meta.amostra)&&(!ids||!ids.every(id=>meta.amostra?.ids?.includes(id))))throw Error('Gere e aprove a amostra antes da produção em massa.');
   const alvos=rows.filter(r=>(!ids||ids.includes(r.id))&&(acao==='classificar_lote'?!classificacaoAtual(r):acao==='mensagens_lote'?r.baseAprovada&&!r.mensagens:r.baseAprovada&&r.mensagens&&!r.auditoria));
   let ok=0;registrar('Processamento do lote iniciado',acao+' · '+alvos.length+' registros');const n=LOTE_TAMANHOS[acao];progresso={ok:0,total:alvos.length,titulo:acao==='classificar_lote'?'Classificando empresas e profissionais':acao==='mensagens_lote'?(ids?'Criando exemplos personalizados':'Criando mensagens restantes'):'Auditando mensagens'};
-  for(let i=0;i<alvos.length;i+=n){
+  const concorrencia=acao==='classificar_lote'?2:1;
+  for(const onda of ondasLote(alvos,n,concorrencia)){
    if(stop||!live())break;
-   const batch=alvos.slice(i,i+n);inform('Processando '+ok+' de '+alvos.length+' registros desta operação…');desenharLote();
-   const result=await ia({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:batch.map(r=>entradaLead(r,acao,meta.header)),...(acao==='mensagens_lote'&&ids?{mostrar_prompt:true}:{}),...(acao==='mensagens_lote'&&amostraAprovada(rows,meta.amostra)?{exemplos:exemplosParaGeracao(rows,meta.amostra,batch)}:{})});
-   alive();if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao))throw Error('A referência aprovada mudou; lote interrompido.');
-   for(const r of aplicarLote(acao,batch,result.conteudo,meta.header)){await atualizar(acao==='mensagens_lote'?{...r,promptGeracao:ids&&result.prompt_geracao?result.prompt_geracao:null}:r);ok++;progresso.ok=ok;}
+   inform('Processando '+ok+' de '+alvos.length+' registros desta operação…');desenharLote();
+   const resultados=await Promise.allSettled(onda.map(async batch=>{
+    const result=await ia({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:batch.map(r=>entradaLead(r,acao,meta.header)),...(acao==='classificar_lote'?{versao_prompt:PROMPT_QUALIFICACAO_VERSAO}:{}),...(acao==='mensagens_lote'&&ids?{mostrar_prompt:true}:{}),...(acao==='mensagens_lote'&&amostraAprovada(rows,meta.amostra)?{exemplos:exemplosParaGeracao(rows,meta.amostra,batch)}:{})});
+    alive();if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao))throw Error('A referência aprovada mudou; lote interrompido.');
+    if(acao==='classificar_lote'&&result.versao_prompt!==PROMPT_QUALIFICACAO_VERSAO)throw Error('A versão da classificação no servidor não corresponde à tela. Atualize o IaD; resultados anteriores preservados.');
+    return aplicarLote(acao,batch,result.conteudo,meta.header).map(r=>acao==='mensagens_lote'?{...r,promptGeracao:ids&&result.prompt_geracao?result.prompt_geracao:null}:r);
+   }));
+   // A falha de uma chamada não descarta a resposta válida da outra.
+   alive();for(const x of resultados)if(x.status==='fulfilled')for(const r of x.value){await atualizar(r);ok++;progresso.ok=ok;}
    inform('Gravados '+ok+' de '+alvos.length+' registros.');registrar('Checkpoint do lote',acao+' · '+ok+'/'+alvos.length);desenharLote();
+   const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
   }
   inform((stop?'Pausado. ':'')+ok+' de '+alvos.length+' registros gravados; resultados anteriores preservados.');registrar('Processamento do lote encerrado',acao+' · '+ok+'/'+alvos.length+(stop?' · pausado':''));
  };
@@ -86,7 +93,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   if(!live())return;root.replaceChildren();root.append(e('h3',({download:'Importar e conferir arquivo CSV',abc:'Classificar os leads',mensagens:'Gerar e revisar cinco exemplos',auditoria:'Conferir qualidade das mensagens',producao:'Conferir e baixar a planilha final',resultados:'Analisar resultados da campanha'})[etapa]||'Lote da campanha'),status);status.textContent=msg;
   const controls=e('div','','es-row');root.append(controls);const escopo=t=>({download:['Baixar diagnóstico CSV','Aprovar base importada'],abc:['Classificar leads A–F','Aprovar base A/B/C','Baixar base A/B/C','Baixar base completa A–F'],mensagens:['Gerar 5 exemplos','Confirmar LIKE sem interação','Aprovar amostra','Gerar mensagens pendentes'],auditoria:['Confirmar LIKE sem interação','Auditar mensagens pendentes','Baixar relatório de repetição','Aprovar mensagens aptas'],producao:['Aprovar planilha final','Baixar planilha final','Baixar campos personalizados LH'],resultados:['Baixar retorno conciliado','Analisar resultados com IA']}[etapa]||[]).includes(t)||t==='Limpar lote local'&&etapa==='download';
   const add=(t,fn,h=t,disabled=false)=>{const n=b(t,()=>executar(fn),h);const ai=['Classificar leads A–F','Gerar 5 exemplos','Gerar mensagens pendentes','Auditar mensagens pendentes','Analisar resultados com IA'].includes(t);n.disabled=busy||disabled||ai&&!iaDisponivel;if(escopo(t)){if(!n.disabled&&['Aprovar base importada','Classificar leads A–F','Aprovar base A/B/C','Gerar 5 exemplos','Aprovar amostra','Gerar mensagens pendentes','Auditar mensagens pendentes','Aprovar mensagens aptas','Aprovar planilha final','Baixar campos personalizados LH','Analisar resultados com IA'].includes(t)&&!controls.querySelector('.es-main-action')){n.className='btn es-main-action';}controls.append(n);}return n;};
-  if(busy){controls.append(b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada.');},'Finaliza apenas a requisição atual e preserva os checkpoints.'));return;}
+  if(busy){controls.append(b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada.');},'Finaliza somente as requisições em andamento e preserva os checkpoints.'));return;}
   if(cloud){
    const box=e('details','','es-block');box.open=cloudAberta;box.addEventListener('toggle',()=>{cloudAberta=box.open;});box.append(e('summary','Cópias compartilhadas na empresa'),e('p','Somente gestores ativos desta empresa podem acessar as cópias. Cada versão é imutável; contém a base original e resultados do lote. Confira a legitimidade dos dados antes de compartilhar.'),e('p',cloudMsg,'small muted'));
    const carregar=b('Consultar cópias da empresa',()=>executar(atualizarCopias),'Lista versões deste briefing, sem consumir IA.');box.append(carregar);
