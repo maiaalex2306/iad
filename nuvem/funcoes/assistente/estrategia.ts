@@ -172,9 +172,10 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   const analisar=leads.filter((l:any)=>!ids.has(l.id)),compactos=prepararQualificacaoCompacta(analisar);
   const grupos=prepararGruposMupac(analisar,compactos);
   const agrupar=grupos.contas.length<analisar.length;
-  const input=JSON.stringify({politica,contexto:{segmento:'segmento' in ctx?ctx.segmento:'',oportunidade:ctx.oportunidade,referencias_internas:'referencias_internas' in ctx?ctx.referencias_internas:[]},...(agrupar?grupos:{leads:compactos})});
+  const fixo=JSON.stringify({politica,contexto:{segmento:'segmento' in ctx?ctx.segmento:'',oportunidade:ctx.oportunidade,referencias_internas:'referencias_internas' in ctx?ctx.referencias_internas:[]}}).slice(0,-1);
+  const input=fixo+','+JSON.stringify(agrupar?grupos:{leads:compactos}).slice(1);
   if(input.length>180000)return responder({erro:'Contexto da classificação excede o limite.'},400);
-  const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[]}={fila,uso:[]};const inicio=Date.now();let recuperado:any={itens:[],falhas:[]};
+  const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[];cachePrefixo?:number}={fila,uso:[],...(pedido.cache_prompt===true?{cachePrefixo:fixo.length}:{})};const inicio=Date.now();let recuperado:any={itens:[],falhas:[]};
   try{if(analisar.length){
    const raw=await chamarIA(system+(agrupar?PROMPT_MUPAC_AGRUPADO:PROMPT_MUPAC),input,Math.min(6500,Math.max(1500,analisar.length*300+grupos.contas.length*230+500)),false,marca,agrupar?SCHEMA_MUPAC_AGRUPADO:SCHEMA_MUPAC);
    let parsed:any=null;try{parsed=lerJSON(raw);}catch{}
