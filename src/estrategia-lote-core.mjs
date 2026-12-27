@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,validarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -15,6 +15,23 @@ export function separarClassificacaoParcial(batch,result,header=[],politica=null
  }
  for(const i of falhas){if(!ids.has(i?.id)||recebidos.has(i.id)||typeof i.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(i.motivo))throw Error('Falha de classificação não conciliada.');recebidos.add(i.id);recuperar.push({row:batch.find(r=>r.id===i.id),motivo:i.motivo});}
  return {validos,recuperar};
+}
+// Cache restrito ao briefing atual. Exige identidade empresarial explícita, evidências idênticas e decisão revalidada.
+export function criarCacheMupac(rows,header,politica){
+ const cache=new Map();
+ function adicionar(row){
+  const item=row.classificacao,lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
+  if(key&&item?.motor===VERSAO_MUPAC&&item.versao===VERSAO_MUPAC&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
+ }
+ function recuperar(row){
+  const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
+  if(!key||!cache.has(key))return null;
+  const item=reaproveitarDecisaoMupac(cache.get(key),lead,politica);
+  if(!item)return null;
+  return {...aplicarLote('classificar_lote',[row],{itens:[item]},header,politica)[0],classificacaoReutilizadaDe:cache.get(key).lead.id};
+ }
+ for(const row of rows)adicionar(row);
+ return {adicionar,recuperar};
 }
 // Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
 // Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
