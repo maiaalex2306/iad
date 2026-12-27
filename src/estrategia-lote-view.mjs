@@ -2,8 +2,8 @@ import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Fila local, isolada pelo mesmo mecanismo IndexedDB do LinkLeads.
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,pageOf,putLead,deleteCampaign,recuperarCopiaLocal,listarMetasLote} from './linkedin-queue-db.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,LOTE_TAMANHOS} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,ondasLote,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,PROTOCOLO_QUALIFICACAO,LOTE_TAMANHOS} from './estrategia-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,ondasLote,separarClassificacaoParcial,processarQualificacaoResiliente,aprovarClassificacao,prontoParaProducao,indicadoresLote,exportarLote,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
@@ -72,7 +72,16 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   if(acao==='mensagens_lote'&&!amostraAprovada(rows,meta.amostra)&&(!ids||!ids.every(id=>meta.amostra?.ids?.includes(id))))throw Error('Gere e aprove a amostra antes da produção em massa.');
   const alvos=rows.filter(r=>(!ids||ids.includes(r.id))&&(acao==='classificar_lote'?!classificacaoAtual(r):acao==='mensagens_lote'?r.baseAprovada&&!r.mensagens:r.baseAprovada&&r.mensagens&&!r.auditoria));
   let ok=0;registrar('Processamento do lote iniciado',acao+' · '+alvos.length+' registros');const n=LOTE_TAMANHOS[acao];progresso={ok:0,total:alvos.length,titulo:acao==='classificar_lote'?'Classificando empresas e profissionais':acao==='mensagens_lote'?(ids?'Criando exemplos personalizados':'Criando mensagens restantes'):'Auditando mensagens'};
-  const concorrencia=acao==='classificar_lote'?2:1;
+  if(acao==='classificar_lote'){
+   inform('Classificando com até duas chamadas simultâneas. A primeira resposta válida será gravada imediatamente.');desenharLote();
+   const resultado=await processarQualificacaoResiliente({alvos,n,continuar:()=>!stop&&live(),solicitar:async batch=>{
+    const r=await ia({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:batch.map(l=>entradaLead(l,acao,meta.header)),versao_prompt:PROMPT_QUALIFICACAO_VERSAO,protocolo_qualificacao:PROTOCOLO_QUALIFICACAO});
+    alive();if(r.briefing_id!==briefing.id||Number(r.revisao)!==Number(briefing.revisao)||r.versao_prompt!==PROMPT_QUALIFICACAO_VERSAO)throw Error('Referência ou versão da classificação alterada. Atualize o IaD; resultados preservados.');
+    return separarClassificacaoParcial(batch,r,meta.header);
+   },gravar:async r=>{await atualizar(r);ok++;progresso.ok=ok;inform('Gravados '+ok+' de '+alvos.length+' registros.');desenharLote();},evento:(tipo,d)=>{if(tipo==='recuperavel')registrar('Classificação: recuperação individual','Lead '+d.id+' · '+d.motivo+' · tentativa '+d.passo);else{inform('Classificação interrompida por falhas consecutivas. Resultados válidos preservados.');registrar('Classificação: interrupção de proteção','Etapa '+d.passo);}}});
+   inform((stop?'Pausado. ':'')+resultado.ok+' de '+resultado.total+' registros gravados; '+resultado.restantes+' a processar por motivo técnico. Resultados anteriores preservados.');registrar('Processamento do lote encerrado',acao+' · '+resultado.ok+'/'+resultado.total);if(!resultado.restantes)inform(resultado.ok+' de '+resultado.total+' registros gravados; resultados anteriores preservados.');return;
+  }
+  const concorrencia=1;
   for(const onda of ondasLote(alvos,n,concorrencia)){
    if(stop||!live())break;
    inform('Processando '+ok+' de '+alvos.length+' registros desta operação…');desenharLote();
