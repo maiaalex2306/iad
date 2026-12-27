@@ -1763,6 +1763,34 @@ export function decisaoSemDadosMupac(l,politica){
  if(c.refs.length)return null;
  return construirDecisaoMupac({id:l.id,q:'Q1',p:'P0',ec:[],ep:[],s:'NAO',f:'BAIXA',x:'',xt:'',j:'Dados profissionais e empresariais insuficientes.',h:'',l:'Conta e função não identificadas.'},l,politica,c).item||null;
 }
+// Protocolo editorial: o modelo cria textos; o código controla estados e condições.
+export const PROTOCOLO_MENSAGENS=2;
+export const SCHEMA_MENSAGENS_TEXTOS=schemaObj({itens:listaLote(schemaObj({id:schemaStr,textos:schemaObj(Object.fromEntries(MSG_IDS.map(id=>[id,schemaStr])))}))});
+export const PROMPT_MENSAGENS_TEXTOS=PROMPT_MENSAGENS_HUMANIZADAS.slice(0,PROMPT_MENSAGENS_HUMANIZADAS.lastIndexOf('CONTRATO:'))+
+ 'CONTRATO: devolva exclusivamente {itens:[{id,textos:{...}}]}, com as sete chaves canônicas MSG-LIKE, MSG-CONECTA, MSG-01, MSG-02, MSG-03, MSG-04, MSG-05. Valores são somente os textos finais; sem estado, condição, explicação ou raciocínio. Sem interação registrada, MSG-LIKE é a string vazia; as seis mensagens restantes são textos completos. Se houver interação, crie LIKE apenas baseado nela. O programa aplica as condições de uso; não envie nem aprove. Respeite as condições e limites mais restritivos do briefing.';
+const CONDICOES_MENSAGENS=Object.freeze({'MSG-LIKE':'Somente com interação real confirmada.','MSG-CONECTA':'Convite de conexão contextualizado; não pressupor aceite.','MSG-01':'Somente após conexão aceita.','MSG-02':'Após M1, conforme cadência aprovada; respeitar recusa.','MSG-03':'Somente com abertura confirmada; respeitar a cadência.','MSG-04':'Somente com abertura confirmada; respeitar a cadência.','MSG-05':'Com abertura, convidar ao diagnóstico; sem resposta, somente encerramento cordial conforme cadência. Respeitar recusa.'});
+export function completarLikeSemInteracao(ms,l){
+ if(!Array.isArray(ms)||String(l?.interacao||'').trim())return ms;
+ return ms.map(m=>m.id==='MSG-LIKE'&&m.estado==='pendente'&&!String(m.texto||'').trim()?{...m,estado:'nao_aplicavel',texto:'',condicao:'Não há interação real confirmada; não utilizar.'}:m);
+}
+export function recuperarTextosMensagens(raw,leads){
+ const itens=[],falhas=[],porId=new Map();
+ for(const i of Array.isArray(raw?.itens)?raw.itens:[]){if(!i||typeof i.id!=='string')continue;const a=porId.get(i.id)||[];a.push(i);porId.set(i.id,a);}
+ for(const l of leads){
+  const a=porId.get(l.id)||[],t=a[0]?.textos;let motivo='';
+  if(a.length!==1)motivo=a.length?'ID_DUPLICADO':'ID_AUSENTE';
+  else if(!t||Object.keys(t).length!==MSG_IDS.length||!MSG_IDS.every(id=>typeof t[id]==='string'))motivo='TEXTOS_INCOMPLETOS';
+  else{
+   const interacao=!!String(l.interacao||'').trim();
+   if(!interacao&&t['MSG-LIKE'].trim())motivo='LIKE_SEM_INTERACAO';
+   const ms=MSG_IDS.map(id=>({id,texto:t[id].replace(/\r\n?/g,'\n').trim(),estado:id==='MSG-LIKE'&&!interacao?'nao_aplicavel':'rascunho',condicao:id==='MSG-LIKE'&&!interacao?'Não há interação real confirmada; não utilizar.':CONDICOES_MENSAGENS[id]}));
+   if(!motivo&&(!mensagensLoteValidas(ms,true)||ms.some(m=>m.estado==='rascunho'&&problemasRedacaoMensagem(l,m).length)))motivo='REVISAO_REDACAO';
+   if(!motivo)itens.push({id:l.id,mensagens:ms});
+  }
+  if(motivo)falhas.push({id:l.id,motivo});
+ }
+ return {itens,falhas};
+}
 export function mensagensLoteValidas(ms,permitirNaoAplicavel=false){
  return Array.isArray(ms)&&ms.length===MSG_IDS.length&&MSG_IDS.every(id=>ms.filter(m=>m?.id===id).length===1)&&ms.every(m=>textoLote(m.condicao)&&m.condicao.length<=600&&typeof m.texto==='string'&&m.texto.length<=3000&&(
  m.estado==='rascunho'&&textoLote(m.texto)||m.estado==='pendente'&&!m.texto.trim()||permitirNaoAplicavel&&m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel'&&!m.texto.trim()));
@@ -1782,7 +1810,7 @@ export function validarResultadoLote(acao,res,leads){
    if(['A','B','C'].includes(i.classe))return textoLote(l.empresa)&&textoLote(l.cargo)&&textoLote(i.persona)&&eConta&&ePessoa&&['FORTE','COMPATIVEL'].includes(i.fit_conta)&&['FORTE','COMPATIVEL'].includes(i.fit_persona)&&(i.classe!=='A'||i.fit_conta==='FORTE'&&i.fit_persona==='FORTE')&&i.confianca!=='BAIXA';
    return true;
   }
-  if(acao==='mensagens_lote')return mensagensLoteValidas(i.mensagens)&&((textoLote(l.interacao))||i.mensagens.find(m=>m.id==='MSG-LIKE').estado==='pendente');
+  if(acao==='mensagens_lote')return mensagensLoteValidas(i.mensagens,true)&&(textoLote(l.interacao)?i.mensagens.find(m=>m.id==='MSG-LIKE').estado!=='nao_aplicavel':['pendente','nao_aplicavel'].includes(i.mensagens.find(m=>m.id==='MSG-LIKE').estado));
   return ['apto','revisar'].includes(i.estado)&&Array.isArray(i.problemas)&&i.problemas.length<=14&&i.problemas.every(p=>textoLote(p)&&p.length<=700)&&(i.estado==='apto'?i.problemas.length===0:i.problemas.length>0);
  });
 }
