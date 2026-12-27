@@ -132,3 +132,29 @@ test('planilha de exemplos preserva dados, identifica revisão e não concede ap
  const meta={header:x.header,campanhaId:'C01',briefingId:'b',revisao:1,amostra:{ids:[row.id]}};
  const csv=exportarAmostraLote(meta,[row]);assert.match(csv,/AMOSTRA PARA REVISAO - NAO ENVIAR/);assert.match(csv,/MSG-05_CONDICAO/);assert.match(csv,/Protheus/);assert.equal(row.aprovacao,undefined);assert.throws(()=>exportarAmostraLote(meta,[r]));assert.throws(()=>exportarLote(meta,[row],'producao'));
 });
+
+
+test('transporte compacto: reconstrói evidências e isola item inválido sem alterar classe',async()=>{
+ const {prepararQualificacaoCompacta,recuperarQualificacaoCompacta}=await import('../src/estrategia-core.mjs');
+ const x=fixture(),leads=x.leads.map(r=>entradaLead(r,'classificar_lote',x.header)),compactos=prepararQualificacaoCompacta(leads);
+ const itens=leads.map(l=>({id:l.id,c:'A',fc:'FORTE',fp:'FORTE',p:l.cargo,j:'Conta industrial e função compatíveis',e:['c1','p1'],q:'MEDIA',h:'Investigar custos',l:'Orçamento desconhecido',a:'Prospectar'}));
+ const r=recuperarQualificacaoCompacta({itens},leads,compactos);assert.equal(r.itens.length,2);assert.equal(r.falhas.length,0);assert.ok(validarResultadoLote('classificar_lote',{itens:r.itens},leads));
+ assert.deepEqual(r.itens[0].evidencias,[leads[0].empresa,leads[0].cargo]);
+ const parcial=recuperarQualificacaoCompacta({itens:[itens[0],{...itens[1],e:['c999','p1']}]},leads,compactos);
+ assert.equal(parcial.itens.length,1);assert.deepEqual(parcial.falhas,[{id:leads[1].id,motivo:'REFERENCIA_INVALIDA'}]);
+ assert.equal(recuperarQualificacaoCompacta({itens:[itens[0],itens[0]]},leads,compactos).itens.length,0);
+ assert.equal(recuperarQualificacaoCompacta(null,leads,compactos).falhas.length,2);
+ assert.equal(recuperarQualificacaoCompacta({itens:[{...itens[0],e:['c1']},itens[1]]},leads,compactos).falhas[0].motivo,'EVIDENCIA_CONTA_PERSONA');
+ assert.equal(recuperarQualificacaoCompacta({itens:[{...itens[0],c:'F',fc:'INCOMPATIVEL',e:['p1']},itens[1]]},leads,compactos).falhas[0].motivo,'EVIDENCIA_EXCLUSAO');
+ const {separarClassificacaoParcial}=await import('../src/estrategia-lote-core.mjs');const split=separarClassificacaoParcial(x.leads,{conteudo:{itens:parcial.itens},falhas:parcial.falhas},x.header);assert.equal(split.validos.length,1);assert.equal(split.recuperar[0].row.id,leads[1].id);assert.throws(()=>separarClassificacaoParcial(x.leads,{conteudo:{itens:parcial.itens},falhas:[]},x.header));
+});
+test('recuperação: base 2498, salva respostas independentes e repete apenas IDs inválidos',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:2498},(_,i)=>({id:String(i+1)})),chamadas=[],gravados=[],contagem=new Map();
+ const r=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async batch=>{chamadas.push(batch.map(x=>x.id));const validos=[],recuperar=[];for(const x of batch){const n=(contagem.get(x.id)||0)+1;contagem.set(x.id,n);if(Number(x.id)%101===0&&n===1)recuperar.push({row:x,motivo:'REFERENCIA_INVALIDA'});else validos.push(x);}return {validos,recuperar};},gravar:async r=>gravados.push(r.id)});
+ assert.equal(r.ok,2498);assert.equal(r.restantes,0);assert.equal(new Set(gravados).size,2498);assert.ok([...contagem].every(([id,n])=>n===(Number(id)%101===0?2:1)));assert.equal(chamadas.length,258);
+ let liberar;const bloqueio=new Promise(r=>liberar=r),vistos=[];const p=processarQualificacaoResiliente({alvos:alvos.slice(0,20),n:10,continuar:()=>true,solicitar:async batch=>{if(batch[0].id==='11')await bloqueio;return {validos:batch,recuperar:[]};},gravar:async r=>vistos.push(r.id)});
+ await new Promise(r=>setImmediate(r));assert.equal(vistos.length,10);liberar();assert.equal((await p).ok,20);
+ const preservados=[];await assert.rejects(processarQualificacaoResiliente({alvos:alvos.slice(0,30),n:10,continuar:()=>true,solicitar:async b=>{if(b[0].id==='11')throw Error('sem crédito');return {validos:b,recuperar:[]};},gravar:async r=>preservados.push(r.id)}),/sem crédito/);assert.equal(preservados.length,10);
+ const circuito=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async b=>({validos:[],recuperar:b.map(row=>({row,motivo:'ID_AUSENTE'}))}),gravar:async()=>{throw Error('não gravar');}});assert.equal(circuito.ok,0);assert.equal(circuito.interrompido,true);
+});
