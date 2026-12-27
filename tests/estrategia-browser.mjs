@@ -566,6 +566,25 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  console.log('PASS: múltiplas bases exigem seleção, novo briefing usa originais e histórico anterior permanece exportável.');
  console.log('PASS: Central oficial, importação antes da aprovação, novo briefing, recuperação, classificação, mensagens, três CSVs e Log; IA simulada.');
 
+// Teste com FileSystemDirectoryHandle e IndexedDB reais no Chromium.
+ // O seletor físico do Windows é substituído pelo diretório privado de teste (OPFS).
+ await p.evaluate(async()=>{const root=await navigator.storage.getDirectory();window.qaPastaArquivos=await root.getDirectoryHandle('IaD-CRM-Dados',{create:true});window.showDirectoryPicker=async()=>window.qaPastaArquivos;});
+ await p.getByText('Pasta de arquivos da empresa',{exact:true}).click();
+ await p.getByRole('button',{name:'Autorizar pasta IaD-CRM-Dados',exact:true}).click();
+ await p.getByText(/^Pasta autorizada: IaD-CRM-Dados/).waitFor();
+ await painelReal.getByRole('button',{name:'Baixar planilha final',exact:true}).click();
+ await p.getByText(/^Arquivo salvo: IaD-CRM-Dados/).waitFor();
+ const arquivados=await p.evaluate(async()=>{const empresa=await qaPastaArquivos.getDirectoryHandle('TESTE');const segmento=await empresa.getDirectoryHandle('Educação');const out=[];for await(const [k,c] of segmento.entries()){if(c.kind!=='directory')continue;const etapas=[];for await(const [n,d] of c.entries()){if(d.kind!=='directory')continue;etapas.push(n);if(n==='05 - Mensagens completas'){for await(const [nome,f] of d.entries())if(f.kind==='file')out.push({nome,texto:await (await f.getFile()).text()});}}if(out.length)out[0].etapas=etapas.sort();}return out;});
+ assert.equal(arquivados.length,1);assert.equal(arquivados[0].texto,csvReal.replace(/^\ufeff/,''));assert.equal(arquivados[0].etapas.length,8);
+ // A mesma campanha pode ser exportada novamente sem sobrescrever a versão anterior.
+ await painelReal.getByRole('button',{name:'Baixar planilha final',exact:true}).click();
+ await p.waitForFunction(async()=>{const e=await qaPastaArquivos.getDirectoryHandle('TESTE'),s=await e.getDirectoryHandle('Educação');for await(const [,c] of s.entries()){if(c.kind!=='directory')continue;const d=await c.getDirectoryHandle('05 - Mensagens completas');let n=0;for await(const [,f] of d.entries())if(f.kind==='file')n++;if(n===2)return true;}return false;});
+ // Verifica o retorno para download convencional ao revogar o vínculo local.
+ await p.getByRole('button',{name:'Desvincular pasta',exact:true}).click();
+ await p.getByText(/^Pasta desvinculada deste gestor e empresa/).waitFor();
+ const fallback=p.waitForEvent('download');await painelReal.getByRole('button',{name:'Baixar planilha final',exact:true}).click();assert.match(await readFile(await (await fallback).path(),'utf8'),/Mensagem específica Ana MSG-05/);
+ assert.equal(await p.evaluate(async()=>{const e=await qaPastaArquivos.getDirectoryHandle('TESTE'),s=await e.getDirectoryHandle('Educação');let n=0;for await(const [,c] of s.entries()){if(c.kind!=='directory')continue;const d=await c.getDirectoryHandle('05 - Mensagens completas');for await(const [,f] of d.entries())if(f.kind==='file')n++;}return n;}),2);
+ console.log('PASS: diretório autorizado, FileSystem e IndexedDB reais no Chromium (seletor OPFS simulado), oito pastas, exportação íntegra, versões e fallback.');
 assert.deepEqual(errors,[]);
 console.log('PASS: sem BYOK, zero chamadas de IA; atas, indicadores e rascunhos disponíveis.');
 console.log('PASS: Chromium real, serviços simulados; ata, MLV, aprovação, criação, proteção XSS.');
