@@ -68,7 +68,7 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
   return falhas;
  }
  restantes=await rodar(alvos,n,1);
- if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,3,2);
+ if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,Math.min(n,3),2);
  if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,1,3);
  return {ok,total:alvos.length,restantes:alvos.length-ok,interrompido:interrompido||!continuar()};
 }
@@ -129,6 +129,15 @@ export function entradaLead(r,acao,header=[]){
  if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...([PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(c.versao)?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,qualificacao_conta:c.qualificacao_conta,qualificacao_persona:c.qualificacao_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao,interpretacao:c.interpretacao}),2000)}:{})});}
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
+}
+// Resposta de geração individual: exatamente um resultado completo ou uma falha identificada.
+export function separarMensagensParciais(batch,r,header=[]){
+ if(batch.length!==1)throw Error('A geração editorial requer um profissional por chamada.');
+ const itens=r?.conteudo?.itens,falhas=r?.falhas??[],lead=batch[0];
+ if(!Array.isArray(itens)||!Array.isArray(falhas)||itens.length+falhas.length!==1)throw Error('Resposta editorial não conciliada.');
+ if(falhas.length){const f=falhas[0];if(f.id!==lead.id||typeof f.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(f.motivo))throw Error('Falha editorial não conciliada.');return {validos:[],recuperar:[{row:lead,motivo:f.motivo}]};}
+ if(itens[0]?.id!==lead.id)throw Error('Identidade editorial divergente.');
+ try{return {validos:aplicarLote('mensagens_lote',batch,r.conteudo,header),recuperar:[]};}catch{return {validos:[],recuperar:[{row:lead,motivo:'VALIDACAO_LOCAL'}]};}
 }
 export function aplicarLote(acao,rows,result,header=[],politica=null){
  const inputs=rows.map(r=>entradaLead(r,acao,header));
