@@ -1693,6 +1693,55 @@ export function recuperarMupac(raw,leads,politica,compactos=prepararQualificacao
  for(const l of leads){const a=porId.get(l.id)||[],r=a.length===1?construirDecisaoMupac(a[0],l,politica,compactos.find(x=>x.id===l.id)):{motivo:a.length?'ID_DUPLICADO':'ID_AUSENTE'};if(r.item)itens.push(r.item);else falhas.push({id:l.id,motivo:r.motivo});}
  return {itens,falhas};
 }
+// Só compartilhar avaliação empresarial quando identidade explícita E evidências são idênticas.
+// Nome isolado nunca consolida contas, unidades, franquias ou homônimos.
+export function chaveContaMupac(compacto){
+ const refs=(compacto?.refs||[]).filter(r=>r.id.startsWith('c'));
+ const id=refs.find(r=>/^(?:currentcompanylinkedinurl|companylinkedinurl|companyurl|currentcompanyurl)$/i.test(String(r.campo).replace(/[^a-z]/gi,''))&&/^https?:\/\/(?:[a-z]{2,3}\.|www\.)?linkedin\.com\/company\/[a-z0-9_%.-]+\/?(?:[?#].*)?$/i.test(r.texto));
+ return id?JSON.stringify(refs.map(r=>[r.campo,r.texto])):null;
+}
+export function chaveEquivalenciaMupac(l){
+ const c=prepararQualificacaoCompacta([l])[0],conta=chaveContaMupac(c);
+ return conta?JSON.stringify(c.refs):null;
+}
+export function prepararGruposMupac(leads,compactos=prepararQualificacaoCompacta(leads)){
+ const contas=[],pessoas=[],porChave=new Map();
+ for(const l of compactos){
+  const chave=chaveContaMupac(l)||'individual:'+l.id;
+  let id=porChave.get(chave);
+  if(!id){id='g'+(contas.length+1);porChave.set(chave,id);contas.push({id,refs:l.refs.filter(r=>r.id.startsWith('c'))});}
+  pessoas.push({id:l.id,conta:id,refs:l.refs.filter(r=>!r.id.startsWith('c'))});
+ }
+ return {contas,pessoas};
+}
+const esquemaExclusao={type:'string',enum:['','I','X','P1','P2','P3']};
+export const SCHEMA_MUPAC_AGRUPADO=schemaObj({
+ contas:listaLote(schemaObj({id:schemaStr,q:{type:'string',enum:NIVEIS_CONTA},ec:listaLote(schemaStr),s:{type:'string',enum:['SIM','NAO']},f:{type:'string',enum:CONFIANCA_QUALIFICACAO},x:esquemaExclusao,xt:schemaStr,j:schemaStr,l:schemaStr})),
+ pessoas:listaLote(schemaObj({id:schemaStr,p:{type:'string',enum:NIVEIS_PERSONA},ep:listaLote(schemaStr),f:{type:'string',enum:CONFIANCA_QUALIFICACAO},x:esquemaExclusao,xt:schemaStr,j:schemaStr,h:schemaStr,l:schemaStr}))
+});
+export const PROMPT_MUPAC_AGRUPADO=PROMPT_MUPAC.split('Retorne exatamente um item por id:')[0]+' A entrada separa contas (id g...) e pessoas (id original, conta g...). Avalie cada conta uma única vez segundo I/X/O/V e suas evidências c; avalie cada pessoa independentemente segundo P1/P2/P3 e evidências p, considerando a conta vinculada. Não copie avaliações entre grupos diferentes. Retorne exclusivamente {contas:[{id,q,ec,s,f,x,xt,j,l}],pessoas:[{id,p,ep,f,x,xt,j,h,l}]}, uma avaliação por id de conta e uma por id de pessoa. Em cada dimensão f é a confiança, j a interpretação daquela dimensão, l o limite, x e xt são preenchidos somente se essa dimensão for QX ou PX. x/xt vazios nos demais casos. Textos concisos. A pessoa não precisa repetir os dados da conta. Não retorne classe ou ação.';
+export function recuperarMupacAgrupado(raw,leads,politica,compactos,grupos){
+ const unicos=a=>{const m=new Map();for(const x of Array.isArray(a)?a:[]){if(!x||typeof x.id!=='string')continue;m.set(x.id,m.has(x.id)?null:x);}return m;};
+ const cs=unicos(raw?.contas),ps=unicos(raw?.pessoas),avaliacoes=[],falhasPrevias=[];
+ for(const l of leads){
+  const c=cs.get(grupos.pessoas.find(x=>x.id===l.id)?.conta),p=ps.get(l.id);
+  if(!c||!p){falhasPrevias.push({id:l.id,motivo:!c?'AVALIACAO_CONTA_AUSENTE':'AVALIACAO_PERSONA_AUSENTE'});continue;}
+  const texto=x=>typeof x==='string'&&x.length<=500;
+  const xok=(v,excl,codigos)=>excl?codigos.includes(v.x)&&typeof v.xt==='string'&&v.xt.trim().length>=8&&v.xt.length<=350&&String(politica.criterios[v.x]||'').includes(v.xt)&&v.f!=='BAIXA':v.x===''&&v.xt==='';
+  if(!NIVEIS_CONTA.includes(c.q)||!NIVEIS_PERSONA.includes(p.p)||![c.f,p.f].every(x=>CONFIANCA_QUALIFICACAO.includes(x))||![c.j,c.l,p.j,p.l,p.h].every(texto)||!c.j.trim()||!p.j.trim()||!xok(c,c.q==='QX',['I','X'])||!xok(p,p.p==='PX',['I','X','P1','P2','P3'])){falhasPrevias.push({id:l.id,motivo:'DIMENSAO_INCONSISTENTE'});continue;}
+  const ex=c.q==='QX'?c:p.p==='PX'?p:null;
+  const f=ex?ex.f:[c.f,p.f].sort((a,b)=>CONFIANCA_QUALIFICACAO.indexOf(b)-CONFIANCA_QUALIFICACAO.indexOf(a))[0];
+  avaliacoes.push({id:l.id,q:c.q,p:p.p,ec:c.ec,ep:p.ep,s:c.s,f,x:ex?.x||'',xt:ex?.xt||'',j:('Conta: '+c.j+' | Profissional: '+p.j).slice(0,500),h:p.h,l:[c.l,p.l].filter(Boolean).join(' | ').slice(0,500)});
+ }
+ const ids=new Set(falhasPrevias.map(x=>x.id)),r=recuperarMupac({itens:avaliacoes},leads.filter(l=>!ids.has(l.id)),politica,compactos);
+ return {itens:r.itens,falhas:[...falhasPrevias,...r.falhas]};
+}
+export function reaproveitarDecisaoMupac(origem,lead,politica){
+ const original=origem?.item,entrada=origem?.lead,chave=chaveEquivalenciaMupac(lead);
+ if(!chave||!entrada||chave!==chaveEquivalenciaMupac(entrada)||!validarDecisaoMupac(original,entrada,politica))return null;
+ const r=construirDecisaoMupac({...original.avaliacao,id:lead.id},lead,politica);
+ return r.item||null;
+}
 export function validarDecisaoMupac(item,lead,politica){
  const r=construirDecisaoMupac(item?.avaliacao,lead,politica);
  return !!r.item&&Object.keys(r.item).every(k=>JSON.stringify(r.item[k])===JSON.stringify(item[k]));
