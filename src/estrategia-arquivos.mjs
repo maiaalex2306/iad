@@ -9,7 +9,7 @@ export function nomePasta(v,max=90){
 export function caminhoCampanha(ctx){
  if(!ctx?.tenantId||!ctx?.userId||!ctx?.empresa||!ctx?.segmento||!ctx?.campanhaId||!ctx?.titulo)throw Error('Selecione empresa, segmento e campanha.');
  const id=nomePasta(ctx.campanhaId,30),titulo=String(ctx.titulo).replace(new RegExp('^'+String(ctx.campanhaId).replace(/[.*+?^\${}()|[\]\\]/g,'\\$&')+'\\s*[·:–—-]?\\s*','i'),'').trim();
- return [nomePasta(ctx.pastaEmpresa||ctx.empresa.toLocaleUpperCase('pt-BR'),65),nomePasta(ctx.segmento,65),nomePasta(id+' - '+(titulo||id),85)];
+ return [nomePasta(ctx.pastaEmpresa||ctx.empresa.toLocaleUpperCase('pt-BR'),65),nomePasta(ctx.segmento,65),nomePasta(id+' - '+(titulo.split(':')[0].trim()||id),85)];
 }
 const scope=ctx=>{if(!ctx?.userId||!ctx?.tenantId)throw Error('Sessão sem empresa.');return JSON.stringify([ctx.userId,ctx.tenantId]);};
 function banco(){return new Promise((resolve,reject)=>{const r=indexedDB.open('iad-diretorios-operacionais-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('config');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('Armazenamento local ocupado.'));});}
@@ -45,6 +45,7 @@ export async function autorizarDiretorio(ctx,pastaEmpresa,ativo=()=>true){
  if(root.name.toLocaleLowerCase('pt-BR')!=='iad-crm-dados')throw Error('Selecione a pasta raiz IaD-CRM-Dados, não o drive ou a pasta do código.');
  return exclusivo(async()=>{const {partes}=await preparar(root,novo,ativo);if(!ativo())throw Error('Sessão alterada.');await config(ctx,'readwrite',{root,pastaEmpresa:novo.pastaEmpresa});return partes;});
 }
+export async function prepararDiretorioVinculado(ctx,ativo=()=>true){const c=await lerDiretorio(ctx);if(!c)return null;if(await c.root.queryPermission({mode:'readwrite'})!=='granted')throw Error('Autorize novamente a pasta operacional.');return exclusivo(async()=>{const {partes}=await preparar(c.root,{...ctx,pastaEmpresa:c.pastaEmpresa},ativo);return partes;});}
 export async function situacaoDiretorio(ctx){
  const c=await lerDiretorio(ctx);if(!c)return {configurado:false};
  const partes=caminhoCampanha({...ctx,pastaEmpresa:c.pastaEmpresa});const permissao=await c.root.queryPermission({mode:'readwrite'});return {configurado:true,permissao,partes,pastaEmpresa:c.pastaEmpresa};
@@ -58,7 +59,7 @@ export async function salvarOperacional(ctx,etapa,nome,conteudo,ativo=()=>true){
  const {campanha,partes}=await preparar(c.root,{...ctx,pastaEmpresa:c.pastaEmpresa},ativo);
  const dir=await campanha.getDirectoryHandle(PASTAS_OPERACIONAIS[etapa-1]);
  // Arquivos novos, sem sobrescrever versões ou originais. O sufixo aleatório evita colisões.
- const seguro=nomePasta(nome,105),i=seguro.lastIndexOf('.'),ext=i>0?seguro.slice(i):'',base=i>0?seguro.slice(0,i):seguro;
+ const seguro=nomePasta(nome,220),i=seguro.lastIndexOf('.'),ext=i>0&&seguro.length-i<=12?seguro.slice(i):'',base=nomePasta(ext?seguro.slice(0,i):seguro,70);
  const stamp=new Date().toISOString().replace(/[:.]/g,'-');
  let arquivo;for(let k=0;k<5;k++){const candidato=stamp+'_'+crypto.randomUUID().slice(0,8)+'_'+base+ext;try{await dir.getFileHandle(candidato);}catch(err){if(err.name==='NotFoundError'){arquivo=candidato;break;}throw err;}}
  if(!arquivo)throw Error('Não foi possível reservar um nome de arquivo exclusivo.');
@@ -77,11 +78,12 @@ export async function entregarOperacional(ctx,etapa,nome,conteudo,ativo=()=>true
  baixarOperacional(nome,conteudo,mime);return {salvo:false,mensagem:'Download solicitado ao navegador.'+(aviso?' Pasta operacional: '+aviso:'')};
 }
 export function painelDiretorio(ctx,ativo=()=>true){
- const e=(tag,t='')=>{const n=document.createElement(tag);n.textContent=t;return n;},box=e('section'),status=e('p','Consultando pasta operacional…'),campo=e('input'),autorizar=e('button','Autorizar pasta operacional'),desativar=e('button','Desvincular pasta');
+ const e=(tag,t='')=>{const n=document.createElement(tag);n.textContent=t;return n;},box=e('section'),status=e('p','Consultando pasta operacional…'),campo=e('input'),autorizar=e('button','Autorizar pasta operacional'),desativar=e('button','Desvincular pasta'),criar=e('button','Criar estrutura da campanha');
  box.className='es-block';status.setAttribute('role','status');campo.value=nomePasta(ctx.empresa.toLocaleUpperCase('pt-BR'),65);campo.maxLength=65;campo.setAttribute('aria-label','Nome da pasta da empresa');
- autorizar.type=desativar.type='button';autorizar.className=desativar.className='btn ghost';
- const atualizar=async()=>{try{const r=await situacaoDiretorio(ctx);if(!ativo())return;desativar.disabled=!r.configurado;if(r.configurado){campo.value=r.pastaEmpresa;status.textContent='Pasta '+(r.permissao==='granted'?'autorizada: ':'requer nova autorização: ')+r.partes.join(' / ');}else status.textContent='Sem pasta vinculada. Os arquivos serão baixados normalmente.';}catch(err){status.textContent='Pasta local indisponível; downloads normais disponíveis.';}};
+ autorizar.type=desativar.type=criar.type='button';autorizar.className=desativar.className=criar.className='btn ghost';criar.disabled=true;desativar.disabled=true;
+ const atualizar=async()=>{try{const r=await situacaoDiretorio(ctx);if(!ativo())return;desativar.disabled=!r.configurado;criar.disabled=!r.configurado||r.permissao!=='granted';if(r.configurado){campo.value=r.pastaEmpresa;status.textContent='Pasta '+(r.permissao==='granted'?'autorizada: ':'requer nova autorização: ')+r.partes.join(' / ');}else status.textContent='Sem pasta vinculada. Os arquivos serão baixados normalmente.';}catch(err){status.textContent='Pasta local indisponível; downloads normais disponíveis.';}};
  autorizar.disabled=typeof globalThis.showDirectoryPicker!=='function';autorizar.onclick=async()=>{autorizar.disabled=true;try{const partes=await autorizarDiretorio(ctx,campo.value,ativo);if(ativo()){await atualizar();status.textContent='Estrutura criada: '+partes.join(' / ');}}catch(err){if(ativo())status.textContent=err.name==='AbortError'?'Seleção cancelada. Nenhum arquivo alterado.':err.message;}finally{if(ativo())autorizar.disabled=false;}};
+ criar.onclick=async()=>{criar.disabled=true;try{const partes=await prepararDiretorioVinculado(ctx,ativo);if(ativo())status.textContent='Estrutura criada: '+partes.join(' / ');}catch(err){if(ativo())status.textContent=err.message;}finally{if(ativo())criar.disabled=false;}};
  desativar.onclick=async()=>{try{if(!ativo())return;await esquecerDiretorio(ctx);await atualizar();}catch(err){status.textContent=err.message;}};
- const label=e('label','Nome da pasta da empresa');label.append(campo);box.append(e('h4','Arquivos operacionais da campanha'),e('p','Selecione D:\\IaD-CRM-Dados uma vez para esta empresa. O IaD organiza os arquivos por segmento e campanha. Nenhum arquivo é excluído.'),label,autorizar,desativar,status);void atualizar();return box;
+ const label=e('label','Nome da pasta da empresa');label.append(campo);box.append(e('h4','Arquivos operacionais da campanha'),e('p','Selecione D:\\IaD-CRM-Dados uma vez para esta empresa. O IaD organiza os arquivos por segmento e campanha. Nenhum arquivo é excluído.'),label,autorizar,criar,desativar,status);void atualizar();return box;
 }
