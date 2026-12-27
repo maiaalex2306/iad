@@ -62,6 +62,8 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
 }
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
+export function historicoClassificacao(r){const h=Array.isArray(r.historicoClassificacoes)?[...r.historicoClassificacoes]:[];for(const c of [r.classificacaoAnterior,r.classificacao])if(c&&!h.some(x=>JSON.stringify(x)===JSON.stringify(c)))h.push(c);return h;}
+export function ordenarPrioridadeMupac(rows){const q={Q4:0,Q3:1,Q2:2,Q1:3,Q0:4,QX:5},f={ALTA:0,MEDIA:1,BAIXA:2};return [...rows].sort((a,b)=>{const x=a.classificacao||{},y=b.classificacao||{};return (CLASSES_LOTE.indexOf(x.classe)<0?6:CLASSES_LOTE.indexOf(x.classe))-(CLASSES_LOTE.indexOf(y.classe)<0?6:CLASSES_LOTE.indexOf(y.classe))||(q[x.qualificacao_conta]??6)-(q[y.qualificacao_conta]??6)||(f[x.confianca]??3)-(f[y.confianca]??3);});}
 // Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
 export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.baseAprovada===true||r.classificacao?.origem==='humana'||r.classificacao?.versao===VERSAO_MUPAC&&r.classificacao?.motor===VERSAO_MUPAC);
 const camposConta=/^(?:industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
@@ -121,7 +123,7 @@ export function aplicarLote(acao,rows,result,header=[],politica=null){
  if(!normalizarEntradaLote(acao,inputs)||!validos)throw Error('Resposta não cobre exatamente os leads solicitados ou a decisão MUPAC diverge.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });
@@ -154,7 +156,8 @@ export function exportarLote(meta,rows,tipo){
  const origHeader=meta.header.map(h=>{if(tipo!=='producao'||!/^m[1-5]$/.test(normalizeHeader(h)))return h;used.delete(normalizeHeader(h));let k=h+'_LEGADO',i=1;while(used.has(normalizeHeader(k)))k=h+'_LEGADO_'+(++i);used.add(normalizeHeader(k));return k;});
  const names=extras.map(n=>{let h=n,i=1;while(used.has(normalizeHeader(h)))h=n+'_'+(++i);used.add(normalizeHeader(h));return h;});
  if(tipo==='af'&&rows.some(r=>!classificacaoAtual(r)))throw Error('Conclua a classificação A–F de todos os registros antes de exportar.');
- const selecionados=tipo==='af'?rows:rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ let selecionados=tipo==='af'?rows:rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ if(tipo!=='af'&&incluirMupac)selecionados=ordenarPrioridadeMupac(selecionados);
  if(!selecionados.length)throw Error('Nenhum lead aprovado para exportar.');
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
