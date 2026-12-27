@@ -566,6 +566,30 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  console.log('PASS: múltiplas bases exigem seleção, novo briefing usa originais e histórico anterior permanece exportável.');
  console.log('PASS: Central oficial, importação antes da aprovação, novo briefing, recuperação, classificação, mensagens, três CSVs e Log; IA simulada.');
 
+// Chromium real: OPFS isolado, seletor simulado; não toca em arquivos do computador.
+const arquivosQA=await p.evaluate(async()=>{
+ const a=await import('/src/estrategia-arquivos.mjs'),root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle('IaD-CRM-Dados',{create:true});
+ const original=window.showDirectoryPicker;window.showDirectoryPicker=async()=>dir;
+ const ctx={userId:'qa-arquivos',tenantId:'qa-empresa-1',empresa:'Irrah Tech QA',segmento:'Educação',campanhaId:'C01',titulo:'Matrículas e conversão: objetivo'};
+ const ctx2={...ctx,tenantId:'qa-empresa-2',empresa:'Nova empresa QA'};
+ try{
+  const partes=await a.autorizarDiretorio(ctx,'IRRAH TECH QA');
+  const camp=await (await (await dir.getDirectoryHandle(partes[0])).getDirectoryHandle(partes[1])).getDirectoryHandle(partes[2]);
+  const pastas=[];for(const p of a.PASTAS_OPERACIONAIS){await camp.getDirectoryHandle(p);pastas.push(p);}
+  const originalBytes=new Uint8Array([239,187,191,65,13,10]);
+  const x=await a.salvarOperacional(ctx,1,'base.csv',new Blob([originalBytes]));const y=await a.salvarOperacional(ctx,1,'base.csv',new Blob([originalBytes]));
+  const orig=await camp.getDirectoryHandle(pastas[0]);const nome=x.split('\\').at(-1);const bytes=Array.from(new Uint8Array(await (await (await orig.getFileHandle(nome)).getFile()).arrayBuffer()));
+  let conflito=false;try{await a.autorizarDiretorio(ctx2,'IRRAH TECH QA');}catch(e){conflito=/outro contexto/.test(e.message);}
+  const antes=await a.lerDiretorio(ctx2);const partes2=await a.autorizarDiretorio(ctx2,'NOVA EMPRESA QA');
+  const outro=await a.prepararDiretorioVinculado({...ctx,campanhaId:'C02',titulo:'Segunda campanha'});
+  const salvos=[];for(let i=2;i<=8;i++)salvos.push(await a.salvarOperacional(ctx,i,'relatorio.csv','dados-'+i));
+  await a.esquecerDiretorio(ctx);const desligado=await a.salvarOperacional(ctx,2,'nao-criar.csv','teste');
+  return {partes,pastas,bytes,nomesUnicos:x!==y,conflito,isolado:!antes&&partes2[0]!==partes[0],outraCampanha:outro[2],salvos:salvos.length,desligado:desligado===null,seguro:a.nomePasta('../CON')};
+ }finally{window.showDirectoryPicker=original;}
+});
+assert.deepEqual(arquivosQA.partes,['IRRAH TECH QA','Educação','C01 - Matrículas e conversão']);
+assert.equal(arquivosQA.pastas.length,8);assert.deepEqual(arquivosQA.bytes,[239,187,191,65,13,10]);assert.ok(arquivosQA.nomesUnicos&&arquivosQA.conflito&&arquivosQA.isolado&&arquivosQA.desligado);assert.equal(arquivosQA.outraCampanha,'C02 - Segunda campanha');assert.equal(arquivosQA.salvos,7);assert.doesNotMatch(arquivosQA.seguro,/[\\/]/);
+console.log('PASS: diretório por empresa e campanha, oito etapas, bytes originais, nomes únicos, isolamento e desvinculação; OPFS real, seletor Windows simulado.');
 assert.deepEqual(errors,[]);
 console.log('PASS: sem BYOK, zero chamadas de IA; atas, indicadores e rascunhos disponíveis.');
 console.log('PASS: Chromium real, serviços simulados; ata, MLV, aprovação, criação, proteção XSS.');
