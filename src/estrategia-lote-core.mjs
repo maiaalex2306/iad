@@ -164,9 +164,13 @@ export function aprovarClassificacao(r){
 export function prontoParaProducao(r){
  return !!(r.baseAprovada&&elegivel(r)&&mensagensLoteValidas(r.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel')&&r.auditoria?.estado==='apto');
 }
+// A seleção de um perfil ou uma sequência incompleta não equivale a texto gerado.
+export function sequenciaCompleta(r){
+ return mensagensLoteValidas(r?.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&!String(r.interacao||'').trim()&&['pendente','nao_aplicavel'].includes(m.estado));
+}
 export function indicadoresLote(rows){
  const c=Object.fromEntries(CLASSES_LOTE.map(k=>[k,0]));let semClassificacao=0,base=0,gerados=0,auditados=0,prontos=0,aprovados=0;
- for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
+ for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(sequenciaCompleta(r))gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
  return {...c,semClassificacao,base,gerados,auditados,prontos,aprovados,total:rows.length};
 }
 const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
@@ -290,7 +294,7 @@ export function selecionarAmostra(rows){
 export function assinaturaAmostra(rows,ids){
  if(!Array.isArray(ids)||!ids.length||ids.length!==Math.min(5,rows.filter(r=>r.baseAprovada&&elegivel(r)).length)||new Set(ids).size!==ids.length)return '';
  const rs=ids.map(id=>rows.find(r=>r.id===id));
- if(rs.some(r=>!r?.baseAprovada||!elegivel(r)||!mensagensLoteValidas(r.mensagens,true)||r.mensagens.some(m=>m.estado==='pendente'&&m.id!=='MSG-LIKE')))return '';
+ if(rs.some(r=>!r?.baseAprovada||!elegivel(r)||!sequenciaCompleta(r)))return '';
  return JSON.stringify(rs.map(r=>({id:r.id,perfil:r.perfil,classe:r.classificacao.classe,justificativa:r.classificacao.justificativa,nome:r.nome,cargo:r.cargo,empresa:r.empresa,contexto:r.contexto,interacao:r.interacao,mensagens:r.mensagens})));
 }
 export function amostraAprovada(rows,amostra){
