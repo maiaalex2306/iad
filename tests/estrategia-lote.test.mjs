@@ -222,3 +222,14 @@ test('MUPAC: cache local só reutiliza evidências idênticas com política vige
  const b=cache.recuperar(x.leads[1]);assert.equal(b.id,x.leads[1].id);assert.equal(b.classificacao.classe,'A');assert.equal(b.classificacaoReutilizadaDe,row.id);assert.equal(b.baseAprovada,false);assert.deepEqual(b.originais,x.leads[1].originais);
  assert.equal(cache.recuperar(x.leads[2]),null);assert.equal(criarCacheMupac([row],x.header,{...p,id:'outra-politica'}).recuperar(x.leads[1]),null);
 });
+
+
+test('MUPAC: preserva decisões legadas sucessivas e ordena prioridades sem score artificial',async()=>{
+ const {historicoClassificacao,ordenarPrioridadeMupac}=await import('../src/estrategia-lote-core.mjs');
+ const a={classe:'PENDENTE',justificativa:'Primeira decisão'},b={classe:'B',justificativa:'AF-1',versao:'ACR-Qualificacao-AF-1'};
+ assert.deepEqual(historicoClassificacao({classificacaoAnterior:a,classificacao:b}),[a,b]);
+ assert.deepEqual(historicoClassificacao({historicoClassificacoes:[a,b],classificacao:b}),[a,b]);
+ const row=(id,classe,qualificacao_conta,confianca)=>({id,classificacao:{classe,qualificacao_conta,confianca}});
+ const rows=[row('1','B','Q4','ALTA'),row('2','A','Q3','ALTA'),row('3','A','Q4','MEDIA'),row('4','A','Q4','ALTA'),row('5','C','Q4','ALTA')];
+ assert.deepEqual(ordenarPrioridadeMupac(rows).map(r=>r.id),['4','3','2','1','5']);assert.equal(rows[0].id,'1');
+});
