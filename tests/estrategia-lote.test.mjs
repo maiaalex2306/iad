@@ -88,3 +88,47 @@ test('reclassificação preserva decisão legada, retoma somente não aprovados 
 });
 
 test('ondas de classificação limitam concorrência e cobrem cada lead exatamente uma vez',async()=>{const {ondasLote}=await import('../src/estrategia-lote-core.mjs');const ids=Array.from({length:2498},(_,i)=>i);const ondas=[...ondasLote(ids,10,2)];assert.equal(ondas.length,125);assert.ok(ondas.every(o=>o.length<=2&&o.every(l=>l.length<=10)));assert.deepEqual(ondas.flat(2),ids);assert.deepEqual([...ondasLote(ids.slice(0,5),4,1)].flat(2),ids.slice(0,5));assert.throws(()=>[...ondasLote(ids,0,2)]);});
+
+
+test('pastas operacionais: identidade, nomes, isolamento, versões e bytes físicos',async()=>{
+ const {mkdtemp,mkdir,readdir,readFile,writeFile,stat,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os'),{join,basename}=await import('node:path');
+ const {PASTAS_OPERACIONAIS,nomeSeguro,nomesOperacionais,prepararEstrutura,salvarArquivoOperacional}=await import('../src/estrategia-arquivos-locais.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'iad-pastas-'));
+ const erro=(msg,name)=>Object.assign(Error(msg),{name});
+ const dirHandle=(path,permissao='granted')=>({
+  kind:'directory',name:basename(path),queryPermission:async()=>permissao,
+  async getDirectoryHandle(n,opts={}){const p=join(path,n);if(opts.create)await mkdir(p,{recursive:true});let st;try{st=await stat(p);}catch(e){if(e.code==='ENOENT')throw erro('ausente','NotFoundError');throw e;}if(!st.isDirectory())throw erro('não é pasta','TypeMismatchError');return dirHandle(p,permissao);},
+  async getFileHandle(n,opts={}){const p=join(path,n);if(opts.create)try{await writeFile(p,'',{flag:'wx'});}catch(e){if(e.code!=='EEXIST')throw e;}let st;try{st=await stat(p);}catch(e){if(e.code==='ENOENT')throw erro('ausente','NotFoundError');throw e;}if(!st.isFile())throw erro('não é arquivo','TypeMismatchError');return {kind:'file',name:n,async getFile(){return new File([await readFile(p)],n);},async createWritable(){let dados;return {async write(x){dados=typeof x==='string'?Buffer.from(x):Buffer.from(await x.arrayBuffer());},async close(){await writeFile(p,dados);},async abort(){}};}};},
+  async *entries(){for(const x of await readdir(path,{withFileTypes:true}))yield [x.name,x.isDirectory()?dirHandle(join(path,x.name),permissao):{kind:'file',name:x.name}];}
+ });
+ try{
+ const raiz=join(dir,'IaD-CRM-Dados');await mkdir(raiz);const root=dirHandle(raiz),ctx={tenantId:'irrah-qa',empresa:'Irrah Tech',segmento:'Educação (redes e grupos)',campanhaId:'C01',titulo:'C01 · Matrículas e conversão: aproveitar a demanda'};
+ assert.deepEqual(nomesOperacionais(ctx),{empresa:'IRRAH TECH',segmento:'Educação',campanha:'C01 - Matrículas e conversão'});
+ assert.equal(nomeSeguro('CON'),'_CON');assert.ok(!/[\\/]/.test(nomeSeguro('../A/B')));assert.equal(nomesOperacionais({...ctx,empresa:'AcP - Advanced Channel Partners'}).empresa,'ACP');
+ const base=join(raiz,'IRRAH TECH','Educação','C01 - Matrículas e conversão');
+ for(const etapa of PASTAS_OPERACIONAIS)await mkdir(join(base,etapa),{recursive:true});
+ const e=await prepararEstrutura(root,ctx);assert.equal(e.pastas.length,8);
+ const bytes=new Uint8Array([0,239,187,191,13,10,255]);const blob=new Blob([bytes]);
+ const a=await salvarArquivoOperacional(root,ctx,1,'original.csv',blob),b=await salvarArquivoOperacional(root,ctx,1,'original.csv',blob);assert.notEqual(a.arquivo,b.arquivo);
+ assert.deepEqual(new Uint8Array(await readFile(join(base,PASTAS_OPERACIONAIS[0],a.arquivo))),bytes);
+ for(let i=2;i<=8;i++){const x=await salvarArquivoOperacional(root,ctx,i,'resultado.csv',new Blob(['texto '+i]));assert.equal(await readFile(join(base,PASTAS_OPERACIONAIS[i-1],x.arquivo),'utf8'),'texto '+i);}
+ await assert.rejects(prepararEstrutura(root,{...ctx,tenantId:'outra-empresa'}),/outro contexto/);
+ await assert.rejects(prepararEstrutura(root,{...ctx,segmento:'Educação (outro segmento)'}),/outro contexto/);
+ await assert.rejects(prepararEstrutura(dirHandle(raiz,'denied'),ctx),/Permissão/);
+ await assert.rejects(prepararEstrutura(dirHandle(dir),ctx),/raiz/);
+ await assert.rejects(salvarArquivoOperacional(root,ctx,9,'x',blob),/Etapa/);
+ await assert.rejects(prepararEstrutura(root,ctx,()=>{throw Error('Sessão alterada');}),/Sessão alterada/);
+ const nova={...ctx,tenantId:'nova-qa',empresa:'Empresa Nova',segmento:'',campanhaId:'',titulo:''};assert.equal((await prepararEstrutura(root,nova)).pastas.length,0);
+ const outra={...nova,segmento:'Saúde',campanhaId:'C02',titulo:'Gestão'};assert.equal((await prepararEstrutura(root,outra)).pastas.length,8);
+ const legado=join(raiz,'EMPRESA LEGADO');await mkdir(legado);await writeFile(join(legado,'preservar.csv'),'dados existentes');
+ await assert.rejects(prepararEstrutura(root,{...nova,empresa:'Empresa Legado'}),/sem vínculo/);assert.equal(await readFile(join(legado,'preservar.csv'),'utf8'),'dados existentes');
+ assert.deepEqual(new Uint8Array(await readFile(join(base,PASTAS_OPERACIONAIS[0],a.arquivo))),bytes);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test('planilha de exemplos preserva dados, identifica revisão e não concede aprovação',async()=>{
+ const {exportarAmostraLote}=await import('../src/estrategia-lote-core.mjs');const x=fixture(),r=aprovarClassificacao({...x.leads[0],classificacao:{classe:'A',justificativa:'Diretora',score:''}});
+ const row={...r,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'pendente':'rascunho',texto:id==='MSG-LIKE'?'':'Mensagem '+id,condicao:'Usar somente no contexto confirmado'}))};
+ const meta={header:x.header,campanhaId:'C01',briefingId:'b',revisao:1,amostra:{ids:[row.id]}};
+ const csv=exportarAmostraLote(meta,[row]);assert.match(csv,/AMOSTRA PARA REVISAO - NAO ENVIAR/);assert.match(csv,/MSG-05_CONDICAO/);assert.match(csv,/Protheus/);assert.equal(row.aprovacao,undefined);assert.throws(()=>exportarAmostraLote(meta,[r]));assert.throws(()=>exportarLote(meta,[row],'producao'));
+});
