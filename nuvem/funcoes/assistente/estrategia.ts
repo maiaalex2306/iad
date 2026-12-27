@@ -179,7 +179,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   try{if(analisar.length){
    const raw=await chamarIA(system+(agrupar?PROMPT_MUPAC_AGRUPADO:PROMPT_MUPAC),input,Math.min(6500,Math.max(1500,analisar.length*300+grupos.contas.length*230+500)),false,marca,agrupar?SCHEMA_MUPAC_AGRUPADO:SCHEMA_MUPAC);
    let parsed:any=null;try{parsed=lerJSON(raw);}catch{}
-   recuperado=agrupar?recuperarMupacAgrupado(parsed,analisar,politica,compactos,grupos):recuperarMupac(parsed,analisar,politica,compactos);
+   recuperado=agrupar?recuperarMupacAgrupado(parsed,analisar,politica,compactos,grupos,true):recuperarMupac(parsed,analisar,politica,compactos,true);
   }}catch(e){if(e instanceof LimiteSaidaEstrategica){recuperado={itens:[],falhas:analisar.map((l:any)=>({id:l.id,motivo:'LIMITE_SAIDA'}))};}else if(e instanceof Error&&/^(?:O Claude devolveu JSON estruturado sintaticamente inválido|O Claude não devolveu conteúdo JSON estruturado|O Claude devolveu uma resposta que não é um objeto JSON)/.test(e.message)){recuperado={itens:[],falhas:analisar.map((l:any)=>({id:l.id,motivo:'JSON_INVALIDO'}))};}else throw e;}
   finally{console.info('estrategia_consumo_operacao',{tenant,acao,motor:VERSAO_MUPAC,ms:Date.now()-inicio,caracteres_entrada:input.length,deterministas:deterministas.length,contas:grupos.contas.length,profissionais:analisar.length,agrupado:agrupar,uso:marca.uso});}
   if(recuperado.falhas.length)console.warn('estrategia_mupac_recuperavel',{tenant,total:leads.length,validos:recuperado.itens.length+deterministas.length,motivos:recuperado.falhas.reduce((o:any,x:any)=>(o[x.motivo]=(o[x.motivo]||0)+1,o),{})});
