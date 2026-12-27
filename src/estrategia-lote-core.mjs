@@ -5,6 +5,40 @@ export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
 export function* ondasLote(rows,n,concorrencia=1){if(!Number.isInteger(n)||n<1||![1,2].includes(concorrencia))throw Error('Limite de lote inválido.');for(let i=0;i<rows.length;i+=n*concorrencia){const onda=[];for(let k=0;k<concorrencia&&i+k*n<rows.length;k++)onda.push(rows.slice(i+k*n,i+(k+1)*n));yield onda;}}
+// Uma resposta parcial precisa conciliar todos os IDs, sem inventar decisões.
+export function separarClassificacaoParcial(batch,result,header=[]){
+ const ids=new Set(batch.map(r=>r.id)),itens=result?.conteudo?.itens,falhas=result?.falhas??[];
+ if(!Array.isArray(itens)||!Array.isArray(falhas)||itens.length+falhas.length!==ids.size)throw Error('Cobertura da classificação não conciliada.');
+ const recebidos=new Set(),validos=[],recuperar=[];
+ for(const i of itens){if(!ids.has(i?.id)||recebidos.has(i.id))throw Error('Identificador inválido ou duplicado na classificação.');recebidos.add(i.id);const r=batch.find(x=>x.id===i.id);
+  try{validos.push(...aplicarLote('classificar_lote',[r],{itens:[i]},header));}catch{recuperar.push({row:r,motivo:'VALIDACAO_LOCAL'});}
+ }
+ for(const i of falhas){if(!ids.has(i?.id)||recebidos.has(i.id)||typeof i.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(i.motivo))throw Error('Falha de classificação não conciliada.');recebidos.add(i.id);recuperar.push({row:batch.find(r=>r.id===i.id),motivo:i.motivo});}
+ return {validos,recuperar};
+}
+// Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
+// Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
+export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{}}){
+ let restantes=[],ok=0,ondasSemValidos=0,interrompido=false;
+ async function rodar(registros,tamanho,passo){
+  const falhas=[];for(const onda of ondasLote(registros,tamanho,2)){
+   if(!continuar()){interrompido=true;return falhas;}
+   const antes=ok;
+   const resultados=await Promise.allSettled(onda.map(async batch=>{
+    const r=await solicitar(batch);for(const v of r.validos){await gravar(v);ok++;}
+    for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
+   }));
+   const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
+   ondasSemValidos=ok===antes?ondasSemValidos+1:0;
+   if(ondasSemValidos>=3){evento('circuito',{passo});interrompido=true;return falhas;}
+  }return falhas;
+ }
+ restantes=await rodar(alvos,n,1);
+ // Reprocessa exclusivamente as falhas, com lotes menores e uma tentativa individual final.
+ if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,3,2);}
+ if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,1,3);}
+ return {ok,total:alvos.length,restantes:alvos.length-ok,interrompido:interrompido||!continuar()};
+}
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
 // Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
