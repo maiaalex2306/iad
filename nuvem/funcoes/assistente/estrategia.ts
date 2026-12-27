@@ -171,7 +171,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   const deterministas=leads.map((l:any)=>decisaoSemDadosMupac(l,politica)).filter(Boolean),ids=new Set(deterministas.map((l:any)=>l.id));
   const analisar=leads.filter((l:any)=>!ids.has(l.id)),compactos=prepararQualificacaoCompacta(analisar);
   const grupos=prepararGruposMupac(analisar,compactos);
-  const input=JSON.stringify({politica,contexto:{segmento:ctx.segmento,oportunidade:ctx.oportunidade,referencias_internas:ctx.referencias_internas},...grupos});
+  const input=JSON.stringify({politica,contexto:{segmento:'segmento' in ctx?ctx.segmento:'',oportunidade:ctx.oportunidade,referencias_internas:'referencias_internas' in ctx?ctx.referencias_internas:[]},...grupos});
   if(input.length>180000)return responder({erro:'Contexto da classificação excede o limite.'},400);
   const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[]}={fila,uso:[]};const inicio=Date.now();let recuperado:any={itens:[],falhas:[]};
   try{if(analisar.length){
