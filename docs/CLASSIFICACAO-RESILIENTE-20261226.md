@@ -1,0 +1,9 @@
+# v286.165 — Classificação resiliente e econômica
+
+Incidente real: base IRRAH C01 de 2498 perfis válidos, 20 gravados e 2478 a processar, após rejeição de resposta por validação. A versão anterior espera duas chamadas e repete uma resposta integral antes de interromper a operação.
+
+A nova tela solicita protocolo de transporte 1, preservando o contrato comercial AF-1 e o histórico. O servidor substitui a repetição textual das evidências por referências por lead (c: conta, p: profissional, x: contexto). A aplicação reconstrói valores literais e valida cada item pelo contrato anterior. Respostas parciais conciliam cada ID com uma decisão válida ou um motivo técnico; a aplicação grava imediatamente cada resposta válida. Não inventa classes, não transforma falhas em D/E/F e não altera score. A classificação antiga permanece válida; os resultados já gravados não serão reprocessados.
+
+Recuperação: lotes iniciais de dez, duas chamadas em paralelo; IDs rejeitados são recuperados em grupos de três e, se necessário, individualmente, sem repetir decisões válidas. Três ondas consecutivas sem nenhum resultado válido interrompem novas chamadas para evitar desperdício. Erros de conexão, autorização, credenciais ou provedor não são convertidos em classe. Pausa preserva os resultados; retomar usa somente os não classificados. O log registra motivo técnico por ID, sem conteúdo de dados pessoais.
+
+Compatibilidade: clientes antigos continuam com o contrato anterior; servidor e interface devem ser publicados coordenadamente. Não altera prompts dos canais, critérios A–F, banco, diretórios ou credenciais BYOK. Modelo principal preservado. Ganhos reais de tempo e tokens dependem de nova execução. Testes simulados não homologam a qualidade comercial do modelo em base real. Não há enriquecimento externo nem cache empresarial novo nesta versão.
