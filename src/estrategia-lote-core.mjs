@@ -20,8 +20,8 @@ export function separarClassificacaoParcial(batch,result,header=[],politica=null
 export function criarCacheMupac(rows,header,politica){
  const cache=new Map();
  function adicionar(row){
-  const item=row.classificacao,lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
-  if(key&&item?.motor===VERSAO_MUPAC&&item.versao===VERSAO_MUPAC&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
+  const item=row.classificacao;if(item?.motor!==VERSAO_MUPAC||item.versao!==VERSAO_MUPAC)return;const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
+  if(key&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
  }
  function recuperar(row){
   const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
@@ -38,7 +38,7 @@ export function criarCacheMupac(rows,header,politica){
 export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{}}){
  let restantes=[],ok=0,ondasSemValidos=0,interrompido=false;
  async function rodar(registros,tamanho,passo){
-  const falhas=[];for(const onda of ondasLote(registros,tamanho,2)){
+  const falhas=[];let processados=0;for(const onda of ondasLote(registros,tamanho,2)){
    if(!continuar()){interrompido=true;return falhas;}
    const antes=ok;
    const resultados=await Promise.allSettled(onda.map(async batch=>{
@@ -46,8 +46,12 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
     for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
    }));
    const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
+   processados+=onda.reduce((s,b)=>s+b.length,0);
    ondasSemValidos=ok===antes?ondasSemValidos+1:0;
-   if(ondasSemValidos>=3){evento('circuito',{passo});interrompido=true;return falhas;}
+   if(ondasSemValidos>=3){
+    if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(processados)];}
+    evento('circuito',{passo});interrompido=true;return falhas;
+   }
   }return falhas;
  }
  restantes=await rodar(alvos,n,1);
@@ -117,7 +121,7 @@ export function aplicarLote(acao,rows,result,header=[],politica=null){
  if(!normalizarEntradaLote(acao,inputs)||!validos)throw Error('Resposta não cobre exatamente os leads solicitados ou a decisão MUPAC diverge.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });
