@@ -30,8 +30,10 @@ async function arquivoExistente(dir,nome){try{return await dir.getFileHandle(nom
 async function escrever(dir,nome,dados,check){
  check();if(await arquivoExistente(dir,nome))throw Error('Arquivo já existe; nada foi sobrescrito.');
  check();const h=await dir.getFileHandle(nome,{create:true});check();const w=await h.createWritable();try{check();await w.write(dados);check();await w.close();}catch(e){try{await w.abort();}catch{}throw e;}
- const f=await h.getFile();const tamanho=typeof dados==='string'?new TextEncoder().encode(dados).length:dados.size;
- if(f.size!==tamanho)throw Error('Gravação não conciliada pelo tamanho.');
+ const f=await h.getFile(),esperado=typeof dados==='string'?new TextEncoder().encode(dados):await dados.arrayBuffer();
+ if(f.size!==esperado.byteLength)throw Error('Gravação não conciliada pelo tamanho.');
+ const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
+ if(await digest(esperado)!==await digest(await f.arrayBuffer()))throw Error('Gravação não conciliada pelo SHA-256.');
  return f;
 }
 async function semArquivos(dir,depth=0){
@@ -77,7 +79,7 @@ export function criarArquivosLocais({usuario,empresa,segmento='',campanhaId='',t
  async function atualizar(){
   try{const v=await ler();if(!v){mostrar('Nenhuma pasta autorizada. Downloads normais permanecem disponíveis.');return;}
    if(await v.root.queryPermission({mode:'readwrite'})!=='granted'){mostrar('Permissão da pasta não disponível. Autorize novamente para salvar no diretório.');return;}
-   const r=await bloqueio(()=>prepararEstrutura(v.root,ctx,check));mostrar('Pasta autorizada: '+RAIZ+' / '+r.caminho);
+   const r=await bloqueio(async()=>{const atual=await ler();if(!atual)throw Error('Pasta desvinculada.');return prepararEstrutura(atual.root,ctx,check);});mostrar('Pasta autorizada: '+RAIZ+' / '+r.caminho);
   }catch(e){mostrar('Pasta não preparada: '+String(e?.message||e));}
  }
  async function selecionar(){
