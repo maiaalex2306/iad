@@ -1,3 +1,4 @@
+import {entregarOperacional} from './estrategia-arquivos.mjs';
 // Produção editorial por briefing aprovado; usa histórico imutável e API própria.
 import {POST_IDS,normalizarPlanoEditorial,sugestaoPlanoEditorial,validarPostEditorial,registroEditorial,amostraEditorial,metricasEditorial} from './estrategia-core.mjs';
 const e=(tag,t='',cls='')=>{const n=document.createElement(tag);n.textContent=t;if(cls)n.className=cls;return n;};
@@ -9,7 +10,6 @@ const card=(t)=>{const n=e('section','','es-block');n.append(e('h4',t));return n
 const hash=async a=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',a)),x=>x.toString(16).padStart(2,'0')).join('');
 const toB64=async blob=>{const a=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s);};
 const fromB64=(s,mime)=>{if(typeof s!=='string'||s.length>16000000)throw Error('Imagem inválida.');return new Blob([Uint8Array.from(atob(s),c=>c.charCodeAt(0))],{type:mime});};
-function baixar(blob,nome){const u=URL.createObjectURL(blob),a=e('a');a.href=u;a.download=nome;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);}
 async function prepararImagem(blob,p){
  if(!blob||blob.size<1||blob.size>20000000||!['image/jpeg','image/png','image/webp'].includes(blob.type))throw Error('Escolha uma imagem JPEG, PNG ou WebP de até 20 MB.');
  const img=await createImageBitmap(blob);try{
@@ -23,8 +23,9 @@ async function prepararImagem(blob,p){
 }
 const metricas=[['impressoes','Impressões'],['alcance','Alcance'],['curtidas','Curtidas'],['comentarios','Comentários'],['compartilhamentos','Compartilhamentos'],['leads','Leads atribuídos'],['oportunidades','Oportunidades atribuídas']];
 const csvCell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
-export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,valido,navegar,iaDisponivel,provedor,radar}){
+export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,valido,navegar,iaDisponivel,provedor,radar,arquivos=null}){
  let rows=[],busy=false,info='',plano=null,p=null,draftPlan=null,edits=new Map(),previas=new Map(),carregado=false,selecionado='';
+ const baixar=async(blob,nome,etapa=5)=>{const r=await entregarOperacional(arquivos,etapa,nome,blob,ativo,blob.type);info=r.mensagem;};
  const ativo=()=>root.isConnected&&valido(),checar=()=>{if(!ativo())throw Error('Sessão ou tela alterada.');};
  const query=async()=>{const a=[];for(let off=0;off<10000;off+=100){const r=await nuvem.estrategiaDados('listar',{tabela:'acoes',tipo:'post',revisao:briefing.revisao,editorial_briefing:briefing.id,order:'criado_em.desc,id.desc',offset:off,limit:100});checar();if(!Array.isArray(r))throw Error('Consulta editorial inválida.');a.push(...r.filter(v=>registroEditorial(v,briefing)));if(r.length<100)break;if(off===9900)throw Error('Histórico editorial excedeu a consulta.');}rows=a;carregado=true;
  const planos=rows.filter(a=>a.estado==='aprovado'&&a.conteudo.editorial_tipo==='plano'&&normalizarPlanoEditorial(a.conteudo.plano));
@@ -140,7 +141,7 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
    if(!ids.length){note(root,'Ainda não há posts aprovados.','revisar');return;}
    for(const id of ids)painelPublicacao(root,approved(id));
    const aptos=ids.map(approved).filter(a=>!p.imagem_obrigatoria||imgRec(a));
-   root.append(action('Baixar calendário CSV',async()=>{const linhas=[['post','tema','texto','data_planejada','data_publicada','url','imagem_aprovada'],...aptos.map(a=>{const pub=publicacao(a)?.conteudo;return [a.conteudo.post_id,a.conteudo.titulo,a.conteudo.texto,pub?.data_planejada,pub?.data_publicada,pub?.url,!!imgRec(a)];})];baixar(new Blob(['\ufeff'+linhas.map(l=>l.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'calendario-editorial.csv');},!aptos.length));return;
+   root.append(action('Baixar calendário CSV',async()=>{const linhas=[['post','tema','texto','data_planejada','data_publicada','url','imagem_aprovada'],...aptos.map(a=>{const pub=publicacao(a)?.conteudo;return [a.conteudo.post_id,a.conteudo.titulo,a.conteudo.texto,pub?.data_planejada,pub?.data_publicada,pub?.url,!!imgRec(a)];})];await baixar(new Blob(['\ufeff'+linhas.map(l=>l.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'calendario-editorial.csv');},!aptos.length));return;
   }
   if(etapa==='medir'){
    const publicados=ids.map(approved).filter(a=>publicacao(a)?.conteudo.data_publicada);if(!publicados.length){note(root,'Registre publicações reais antes de medir resultados.','publicar');return;}
