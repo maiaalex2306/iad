@@ -1601,6 +1601,46 @@ export const SCHEMAS_LOTE={
  mensagens_lote:schemaObj({itens:listaLote(schemaObj({id:schemaStr,mensagens:listaLote(msgLoteSchema)}))}),
  auditar_lote:schemaObj({itens:listaLote(schemaObj({id:schemaStr,estado:{type:'string',enum:['apto','revisar']},problemas:listaLote(schemaStr)}))})
 };
+// Transporte compacto: o modelo escolhe referências; somente o programa resolve evidências literais.
+export const PROTOCOLO_QUALIFICACAO=1;
+export const SCHEMA_QUALIFICACAO_COMPACTA=schemaObj({itens:listaLote(schemaObj({id:schemaStr,c:{type:'string',enum:CLASSES_LOTE},fc:{type:'string',enum:FIT_QUALIFICACAO},fp:{type:'string',enum:FIT_QUALIFICACAO},p:schemaStr,j:schemaStr,e:listaLote(schemaStr),q:{type:'string',enum:CONFIANCA_QUALIFICACAO},h:schemaStr,l:schemaStr,a:schemaStr}))});
+export const PROMPT_QUALIFICACAO_COMPACTA=PROMPT_CLASSIFICACAO_UNIVERSAL.split('\nEVIDÊNCIAS:')[0]+'\nEVIDÊNCIAS: cada lead contém referências numeradas c1,c2... (conta), p1,p2... (profissional), x1,x2... (contexto). Leia os valores e seus rótulos. Cite exclusivamente IDs de referências existentes naquele lead, sem copiar seu texto. A/B/C exigem ao menos uma referência de conta e outra de profissional, ambos fit FORTE ou COMPATIVEL, confiança ALTA ou MEDIA, persona pertinente; A exige FORTE nos dois. F exige INCOMPATIVEL fundamentado na dimensão correspondente e confiança ALTA ou MEDIA. D/E não significam falha técnica nem exclusão sem prova. Nenhuma afirmação inventada. Não use nomes ou senioridade isoladamente.\nRETORNO: {itens:[{id,c,fc,fp,p,j,e,q,h,l,a}]}. id original; c classe A–F; fc fit conta e fp fit persona (FORTE, COMPATIVEL, PARCIAL, INSUFICIENTE, INCOMPATIVEL); p persona; j justificativa individual concisa (até 300 caracteres preferencialmente); e lista de até 6 IDs literais de referências; q confiança ALTA, MEDIA ou BAIXA; h hipótese de abordagem; l limites da evidência; a próxima ação concreta. Demais campos de texto até 180 caracteres preferencialmente. Retorne um item por lead, inclusive D/E/F. Não atribua score, não aprove, não envie. Somente JSON.';
+export function prepararQualificacaoCompacta(leads){
+ return leads.map(l=>{
+  const refs=[],vistos=new Set(),counts={c:0,p:0,x:0};
+  const incluir=(tipo,campo,valor)=>{
+   if(typeof valor!=='string')return;
+   for(let i=0;i<valor.length;i+=350){
+    const texto=valor.slice(i,i+350).trim();
+    if(texto.length<2||!/[\p{L}\p{N}]/u.test(texto)||texto===String(l.nome||'').trim()||texto===String(l.primeiro_nome||'').trim()||vistos.has(tipo+'\n'+texto))continue;
+    vistos.add(tipo+'\n'+texto);refs.push({id:tipo+(++counts[tipo]),campo,texto});
+   }
+  };
+  const campos=(tipo,dados)=>{for(const linha of String(dados||'').split('\n')){const i=linha.indexOf(': ');incluir(tipo,i<0?'contexto':linha.slice(0,i),i<0?linha:linha.slice(i+2));}};
+  incluir('c','empresa',l.empresa);campos('c',l.dados_conta);incluir('p','cargo',l.cargo);campos('p',l.dados_profissional);campos('x',l.contexto);
+  return {id:l.id,refs};
+ });
+}
+export function recuperarQualificacaoCompacta(raw,leads,compactos=prepararQualificacaoCompacta(leads)){
+ const itens=[],falhas=[],porId=new Map();
+ for(const item of Array.isArray(raw?.itens)?raw.itens:[]){if(!item||typeof item.id!=='string')continue;const a=porId.get(item.id)||[];a.push(item);porId.set(item.id,a);}
+ for(const l of leads){
+  const a=porId.get(l.id)||[],i=a[0],refs=new Map((compactos.find(x=>x.id===l.id)?.refs||[]).map(r=>[r.id,r]));
+  let motivo='';
+  if(a.length!==1)motivo=a.length?'ID_DUPLICADO':'ID_AUSENTE';
+  else if(!Array.isArray(i.e)||i.e.length>6||new Set(i.e).size!==i.e.length||i.e.some(k=>typeof k!=='string'||!refs.has(k)))motivo='REFERENCIA_INVALIDA';
+  else {
+   const ev=i.e.map(k=>refs.get(k)),c=ev.some(r=>r.id.startsWith('c')),p=ev.some(r=>r.id.startsWith('p'));
+   const item={id:l.id,classe:i.c,score:'',fit_conta:i.fc,fit_persona:i.fp,persona:i.p,justificativa:i.j,evidencias:[...new Set(ev.map(r=>r.texto))],confianca:i.q,hipotese_abordagem:i.h,limites:i.l,proxima_acao:i.a};
+   if(['A','B','C'].includes(i.c)&&(!c||!p))motivo='EVIDENCIA_CONTA_PERSONA';
+   else if(i.c==='F'&&!((i.fc==='INCOMPATIVEL'&&c)||(i.fp==='INCOMPATIVEL'&&p)))motivo='EVIDENCIA_EXCLUSAO';
+   else if(!validarResultadoLote('classificar_lote',{itens:[item]},[l]))motivo='CONTRATO_COMERCIAL';
+   else itens.push(item);
+  }
+  if(motivo)falhas.push({id:l.id,motivo});
+ }
+ return {itens,falhas};
+}
 export function mensagensLoteValidas(ms,permitirNaoAplicavel=false){
  return Array.isArray(ms)&&ms.length===MSG_IDS.length&&MSG_IDS.every(id=>ms.filter(m=>m?.id===id).length===1)&&ms.every(m=>textoLote(m.condicao)&&m.condicao.length<=600&&typeof m.texto==='string'&&m.texto.length<=3000&&(
  m.estado==='rascunho'&&textoLote(m.texto)||m.estado==='pendente'&&!m.texto.trim()||permitirNaoAplicavel&&m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel'&&!m.texto.trim()));
