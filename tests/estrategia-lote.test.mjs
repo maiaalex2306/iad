@@ -251,3 +251,20 @@ test('MUPAC: preserva campos originais LH e não perde empresa coincidente com n
  const extra={...l,dados_conta:l.dados_conta+'\nsetor: Educação'},cc=prepararQualificacaoCompacta([extra])[0];
  assert.equal(construirDecisaoMupac({...i,q:'QX',ec:[cc.refs.find(r=>r.texto==='Educação').id],s:'NAO',x:'X',xt:politica.criterios.X},extra,politica,cc).motivo,'EXCLUSAO_SEM_CRITERIO');
 });
+
+
+test('MUPAC: fila contínua ocupa a vaga livre sem esperar lote lento',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:40},(_,i)=>({id:String(i+1)})),iniciados=[],gravados=[],telemetria=[];
+ let liberar;const lento=new Promise(r=>liberar=r);
+ const operacao=processarQualificacaoResiliente({alvos,continuar:()=>true,solicitar:async b=>{iniciados.push(b[0].id);if(b[0].id==='11')await lento;return {validos:b,recuperar:[]};},gravar:async r=>gravados.push(r.id),atividade:d=>telemetria.push(d)});
+ await new Promise(r=>setImmediate(r));assert.deepEqual(iniciados,['1','11','21','31']);assert.equal(gravados.length,30);liberar();
+ assert.equal((await operacao).ok,40);assert.equal(new Set(gravados).size,40);assert.ok(telemetria.every(x=>x.ativos>=0&&x.ativos<=2));assert.equal(telemetria.at(-1).ativos,0);
+});
+test('MUPAC: pausa preserva lotes ativos e não inicia novos',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:40},(_,i)=>({id:String(i+1)})),iniciados=[],gravados=[];
+ let ativo=true,liberar;const bloqueio=new Promise(r=>liberar=r);
+ const operacao=processarQualificacaoResiliente({alvos,continuar:()=>ativo,solicitar:async b=>{iniciados.push(b[0].id);await bloqueio;return {validos:b,recuperar:[]};},gravar:async r=>gravados.push(r.id)});
+ ativo=false;liberar();const r=await operacao;assert.equal(r.ok,20);assert.equal(r.restantes,20);assert.equal(r.interrompido,true);assert.deepEqual(iniciados,['1','11']);
+});
