@@ -233,3 +233,21 @@ test('MUPAC: preserva decisões legadas sucessivas e ordena prioridades sem scor
  const rows=[row('1','B','Q4','ALTA'),row('2','A','Q3','ALTA'),row('3','A','Q4','MEDIA'),row('4','A','Q4','ALTA'),row('5','C','Q4','ALTA')];
  assert.deepEqual(ordenarPrioridadeMupac(rows).map(r=>r.id),['4','3','2','1','5']);assert.equal(rows[0].id,'1');
 });
+
+
+test('MUPAC: preserva campos originais LH e não perde empresa coincidente com nome do perfil',async()=>{
+ const {compilarPoliticaMupac,prepararQualificacaoCompacta,prepararGruposMupac,construirDecisaoMupac}=await import('../src/estrategia-core.mjs');
+ const x=importarLote('profile_url;full_name;original_first_name;current_company;original_current_company;current_company_position;original_current_company_position;headline;location_name;email\nhttps://www.linkedin.com/in/qa-empresa/;Empresa QA;Empresa QA;Empresa QA;Empresa QA - Rede de Ensino;Diretor;Diretor Comercial;Diretor at Empresa QA;São Paulo;privado@example.org');
+ const l=entradaLead(x.leads[0],'classificar_lote',x.header),c=prepararQualificacaoCompacta([l])[0];
+ assert.deepEqual(c.refs.filter(r=>r.id.startsWith('c')).map(r=>r.texto),['Empresa QA','Empresa QA - Rede de Ensino']);
+ assert.ok(c.refs.some(r=>r.texto==='Diretor Comercial'));
+ assert.ok(!c.refs.some(r=>r.campo==='headline'||r.texto.includes('@example.org')));
+ assert.equal(prepararGruposMupac([l],[c]).contas.length,1);
+ const politica=compilarPoliticaMupac({icp:'Redes de ensino',exclusoes:'Ausência de dados disponíveis na conta não equivale a inviabilidade e não exclui a conta.',oferta:'Projeto consultivo',objetivo:'Conversão',personas:{A:'Diretor comercial',B:'CEO',C:'TI'}});
+ const i={id:l.id,q:'Q3',p:'P1',ec:['c2'],ep:[c.refs.find(r=>r.texto==='Diretor Comercial').id],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Rede e função compatíveis',h:'Diagnóstico',l:'Estrutura a confirmar'};
+ assert.equal(construirDecisaoMupac(i,l,politica,c).item.classe,'A');
+ const excl=construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:politica.criterios.X},l,politica,c);
+ assert.ok(['EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA','EXCLUSAO_SEM_CRITERIO'].includes(excl.motivo));
+ const extra={...l,dados_conta:l.dados_conta+'\nsetor: Educação'},cc=prepararQualificacaoCompacta([extra])[0];
+ assert.equal(construirDecisaoMupac({...i,q:'QX',ec:[cc.refs.find(r=>r.texto==='Educação').id],s:'NAO',x:'X',xt:politica.criterios.X},extra,politica,cc).motivo,'EXCLUSAO_SEM_CRITERIO');
+});
