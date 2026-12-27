@@ -68,7 +68,7 @@ export async function salvarArquivoOperacional(root,ctx,etapa,nome,dados,check=(
 }
 export function criarArquivosLocais({usuario,empresa,segmento='',campanhaId='',titulo='',valido=()=>true,log=()=>{}}){
  const ctx={tenantId:usuario.tenantId,empresa,segmento,campanhaId,titulo};
- let painel=null,mensagem='',cache;
+ let painel=null,mensagem='';
  const check=()=>{if(!valido())throw Error('Sessão alterada.');};
  const registrar=(evento,detalhe)=>{try{log(evento,detalhe);}catch{}};
  const mostrar=t=>{mensagem=t;if(painel)painel.textContent=t;};
@@ -82,17 +82,17 @@ export function criarArquivosLocais({usuario,empresa,segmento='',campanhaId='',t
  }
  async function selecionar(){
   try{check();if(typeof globalThis.showDirectoryPicker!=='function')throw Error('Use Chrome ou Edge compatível em HTTPS.');const root=await globalThis.showDirectoryPicker({mode:'readwrite',id:'iad-crm-dados'});check();
-   const r=await bloqueio(()=>prepararEstrutura(root,ctx,check));check();await configuracao(usuario,'set',{root});mostrar('Pasta autorizada: '+RAIZ+' / '+r.caminho);registrar('Pasta operacional autorizada',r.caminho);
+   const r=await bloqueio(async()=>{const x=await prepararEstrutura(root,ctx,check);check();await configuracao(usuario,'set',{root});return x;});mostrar('Pasta autorizada: '+RAIZ+' / '+r.caminho);registrar('Pasta operacional autorizada',r.caminho);
   }catch(e){if(e?.name==='AbortError'){mostrar('Seleção cancelada. A configuração anterior foi preservada.');return;}mostrar('Pasta não autorizada: '+String(e?.message||e));}
  }
- async function desvincular(){try{check();await configuracao(usuario,'delete');mostrar('Pasta desvinculada deste gestor e empresa. Arquivos preservados.');registrar('Pasta operacional desvinculada','Arquivos preservados.');}catch(e){mostrar(String(e?.message||e));}}
+ async function desvincular(){try{check();await bloqueio(()=>configuracao(usuario,'delete'));mostrar('Pasta desvinculada deste gestor e empresa. Arquivos preservados.');registrar('Pasta operacional desvinculada','Arquivos preservados.');}catch(e){mostrar(String(e?.message||e));}}
  async function salvar(etapa,nome,dados){
-  try{const v=await ler();if(!v)return {ok:false,motivo:'sem autorização'};const r=await bloqueio(()=>salvarArquivoOperacional(v.root,ctx,etapa,nome,dados,check));mostrar('Arquivo salvo: '+RAIZ+' / '+r.caminho);registrar('Arquivo operacional salvo',r.caminho);return r;
+  try{const r=await bloqueio(async()=>{const v=await ler();if(!v)return {ok:false,motivo:'sem autorização'};return salvarArquivoOperacional(v.root,ctx,etapa,nome,dados,check);});if(!r.ok)return r;mostrar('Arquivo salvo: '+RAIZ+' / '+r.caminho);registrar('Arquivo operacional salvo',r.caminho);return r;
   }catch(e){const motivo=String(e?.message||e);mostrar('Não gravado na pasta: '+motivo+'. Use o download normal.');registrar('Arquivo operacional não gravado',motivo);return {ok:false,motivo};}
  }
  function montar(root){
   const e=(tag,t)=>{const n=document.createElement(tag);n.textContent=t||'';return n;};const box=e('details');box.className='es-block';const resumo=e('summary','Pasta de arquivos da empresa');painel=e('p',mensagem);painel.setAttribute('role','status');const a=e('button','Autorizar pasta IaD-CRM-Dados'),b=e('button','Desvincular pasta');for(const n of [a,b]){n.type='button';n.className='btn ghost';}a.addEventListener('click',selecionar);b.addEventListener('click',desvincular);
-  box.append(resumo,e('p','Selecione D:\\IaD-CRM-Dados no seu computador. Cada gestor autoriza o acesso da empresa atual. As oito pastas da campanha são criadas automaticamente; exportações são versionadas, sem sobrescrever. Se a gravação falhar, o download normal continua disponível.'),painel,a,b);root.append(box);void atualizar();
+  box.append(resumo,e('p','Selecione D:\\IaD-CRM-Dados no seu computador. Cada gestor autoriza o acesso da empresa atual. As oito pastas da campanha são criadas automaticamente; exportações são versionadas, sem sobrescrever. Se a gravação falhar, o download normal continua disponível.'),painel,a,b);root.append(box);queueMicrotask(()=>{if(valido())void atualizar();});
  }
  return {montar,salvar};
 }
