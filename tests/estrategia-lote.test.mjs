@@ -268,3 +268,32 @@ test('MUPAC: pausa preserva lotes ativos e não inicia novos',async()=>{
  const operacao=processarQualificacaoResiliente({alvos,continuar:()=>ativo,solicitar:async b=>{iniciados.push(b[0].id);await bloqueio;return {validos:b,recuperar:[]};},gravar:async r=>gravados.push(r.id)});
  ativo=false;liberar();const r=await operacao;assert.equal(r.ok,20);assert.equal(r.restantes,20);assert.equal(r.interrompido,true);assert.deepEqual(iniciados,['1','11']);
 });
+
+
+test('protocolo editorial compacto: sete IDs, LIKE automático, conteúdo e condições válidos',async()=>{
+ const {recuperarTextosMensagens}=await import('../src/estrategia-core.mjs');
+ const {separarMensagensParciais}=await import('../src/estrategia-lote-core.mjs');
+ const x=fixture(),r=aprovarClassificacao({...x.leads[0],classificacao:{classe:'A',justificativa:'Diretora',score:''}}),l=entradaLead(r,'mensagens_lote',x.header);
+ const textos={'MSG-LIKE':'','MSG-CONECTA':'Ana,\n\nGostaria de trocar experiências sobre gestão industrial.','MSG-01':'Ana,\n\nObrigada pela conexão!\n\nComo vocês medem os custos?','MSG-02':'Ana,\n\nMedir perdas pode ajudar a direcionar melhorias.\n\nComo acompanham o processo?','MSG-03':'Ana,\n\nUma perda recorrente pode afetar a margem.\n\nComo medem esse impacto?','MSG-04':'Ana,\n\nIntegrar os indicadores pode facilitar a decisão.\n\nFaz sentido avaliar essa abordagem?','MSG-05':'Ana,\n\nPodemos conversar sobre os indicadores e avaliar se há potencial de melhoria?'};
+ const a=recuperarTextosMensagens({itens:[{id:l.id,textos}]},[l]);assert.equal(a.falhas.length,0);assert.equal(a.itens.length,1);assert.equal(a.itens[0].mensagens[0].estado,'nao_aplicavel');assert.equal(a.itens[0].mensagens[1].texto,textos['MSG-CONECTA']);assert.equal(validarResultadoLote('mensagens_lote',a,[l]),true);
+ const b=separarMensagensParciais([r],{conteudo:{itens:a.itens},falhas:[]},x.header);assert.equal(b.validos.length,1);assert.equal(b.validos[0].mensagens.length,7);
+ assert.equal(recuperarTextosMensagens({itens:[{id:l.id,textos:{...textos,'MSG-LIKE':'Ana,\n\nObrigada pela curtida.'}}]},[l]).falhas[0].motivo,'LIKE_SEM_INTERACAO');
+ assert.equal(recuperarTextosMensagens({itens:[{id:l.id,textos:{...textos,'MSG-03':'Ana,\n\nTexto incompleto.'}}]},[l]).falhas[0].motivo,'REVISAO_REDACAO');
+ assert.equal(separarMensagensParciais([r],{conteudo:{itens:[]},falhas:[{id:r.id,motivo:'LIMITE_SAIDA'}]},x.header).recuperar[0].row.id,r.id);
+ assert.throws(()=>separarMensagensParciais([r],{conteudo:{itens:[]},falhas:[{id:'999',motivo:'LIMITE_SAIDA'}]},x.header));
+});
+test('geração individual: cinco exemplos e 194 sequências, recuperação não aumenta lote nem repete resultados válidos',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ for(const total of [5,194]){const alvos=Array.from({length:total},(_,i)=>({id:String(i+1)})),vistos=new Map(),gravados=[];
+ const r=await processarQualificacaoResiliente({alvos,n:1,continuar:()=>true,solicitar:async b=>{assert.equal(b.length,1);const x=b[0],n=(vistos.get(x.id)||0)+1;vistos.set(x.id,n);return x.id==='3'&&n===1?{validos:[],recuperar:[{row:x,motivo:'LIMITE_SAIDA'}]}:{validos:b,recuperar:[]};},gravar:async x=>gravados.push(x.id)});
+ assert.equal(r.ok,total);assert.equal(new Set(gravados).size,total);assert.equal(vistos.get('3'),2);assert.ok([...vistos].every(([id,n])=>n===(id==='3'?2:1)));}
+});
+test('MUPAC: proteção de confiança, cargo genérico e força da conta, sem reescrever histórico',async()=>{
+ const {compilarPoliticaMupac,construirDecisaoMupac,recuperarMupac,motivosRevisaoMupac}=await import('../src/estrategia-core.mjs');
+ const l={id:'2',nome:'Ana',empresa:'Empresa QA',cargo:'Diretora',dados_conta:'',dados_profissional:'',contexto:''};
+ const politica=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora financeira',B:'CEO',C:'TI'}});
+ const i={id:'2',q:'Q4',p:'P1',ec:['c1'],ep:['p1'],s:'SIM',f:'BAIXA',x:'',xt:'',j:'Potencial',h:'Diagnóstico',l:''};
+ assert.equal(construirDecisaoMupac(i,l,politica).item.classe,'A');assert.equal(motivosRevisaoMupac(i,l).length,3);
+ const r=recuperarMupac({itens:[i]},[l],politica,undefined,true);assert.equal(r.falhas.length,0);assert.equal(r.itens[0].classe,'D');assert.equal(i.q,'Q4');assert.equal(i.p,'P1');
+ const especifico={...l,cargo:'Diretora financeira',dados_conta:'setor: Indústria'};const ok=recuperarMupac({itens:[{...i,f:'MEDIA'}]},[especifico],politica,undefined,true);assert.equal(ok.itens[0].classe,'A');
+});
