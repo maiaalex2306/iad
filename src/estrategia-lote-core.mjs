@@ -35,31 +35,44 @@ export function criarCacheMupac(rows,header,politica){
 }
 // Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
 // Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
-export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{}}){
- let restantes=[],ok=0,ondasSemValidos=0,interrompido=false;
+export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{},atividade=()=>{}}){
+ if(!Number.isInteger(n)||n<1)throw Error('Limite de lote inválido.');
+ let restantes=[],ok=0,interrompido=false,ativos=0,tentativas=0;
+ const notificar=(passo,tamanho)=>atividade({ativos,tentativas,passo,tamanho,ok,total:alvos.length});
  async function rodar(registros,tamanho,passo){
-  const falhas=[];let processados=0;for(const onda of ondasLote(registros,tamanho,2)){
-   if(!continuar()){interrompido=true;return falhas;}
-   const antes=ok;
-   const resultados=await Promise.allSettled(onda.map(async batch=>{
-    const r=await solicitar(batch);for(const v of r.validos){await gravar(v);ok++;}
-    for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
-   }));
-   const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
-   processados+=onda.reduce((s,b)=>s+b.length,0);
-   ondasSemValidos=ok===antes?ondasSemValidos+1:0;
-   if(ondasSemValidos>=3){
-    if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(processados)];}
-    evento('circuito',{passo});interrompido=true;return falhas;
+  const falhas=[];let proximo=0,semValidos=0,reduzir=false,erro=null;
+  // Dois trabalhadores independentes. O rápido não fica aguardando o lento.
+  async function trabalhador(){
+   while(!erro&&!reduzir&&continuar()&&proximo<registros.length){
+    const batch=registros.slice(proximo,proximo+tamanho);proximo+=batch.length;
+    ativos++;tentativas++;
+    try{
+     notificar(passo,tamanho);
+     const r=await solicitar(batch);let gravados=0;
+     for(const v of r.validos){await gravar(v);ok++;gravados++;}
+     for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
+     semValidos=gravados?0:semValidos+1;
+     // Mesmo limite de proteção anterior: seis lotes consecutivos sem resultado.
+     if(semValidos>=6)reduzir=true;
+    }catch(e){erro??={causa:e};}
+    finally{ativos--;try{notificar(passo,tamanho);}catch(e){erro??={causa:e};}}
    }
-  }return falhas;
+  }
+  await Promise.all([trabalhador(),trabalhador()]);
+  if(erro)throw erro.causa;
+  if(!continuar()){interrompido=true;return falhas;}
+  if(reduzir){
+   if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(proximo)];}
+   evento('circuito',{passo});interrompido=true;
+  }
+  return falhas;
  }
  restantes=await rodar(alvos,n,1);
- // Reprocessa exclusivamente as falhas, com lotes menores e uma tentativa individual final.
- if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,3,2);}
- if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,1,3);}
+ if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,3,2);
+ if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,1,3);
  return {ok,total:alvos.length,restantes:alvos.length-ok,interrompido:interrompido||!continuar()};
 }
+
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
 export function historicoClassificacao(r){const h=Array.isArray(r.historicoClassificacoes)?[...r.historicoClassificacoes]:[];for(const c of [r.classificacaoAnterior,r.classificacao])if(c&&!h.some(x=>JSON.stringify(x)===JSON.stringify(c)))h.push(c);return h;}
