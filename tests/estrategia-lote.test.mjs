@@ -80,8 +80,10 @@ test('reclassificação preserva decisão legada, retoma somente não aprovados 
  const {classificacaoAtual}=await import('../src/estrategia-lote-core.mjs');const x=fixture();
  const rows=x.leads.map(r=>({...r,classificacao:{classe:'PENDENTE',justificativa:'Legado'}}));
  assert.equal(indicadoresLote(rows).semClassificacao,2);assert.throws(()=>exportarLote({header:x.header},rows,'af'));
- const itens=rows.map((r,i)=>({id:r.id,classe:i?'E':'D',score:'',fit_conta:'PARCIAL',fit_persona:'INSUFICIENTE',persona:'',justificativa:'Qualificar contexto comercial',evidencias:[r.empresa],confianca:'MEDIA',hipotese_abordagem:'',limites:'Responsabilidade não comprovada',proxima_acao:'Revisar em outra campanha'}));
- const novos=aplicarLote('classificar_lote',rows,{itens},x.header);assert.ok(novos.every(classificacaoAtual));assert.equal(novos[0].classificacaoAnterior.classe,'PENDENTE');assert.equal(rows[0].classificacao.classe,'PENDENTE');
+ const {compilarPoliticaMupac,construirDecisaoMupac}=await import('../src/estrategia-core.mjs');
+ const politica=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Reduzir custos',oferta:'Projeto',personas:{A:'Diretoria',B:'Gestão',C:'Analistas'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
+ const itens=rows.map((r,i)=>construirDecisaoMupac({id:r.id,q:i?'Q1':'Q2',p:i?'P0':'P4',ec:i?[]:['c1'],ep:i?[]:['p1'],s:i?'NAO':'SIM',f:'MEDIA',x:'',xt:'',j:'Qualificar contexto comercial',h:'',l:'Responsabilidade não comprovada'},entradaLead(r,'classificar_lote',x.header),politica).item);
+ const novos=aplicarLote('classificar_lote',rows,{itens},x.header,politica);assert.ok(novos.every(classificacaoAtual));assert.equal(novos[0].classificacaoAnterior.classe,'PENDENTE');assert.equal(rows[0].classificacao.classe,'PENDENTE');
  const m=indicadoresLote(novos);assert.equal(m.semClassificacao,0);assert.equal(m.D,1);assert.equal(m.E,1);
  const csv=exportarLote({header:x.header,campanhaId:'C01',briefingId:'b',revisao:1},novos,'af');assert.match(csv,/IAD_FIT_CONTA/);assert.match(csv,/IAD_PROXIMA_ACAO/);assert.equal(csv.trim().split('\r\n').length,3);
  assert.ok(classificacaoAtual({...rows[0],baseAprovada:true,classificacao:{classe:'A',justificativa:'Aprovada antes'}}));
@@ -131,4 +133,121 @@ test('planilha de exemplos preserva dados, identifica revisão e não concede ap
  const row={...r,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'pendente':'rascunho',texto:id==='MSG-LIKE'?'':'Mensagem '+id,condicao:'Usar somente no contexto confirmado'}))};
  const meta={header:x.header,campanhaId:'C01',briefingId:'b',revisao:1,amostra:{ids:[row.id]}};
  const csv=exportarAmostraLote(meta,[row]);assert.match(csv,/AMOSTRA PARA REVISAO - NAO ENVIAR/);assert.match(csv,/MSG-05_CONDICAO/);assert.match(csv,/Protheus/);assert.equal(row.aprovacao,undefined);assert.throws(()=>exportarAmostraLote(meta,[r]));assert.throws(()=>exportarLote(meta,[row],'producao'));
+});
+
+
+test('transporte compacto: reconstrói evidências e isola item inválido sem alterar classe',async()=>{
+ const {prepararQualificacaoCompacta,recuperarQualificacaoCompacta}=await import('../src/estrategia-core.mjs');
+ const x=fixture(),leads=x.leads.map(r=>entradaLead(r,'classificar_lote',x.header)),compactos=prepararQualificacaoCompacta(leads);
+ const itens=leads.map(l=>({id:l.id,c:'A',fc:'FORTE',fp:'FORTE',p:l.cargo,j:'Conta industrial e função compatíveis',e:['c1','p1'],q:'MEDIA',h:'Investigar custos',l:'Orçamento desconhecido',a:'Prospectar'}));
+ const r=recuperarQualificacaoCompacta({itens},leads,compactos);assert.equal(r.itens.length,2);assert.equal(r.falhas.length,0);assert.ok(validarResultadoLote('classificar_lote',{itens:r.itens},leads));
+ assert.deepEqual(r.itens[0].evidencias,[leads[0].empresa,leads[0].cargo]);
+ const parcial=recuperarQualificacaoCompacta({itens:[itens[0],{...itens[1],e:['c999','p1']}]},leads,compactos);
+ assert.equal(parcial.itens.length,1);assert.deepEqual(parcial.falhas,[{id:leads[1].id,motivo:'REFERENCIA_INVALIDA'}]);
+ assert.equal(recuperarQualificacaoCompacta({itens:[itens[0],itens[0]]},leads,compactos).itens.length,0);
+ assert.equal(recuperarQualificacaoCompacta(null,leads,compactos).falhas.length,2);
+ assert.equal(recuperarQualificacaoCompacta({itens:[{...itens[0],e:['c1']},itens[1]]},leads,compactos).falhas[0].motivo,'EVIDENCIA_CONTA_PERSONA');
+ assert.equal(recuperarQualificacaoCompacta({itens:[{...itens[0],c:'F',fc:'INCOMPATIVEL',e:['p1']},itens[1]]},leads,compactos).falhas[0].motivo,'EVIDENCIA_EXCLUSAO');
+ const {separarClassificacaoParcial}=await import('../src/estrategia-lote-core.mjs');const split=separarClassificacaoParcial(x.leads,{conteudo:{itens:parcial.itens},falhas:parcial.falhas},x.header);assert.equal(split.validos.length,1);assert.equal(split.recuperar[0].row.id,leads[1].id);assert.throws(()=>separarClassificacaoParcial(x.leads,{conteudo:{itens:parcial.itens},falhas:[]},x.header));
+});
+test('recuperação: base 2498, salva respostas independentes e repete apenas IDs inválidos',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:2498},(_,i)=>({id:String(i+1)})),chamadas=[],gravados=[],contagem=new Map();
+ const r=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async batch=>{chamadas.push(batch.map(x=>x.id));const validos=[],recuperar=[];for(const x of batch){const n=(contagem.get(x.id)||0)+1;contagem.set(x.id,n);if(Number(x.id)%101===0&&n===1)recuperar.push({row:x,motivo:'REFERENCIA_INVALIDA'});else validos.push(x);}return {validos,recuperar};},gravar:async r=>gravados.push(r.id)});
+ assert.equal(r.ok,2498);assert.equal(r.restantes,0);assert.equal(new Set(gravados).size,2498);assert.ok([...contagem].every(([id,n])=>n===(Number(id)%101===0?2:1)));assert.equal(chamadas.length,258);
+ let liberar;const bloqueio=new Promise(r=>liberar=r),vistos=[];const p=processarQualificacaoResiliente({alvos:alvos.slice(0,20),n:10,continuar:()=>true,solicitar:async batch=>{if(batch[0].id==='11')await bloqueio;return {validos:batch,recuperar:[]};},gravar:async r=>vistos.push(r.id)});
+ await new Promise(r=>setImmediate(r));assert.equal(vistos.length,10);liberar();assert.equal((await p).ok,20);
+ const preservados=[];await assert.rejects(processarQualificacaoResiliente({alvos:alvos.slice(0,30),n:10,continuar:()=>true,solicitar:async b=>{if(b[0].id==='11')throw Error('sem crédito');return {validos:b,recuperar:[]};},gravar:async r=>preservados.push(r.id)}),/sem crédito/);assert.equal(preservados.length,10);
+ const circuito=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async b=>({validos:[],recuperar:b.map(row=>({row,motivo:'ID_AUSENTE'}))}),gravar:async()=>{throw Error('não gravar');}});assert.equal(circuito.ok,0);assert.equal(circuito.interrompido,true);
+});
+
+
+test('MUPAC: matriz completa Q/P e ausência não é exclusão',async()=>{
+ const {NIVEIS_CONTA,NIVEIS_PERSONA,classeMupac}=await import('../src/estrategia-core.mjs');
+ const esperada=['ABCDE F'.replaceAll(' ',''),'ABCDEF','DDDDEF','DDDEEF','EEEEEF','FFFFFF'];
+ for(let i=0;i<6;i++)for(let j=0;j<6;j++)assert.equal(classeMupac(NIVEIS_CONTA[i],NIVEIS_PERSONA[j],true),esperada[i][j]);
+ assert.equal(classeMupac('Q1','P1',false),'E');assert.equal(classeMupac('Q1','P2',false),'E');assert.equal(classeMupac('Q1','P3',false),'E');assert.equal(classeMupac('Q2','P0',true),'E');
+ assert.equal(classeMupac('Q4','P1',true),'A');assert.equal(classeMupac('Q3','P1',true),'A');assert.equal(classeMupac('Q3','P2',true),'B');assert.equal(classeMupac('Q3','P3',true),'C');assert.equal(classeMupac('Q4','P99',true),null);
+});
+test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evidências e ação não são arbitrárias',async()=>{
+ const {compilarPoliticaMupac,construirDecisaoMupac,validarDecisaoMupac,decisaoSemDadosMupac}=await import('../src/estrategia-core.mjs');
+ const l={id:'1',nome:'Ana QA',primeiro_nome:'Ana',empresa:'Rede QA',cargo:'Diretora de TI',dados_conta:'setor: Educação',dados_profissional:'responsabilidade: Sistemas',contexto:''};
+ const base={icp:'Redes de ensino',exclusoes:'Clientes atuais não prospectar',objetivo:'Conversão',oferta:'Projeto',personas:{A:'Diretor comercial',B:'CEO',C:'Diretora de TI'}};
+ const p=compilarPoliticaMupac(base,{briefingId:'b1',revisao:57,campanhaId:'C01'}),p2=compilarPoliticaMupac({...base,objetivo:'Segurança',personas:{A:'Diretora de TI',B:'CEO',C:'Diretor comercial'}},{briefingId:'b2',revisao:57,campanhaId:'C02'});
+ const i={id:'1',q:'Q3',p:'P3',ec:['c1','c2'],ep:['p1','p2'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Função compatível',h:'Investigar sistemas',l:'Orçamento desconhecido'};
+ const c=construirDecisaoMupac(i,l,p).item,a=construirDecisaoMupac({...i,p:'P1'},l,p2).item;
+ assert.equal(c.classe,'C');assert.equal(a.classe,'A');assert.notEqual(c.politica_id,a.politica_id);assert.equal(validarDecisaoMupac(c,l,p),true);assert.equal(validarDecisaoMupac(c,l,p2),false);
+ for(const alteracao of [{classe:'A'},{proxima_acao:'Prospectar imediatamente'},{justificativa:'Contradição'},{evidencias:['Inventada']}])assert.equal(validarDecisaoMupac({...c,...alteracao},l,p),false);
+ assert.equal(construirDecisaoMupac({...i,ep:[]},l,p).motivo,'EVIDENCIA_DIMENSAO');assert.equal(construirDecisaoMupac({...i,ec:['c999']},l,p).motivo,'REFERENCIA_INVALIDA');
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'I',xt:'Redes de ensino'},l,p).motivo,'EXCLUSAO_SEM_CRITERIO');
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',f:'BAIXA'},l,p).motivo,'EXCLUSAO_SEM_CRITERIO');
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c1']},l,p).motivo,'EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA');
+ const cliente={...l,dados_conta:'setor: Educação\nrelacionamento: Cliente atual'};
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c3']},cliente,p).item.classe,'F');
+ assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'E');
+ assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'E');
+});
+test('MUPAC: agrupamento conservador, dimensões independentes, retorno parcial e reaproveitamento',async()=>{
+ const {compilarPoliticaMupac,prepararQualificacaoCompacta,prepararGruposMupac,recuperarMupacAgrupado,reaproveitarDecisaoMupac}=await import('../src/estrategia-core.mjs');
+ const base={icp:'Empresas B2B',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretoria',B:'Gestores',C:'Validação'}};
+ const politica=compilarPoliticaMupac(base,{briefingId:'b',revisao:1,campanhaId:'C01'});
+ const l={id:'1',nome:'Pessoa QA',empresa:'Empresa QA',cargo:'Diretora',dados_conta:'companyLinkedInUrl: https://www.linkedin.com/company/empresa-qa/\nsetor: Indústria',dados_profissional:'cargo: Diretora',contexto:''};
+ const leads=[l,{...l,id:'2',nome:'Outra pessoa'},{...l,id:'3',nome:'Terceira pessoa',cargo:'Gerente',dados_profissional:'cargo: Gerente'},{...l,id:'4',dados_conta:'setor: Indústria'},{...l,id:'5',dados_conta:'companyLinkedInUrl: https://www.linkedin.com/company/outra-qa/\nsetor: Indústria'}];
+ const compactos=prepararQualificacaoCompacta(leads),grupos=prepararGruposMupac(leads,compactos);
+ assert.equal(grupos.contas.length,3);assert.equal(grupos.pessoas.length,5);
+ assert.equal(grupos.pessoas[0].conta,grupos.pessoas[2].conta);assert.notEqual(grupos.pessoas[0].conta,grupos.pessoas[3].conta);
+ const raw={contas:grupos.contas.map(x=>({id:x.id,q:'Q3',ec:['c1'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Aderente',l:''})),pessoas:grupos.pessoas.map((x,i)=>({id:x.id,p:i===2?'P2':'P1',ep:['p1'],f:'MEDIA',x:'',xt:'',j:'Função aderente',h:'Diagnóstico',l:''}))};
+ const r=recuperarMupacAgrupado(raw,leads,politica,compactos,grupos);assert.equal(r.falhas.length,0);assert.deepEqual(r.itens.map(x=>x.classe),['A','A','B','A','A']);
+ assert.equal(reaproveitarDecisaoMupac({item:r.itens[0],lead:l},leads[1],politica).id,'2');assert.equal(reaproveitarDecisaoMupac({item:r.itens[0],lead:l},leads[2],politica),null);
+ assert.equal(reaproveitarDecisaoMupac({item:r.itens[0],lead:l},leads[4],politica),null);
+ const invalido=recuperarMupacAgrupado({...raw,pessoas:raw.pessoas.slice(0,4)},leads,politica,compactos,grupos);assert.equal(invalido.itens.length,4);assert.equal(invalido.falhas[0].id,'5');
+});
+
+
+test('MUPAC: lotes reduzem de 10 para 3 sem perder os IDs ainda não processados',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:2498},(_,i)=>({id:String(i+1)})),gravados=[],eventos=[];
+ let max=0;
+ const r=await processarQualificacaoResiliente({alvos,continuar:()=>true,solicitar:async b=>{max=Math.max(max,b.length);return b.length>3?{validos:[],recuperar:b.map(row=>({row,motivo:'LIMITE_SAIDA'}))}:{validos:b,recuperar:[]};},gravar:async x=>gravados.push(x.id),evento:t=>eventos.push(t)});
+ assert.equal(max,10);assert.equal(r.ok,2498);assert.equal(r.restantes,0);assert.equal(new Set(gravados).size,2498);assert.ok(eventos.includes('reduzir'));assert.ok(!eventos.includes('circuito'));
+});
+test('MUPAC: cache local só reutiliza evidências idênticas com política vigente',async()=>{
+ const {criarCacheMupac}=await import('../src/estrategia-lote-core.mjs');
+ const {compilarPoliticaMupac,construirDecisaoMupac}=await import('../src/estrategia-core.mjs');
+ const p=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora',B:'Gerente',C:'Analista'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
+ const x=importarLote('profileUrl,nome,cargo,empresa,companyLinkedInUrl,industry\nhttps://www.linkedin.com/in/qa1/,Ana,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa2/,Bia,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa3/,Eva,Gerente,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria');
+ const l=entradaLead(x.leads[0],'classificar_lote',x.header);
+ const item=construirDecisaoMupac({id:l.id,q:'Q3',p:'P1',ec:['c1'],ep:['p1'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Conta e função compatíveis',h:'Investigar custos',l:''},l,p).item;
+ const row=aplicarLote('classificar_lote',[x.leads[0]],{itens:[item]},x.header,p)[0],cache=criarCacheMupac([row],x.header,p);
+ const b=cache.recuperar(x.leads[1]);assert.equal(b.id,x.leads[1].id);assert.equal(b.classificacao.classe,'A');assert.equal(b.classificacaoReutilizadaDe,row.id);assert.equal(b.baseAprovada,false);assert.deepEqual(b.originais,x.leads[1].originais);
+ assert.equal(cache.recuperar(x.leads[2]),null);assert.equal(criarCacheMupac([row],x.header,{...p,id:'outra-politica'}).recuperar(x.leads[1]),null);
+});
+
+
+test('MUPAC: preserva decisões legadas sucessivas e ordena prioridades sem score artificial',async()=>{
+ const {historicoClassificacao,ordenarPrioridadeMupac}=await import('../src/estrategia-lote-core.mjs');
+ const a={classe:'PENDENTE',justificativa:'Primeira decisão'},b={classe:'B',justificativa:'AF-1',versao:'ACR-Qualificacao-AF-1'};
+ assert.deepEqual(historicoClassificacao({classificacaoAnterior:a,classificacao:b}),[a,b]);
+ assert.deepEqual(historicoClassificacao({historicoClassificacoes:[a,b],classificacao:b}),[a,b]);
+ const row=(id,classe,qualificacao_conta,confianca)=>({id,classificacao:{classe,qualificacao_conta,confianca}});
+ const rows=[row('1','B','Q4','ALTA'),row('2','A','Q3','ALTA'),row('3','A','Q4','MEDIA'),row('4','A','Q4','ALTA'),row('5','C','Q4','ALTA')];
+ assert.deepEqual(ordenarPrioridadeMupac(rows).map(r=>r.id),['4','3','2','1','5']);assert.equal(rows[0].id,'1');
+});
+
+
+test('MUPAC: preserva campos originais LH e não perde empresa coincidente com nome do perfil',async()=>{
+ const {compilarPoliticaMupac,prepararQualificacaoCompacta,prepararGruposMupac,construirDecisaoMupac}=await import('../src/estrategia-core.mjs');
+ const x=importarLote('profile_url;full_name;original_first_name;current_company;original_current_company;current_company_position;original_current_company_position;headline;location_name;email\nhttps://www.linkedin.com/in/qa-empresa/;Empresa QA;Empresa QA;Empresa QA;Empresa QA - Rede de Ensino;Diretor;Diretor Comercial;Diretor at Empresa QA;São Paulo;privado@example.org');
+ const l=entradaLead(x.leads[0],'classificar_lote',x.header),c=prepararQualificacaoCompacta([l])[0];
+ assert.deepEqual(c.refs.filter(r=>r.id.startsWith('c')).map(r=>r.texto),['Empresa QA','Empresa QA - Rede de Ensino']);
+ assert.ok(c.refs.some(r=>r.texto==='Diretor Comercial'));
+ assert.ok(!c.refs.some(r=>r.campo==='headline'||r.texto.includes('@example.org')));
+ assert.equal(prepararGruposMupac([l],[c]).contas.length,1);
+ const politica=compilarPoliticaMupac({icp:'Redes de ensino',exclusoes:'Ausência de dados disponíveis na conta não equivale a inviabilidade e não exclui a conta.',oferta:'Projeto consultivo',objetivo:'Conversão',personas:{A:'Diretor comercial',B:'CEO',C:'TI'}});
+ const i={id:l.id,q:'Q3',p:'P1',ec:['c2'],ep:[c.refs.find(r=>r.texto==='Diretor Comercial').id],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Rede e função compatíveis',h:'Diagnóstico',l:'Estrutura a confirmar'};
+ assert.equal(construirDecisaoMupac(i,l,politica,c).item.classe,'A');
+ const excl=construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:politica.criterios.X},l,politica,c);
+ assert.ok(['EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA','EXCLUSAO_SEM_CRITERIO'].includes(excl.motivo));
+ const extra={...l,dados_conta:l.dados_conta+'\nsetor: Educação'},cc=prepararQualificacaoCompacta([extra])[0];
+ assert.equal(construirDecisaoMupac({...i,q:'QX',ec:[cc.refs.find(r=>r.texto==='Educação').id],s:'NAO',x:'X',xt:politica.criterios.X},extra,politica,cc).motivo,'EXCLUSAO_SEM_CRITERIO');
 });

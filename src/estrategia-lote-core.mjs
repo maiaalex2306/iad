@@ -1,16 +1,73 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
 export function* ondasLote(rows,n,concorrencia=1){if(!Number.isInteger(n)||n<1||![1,2].includes(concorrencia))throw Error('Limite de lote inválido.');for(let i=0;i<rows.length;i+=n*concorrencia){const onda=[];for(let k=0;k<concorrencia&&i+k*n<rows.length;k++)onda.push(rows.slice(i+k*n,i+(k+1)*n));yield onda;}}
+// Uma resposta parcial precisa conciliar todos os IDs, sem inventar decisões.
+export function separarClassificacaoParcial(batch,result,header=[],politica=null){
+ const ids=new Set(batch.map(r=>r.id)),itens=result?.conteudo?.itens,falhas=result?.falhas??[];
+ if(!Array.isArray(itens)||!Array.isArray(falhas)||itens.length+falhas.length!==ids.size)throw Error('Cobertura da classificação não conciliada.');
+ const recebidos=new Set(),validos=[],recuperar=[];
+ for(const i of itens){if(!ids.has(i?.id)||recebidos.has(i.id))throw Error('Identificador inválido ou duplicado na classificação.');recebidos.add(i.id);const r=batch.find(x=>x.id===i.id);
+  try{validos.push(...aplicarLote('classificar_lote',[r],{itens:[i]},header,politica));}catch{recuperar.push({row:r,motivo:'VALIDACAO_LOCAL'});}
+ }
+ for(const i of falhas){if(!ids.has(i?.id)||recebidos.has(i.id)||typeof i.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(i.motivo))throw Error('Falha de classificação não conciliada.');recebidos.add(i.id);recuperar.push({row:batch.find(r=>r.id===i.id),motivo:i.motivo});}
+ return {validos,recuperar};
+}
+// Cache restrito ao briefing atual. Exige identidade empresarial explícita, evidências idênticas e decisão revalidada.
+export function criarCacheMupac(rows,header,politica){
+ const cache=new Map();
+ function adicionar(row){
+  const item=row.classificacao;if(item?.motor!==VERSAO_MUPAC||item.versao!==VERSAO_MUPAC)return;const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
+  if(key&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
+ }
+ function recuperar(row){
+  const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
+  if(!key||!cache.has(key))return null;
+  const item=reaproveitarDecisaoMupac(cache.get(key),lead,politica);
+  if(!item)return null;
+  return {...aplicarLote('classificar_lote',[row],{itens:[item]},header,politica)[0],classificacaoReutilizadaDe:cache.get(key).lead.id};
+ }
+ for(const row of rows)adicionar(row);
+ return {adicionar,recuperar};
+}
+// Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
+// Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
+export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{}}){
+ let restantes=[],ok=0,ondasSemValidos=0,interrompido=false;
+ async function rodar(registros,tamanho,passo){
+  const falhas=[];let processados=0;for(const onda of ondasLote(registros,tamanho,2)){
+   if(!continuar()){interrompido=true;return falhas;}
+   const antes=ok;
+   const resultados=await Promise.allSettled(onda.map(async batch=>{
+    const r=await solicitar(batch);for(const v of r.validos){await gravar(v);ok++;}
+    for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
+   }));
+   const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
+   processados+=onda.reduce((s,b)=>s+b.length,0);
+   ondasSemValidos=ok===antes?ondasSemValidos+1:0;
+   if(ondasSemValidos>=3){
+    if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(processados)];}
+    evento('circuito',{passo});interrompido=true;return falhas;
+   }
+  }return falhas;
+ }
+ restantes=await rodar(alvos,n,1);
+ // Reprocessa exclusivamente as falhas, com lotes menores e uma tentativa individual final.
+ if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,3,2);}
+ if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,1,3);}
+ return {ok,total:alvos.length,restantes:alvos.length-ok,interrompido:interrompido||!continuar()};
+}
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
+export function historicoClassificacao(r){const h=Array.isArray(r.historicoClassificacoes)?[...r.historicoClassificacoes]:[];for(const c of [r.classificacaoAnterior,r.classificacao])if(c&&!h.some(x=>JSON.stringify(x)===JSON.stringify(c)))h.push(c);return h;}
+export function ordenarPrioridadeMupac(rows){const q={Q4:0,Q3:1,Q2:2,Q1:3,Q0:4,QX:5},f={ALTA:0,MEDIA:1,BAIXA:2};return [...rows].sort((a,b)=>{const x=a.classificacao||{},y=b.classificacao||{};return (CLASSES_LOTE.indexOf(x.classe)<0?6:CLASSES_LOTE.indexOf(x.classe))-(CLASSES_LOTE.indexOf(y.classe)<0?6:CLASSES_LOTE.indexOf(y.classe))||(q[x.qualificacao_conta]??6)-(q[y.qualificacao_conta]??6)||(f[x.confianca]??3)-(f[y.confianca]??3);});}
 // Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
-export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.classificacao?.versao===PROMPT_QUALIFICACAO_VERSAO||r.baseAprovada===true);
-const camposConta=/^(?:industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
-const camposPessoa=/^(?:cargo|funcao|jobtitle|position|headline|role|currentcompanyposition|currentcompanyjobtitle|currentcompanypositiondescription|positiondescription|jobfunction|function|departamento|department|responsabilidades|responsibilities|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|experiencia|experience|experiencias|competencias|skills|observacoesprofissionais|evidencia|evidencias|contexto|locationname|localizacao|location|city|cidade|state|estado|country|pais)$/;
+export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.baseAprovada===true||r.classificacao?.origem==='humana'||r.classificacao?.versao===VERSAO_MUPAC&&r.classificacao?.motor===VERSAO_MUPAC);
+const camposConta=/^(?:originalcurrentcompany|currentcompanycustom|industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
+const camposPessoa=/^(?:originalcurrentcompanyposition|currentcompanycustomposition|cargo|funcao|jobtitle|position|headline|role|currentcompanyposition|currentcompanyjobtitle|currentcompanypositiondescription|positiondescription|jobfunction|function|departamento|department|responsabilidades|responsibilities|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|experiencia|experience|experiencias|competencias|skills|observacoesprofissionais|evidencia|evidencias|contexto|locationname|localizacao|location|city|cidade|state|estado|country|pais)$/;
 function dadosQualificacao(header,cells,rx,basicos){
  const linhas=Object.entries(basicos).filter(([,v])=>String(v||'').trim()).map(([k,v])=>k+': '+val(v,240));
  const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>rx.test(x.k)&&String(x.v||'').trim());
@@ -56,16 +113,17 @@ export function importarLote(texto){
 }
 export function entradaLead(r,acao,header=[]){
  const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:acao==='classificar_lote'&&(header.length||r.dados_conta&&r.dados_profissional)?'':r.contexto,interacao:acao==='classificar_lote'?'':r.interacao,...contextoQualificacao(r,header),...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
- if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...(c.versao===PROMPT_QUALIFICACAO_VERSAO?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao}),2000)}:{})});}
+ if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...([PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(c.versao)?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,qualificacao_conta:c.qualificacao_conta,qualificacao_persona:c.qualificacao_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao,interpretacao:c.interpretacao}),2000)}:{})});}
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
 }
-export function aplicarLote(acao,rows,result,header=[]){
+export function aplicarLote(acao,rows,result,header=[],politica=null){
  const inputs=rows.map(r=>entradaLead(r,acao,header));
- if(!normalizarEntradaLote(acao,inputs)||!validarResultadoLote(acao,result,inputs))throw Error('Resposta não cobre exatamente os leads solicitados.');
+ const validos=acao==='classificar_lote'&&politica?Array.isArray(result?.itens)&&result.itens.length===inputs.length&&new Set(result.itens.map(i=>i?.id)).size===inputs.length&&inputs.every(l=>validarDecisaoMupac(result.itens.find(i=>i?.id===l.id),l,politica)):validarResultadoLote(acao,result,inputs);
+ if(!normalizarEntradaLote(acao,inputs)||!validos)throw Error('Resposta não cobre exatamente os leads solicitados ou a decisão MUPAC diverge.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),classificacao:{...a,versao:PROMPT_QUALIFICACAO_VERSAO},baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });
@@ -87,8 +145,10 @@ export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
+ const incluirMupac=rows.some(r=>r.classificacao?.motor===VERSAO_MUPAC&&(tipo==='af'||r.baseAprovada&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r))));
+ if(incluirMupac)intelCampos.push('qualificacao_conta','qualificacao_persona','interpretacao','criterio_exclusao','politica_id','motor');
  // Preserve byte-for-byte the format of already approved historical exports.
- const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&r.classificacao?.versao===PROMPT_QUALIFICACAO_VERSAO&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&[PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(r.classificacao?.versao)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
  const intelHeaders=incluirIntel?intelCampos.map(k=>'IAD_'+k.toUpperCase()):[];
  const extras=tipo==='producao'?[...baseHeaders,...intelHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:[...baseHeaders,...intelHeaders];
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
@@ -96,7 +156,8 @@ export function exportarLote(meta,rows,tipo){
  const origHeader=meta.header.map(h=>{if(tipo!=='producao'||!/^m[1-5]$/.test(normalizeHeader(h)))return h;used.delete(normalizeHeader(h));let k=h+'_LEGADO',i=1;while(used.has(normalizeHeader(k)))k=h+'_LEGADO_'+(++i);used.add(normalizeHeader(k));return k;});
  const names=extras.map(n=>{let h=n,i=1;while(used.has(normalizeHeader(h)))h=n+'_'+(++i);used.add(normalizeHeader(h));return h;});
  if(tipo==='af'&&rows.some(r=>!classificacaoAtual(r)))throw Error('Conclua a classificação A–F de todos os registros antes de exportar.');
- const selecionados=tipo==='af'?rows:rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ let selecionados=tipo==='af'?rows:rows.filter(r=>r.baseAprovada&&elegivel(r)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ if(tipo!=='af'&&incluirMupac)selecionados=ordenarPrioridadeMupac(selecionados);
  if(!selecionados.length)throw Error('Nenhum lead aprovado para exportar.');
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
