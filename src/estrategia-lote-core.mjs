@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -17,11 +17,18 @@ export function separarClassificacaoParcial(batch,result,header=[],politica=null
  return {validos,recuperar};
 }
 // Cache restrito ao briefing atual. Exige identidade empresarial explícita, evidências idênticas e decisão revalidada.
+// Revisão seletiva não altera aprovações, dados ou histórico até uma nova decisão gravada.
+export function candidatosRevisaoMupac(rows,header=[]){
+ return rows.filter(r=>r.classificacao?.motor===VERSAO_MUPAC&&r.classificacao?.origem!=='humana'&&['A','B','C'].includes(r.classificacao?.classe)).flatMap(r=>{
+  const motivos=motivosRevisaoMupac(r.classificacao,entradaLead(r,'classificar_lote',header));
+  return motivos.length?[{id:r.id,motivos}]:[];
+ });
+}
 export function criarCacheMupac(rows,header,politica){
  const cache=new Map();
  function adicionar(row){
   const item=row.classificacao;if(item?.motor!==VERSAO_MUPAC||item.versao!==VERSAO_MUPAC)return;const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
-  if(key&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
+  if(key&&!motivosRevisaoMupac(item,lead).length&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
  }
  function recuperar(row){
   const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
