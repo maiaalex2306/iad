@@ -107,6 +107,15 @@ export function exportarLote(meta,rows,tipo){
  }
  return '\ufeff'+lines.join('\r\n')+'\r\n';
 }
+// Amostra de revisão: não concede aprovação nem produz variáveis de envio do LH.
+export function exportarAmostraLote(meta,rows){
+ const ids=meta.amostra?.ids||[];if(!assinaturaAmostra(rows,ids))throw Error('Amostra incompleta. Gere e confira os exemplos primeiro.');
+ const usados=new Set(meta.header.map(normalizeHeader));
+ const adicionais=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_JUSTIFICATIVA','IAD_FINALIDADE',...MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO'])].map(n=>{let h=n,i=1;while(usados.has(normalizeHeader(h)))h=n+'_'+(++i);usados.add(normalizeHeader(h));return h;});
+ const linhas=[[...meta.header,...adicionais].map(csvCell).join(',')];
+ for(const id of ids){const r=rows.find(x=>x.id===id);const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao?.classe,r.classificacao?.justificativa,'AMOSTRA PARA REVISAO - NAO ENVIAR'];for(const k of MSG_IDS){const m=r.mensagens.find(x=>x.id===k);vals.push(m.texto,m.condicao,m.estado);}linhas.push([...r.originais,...vals].map(csvCell).join(','));}
+ return '\ufeff'+linhas.join('\r\n')+'\r\n';
+}
 // Concilia apenas identificadores verificáveis. Não presume significado de eventos.
 export function conciliarRetorno(texto,rows){
  const {rows:csv}=parseCsvTable(texto,{maxRows:MAX_LOTE_ROWS});
