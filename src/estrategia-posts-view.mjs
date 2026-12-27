@@ -23,7 +23,7 @@ async function prepararImagem(blob,p){
 }
 const metricas=[['impressoes','Impressões'],['alcance','Alcance'],['curtidas','Curtidas'],['comentarios','Comentários'],['compartilhamentos','Compartilhamentos'],['leads','Leads atribuídos'],['oportunidades','Oportunidades atribuídas']];
 const csvCell=v=>'"'+String(v??'').replaceAll('"','""')+'"';
-export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,valido,navegar,iaDisponivel,provedor,radar}){
+export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,valido,navegar,iaDisponivel,provedor,radar,arquivosLocais}){
  let rows=[],busy=false,info='',plano=null,p=null,draftPlan=null,edits=new Map(),previas=new Map(),carregado=false,selecionado='';
  const ativo=()=>root.isConnected&&valido(),checar=()=>{if(!ativo())throw Error('Sessão ou tela alterada.');};
  const query=async()=>{const a=[];for(let off=0;off<10000;off+=100){const r=await nuvem.estrategiaDados('listar',{tabela:'acoes',tipo:'post',revisao:briefing.revisao,editorial_briefing:briefing.id,order:'criado_em.desc,id.desc',offset:off,limit:100});checar();if(!Array.isArray(r))throw Error('Consulta editorial inválida.');a.push(...r.filter(v=>registroEditorial(v,briefing)));if(r.length<100)break;if(off===9900)throw Error('Histórico editorial excedeu a consulta.');}rows=a;carregado=true;
@@ -43,6 +43,7 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
  const request=async(op,id='',extra={})=>{checar();if(!plano)throw Error('Planejamento não aprovado.');const r=await ia({acao:'post',campanha:briefing.conteudo.campanha_id,revisao:briefing.revisao,briefing_id:briefing.id,roteiro_canal:'post',roteiro_etapa:'criar',objetivo:'Produção editorial da campanha',editorial_operacao:op,post_id:id,plano_id:plano.id,...extra});checar();const c=r?.conteudo;if(Number(r?.revisao)!==Number(briefing.revisao)||!registroEditorial({tipo:'post',revisao:r.revisao,conteudo:c},briefing,plano.id)||c.post_id!==id)throw Error('Resposta não corresponde ao planejamento.');return c;};
  const status=e('p','','es-status');status.setAttribute('role','status');
  const run=async fn=>{if(busy||!ativo())return;busy=true;root.querySelectorAll('button,input,textarea,select').forEach(n=>n.disabled=true);status.textContent='Processando…';try{await fn();if(ativo())await query();}catch(err){info=err?.message||'Falha na operação editorial.';if(ativo())try{await query();}catch{}}finally{busy=false;if(ativo())render();}};
+ const entregar=async(blob,nome)=>{const r=await arquivosLocais?.salvar(5,nome,blob);if(!r?.ok){if(!valido())throw Error('Sessão alterada.');baixar(blob,nome);}};
  const action=(t,fn,disabled=false,help)=>{const x=b(t,()=>run(fn),help);x.disabled=!!disabled;return x;};
  const go=(t,id)=>b(t,()=>navegar(id),'Abre a etapa necessária.','btn ghost');
  const note=(p,t,id)=>p.append(e('p',t),go('Ir para '+({planejar:'planejamento',pesquisar:'conferência de fontes',criar:'primeiro post',revisar:'revisão do exemplo',escala:'geração dos demais',imagens:'imagens',publicar:'publicação'}[id]||id),id));
@@ -102,7 +103,7 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
   const exibir=blob=>{pv.replaceChildren();const im=e('img');im.alt='Prévia do '+id;im.style.maxWidth='240px';im.style.width='100%';im.style.height='auto';const u=URL.createObjectURL(blob);im.src=u;im.addEventListener('load',()=>URL.revokeObjectURL(u),{once:true});im.addEventListener('error',()=>URL.revokeObjectURL(u),{once:true});pv.append(im);};
   d.append(b('Visualizar imagem '+id,async()=>{try{const blob=await lerImagem(r);previas.set(r.id,blob);exibir(blob);if(aprovar)aprovar.disabled=false;}catch(err){pv.textContent=err.message;}},'Verifica integridade e apresenta o recorte final.','btn ghost'));
   let aprovar=null;if(r.estado==='rascunho'){aprovar=action('Aprovar imagem '+id,async()=>{if(!previas.has(r.id))throw Error('Abra a prévia antes de aprovar.');if(!confirm('Confirma a composição, identidade e ausência de alegações visuais indevidas?'))return;await lerImagem(r);await insert(r.conteudo,r);info='Imagem aprovada.';},true);d.append(aprovar);}
-  if(r.estado==='aprovado')d.append(action('Baixar imagem '+id,async()=>baixar(await lerImagem(r),id+'.'+(p.formato==='jpeg'?'jpg':'png'))));
+  if(r.estado==='aprovado')d.append(action('Baixar imagem '+id,async()=>entregar(await lerImagem(r),id+'.'+(p.formato==='jpeg'?'jpg':'png'))));
  }
  function painelPublicacao(dest,a){
   const id=a.conteudo.post_id,d=card(id+' · '+a.conteudo.titulo),im=imgRec(a),pub=publicacao(a),liberado=!p.imagem_obrigatoria||!!im;dest.append(d);
@@ -110,8 +111,8 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
   d.append(e('p',liberado?'Texto e requisitos de publicação conferidos.':'Falta imagem aprovada.'),ld,lp,lu);
   const dataOk=x=>!x||(/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x);
   d.append(action('Registrar calendário '+id,async()=>{if(!liberado||!dataOk(date.value)||!dataOk(real.value)||!date.value&&!real.value)throw Error('Informe uma data válida.');if(real.value){let u;try{u=new URL(url.value);}catch{}if(!u||u.protocol!=='https:'||real.value>new Date().toISOString().slice(0,10)||!confirm('Confirma a publicação externa já realizada?'))throw Error('Informe URL HTTPS e data efetiva confirmada.');}else if(url.value)throw Error('URL publicada exige data efetiva.');await insert(regraBase('publicacao',{titulo:'Calendário '+id,post_id:id,post_registro_id:a.id,imagem_id:im?.id||null,data_planejada:date.value,data_publicada:real.value,url:url.value}));info='Calendário salvo. Nada foi publicado pelo IaD.';},!liberado));
-  d.append(action('Baixar texto '+id,async()=>baixar(new Blob([a.conteudo.texto],{type:'text/plain;charset=utf-8'}),id+'.txt'),!liberado));
-  if(im)d.append(action('Baixar imagem '+id,async()=>baixar(await lerImagem(im),id+'.'+(p.formato==='jpeg'?'jpg':'png'))));
+  d.append(action('Baixar texto '+id,async()=>entregar(new Blob([a.conteudo.texto],{type:'text/plain;charset=utf-8'}),id+'.txt'),!liberado));
+  if(im)d.append(action('Baixar imagem '+id,async()=>entregar(await lerImagem(im),id+'.'+(p.formato==='jpeg'?'jpg':'png'))));
  }
  function painelMetricas(dest,a){
   const id=a.conteudo.post_id,pub=publicacao(a);if(!pub?.conteudo.data_publicada)return;
@@ -140,7 +141,7 @@ export async function montarPosts({root,usuario,briefing,oficial,etapa,nuvem,ia,
    if(!ids.length){note(root,'Ainda não há posts aprovados.','revisar');return;}
    for(const id of ids)painelPublicacao(root,approved(id));
    const aptos=ids.map(approved).filter(a=>!p.imagem_obrigatoria||imgRec(a));
-   root.append(action('Baixar calendário CSV',async()=>{const linhas=[['post','tema','texto','data_planejada','data_publicada','url','imagem_aprovada'],...aptos.map(a=>{const pub=publicacao(a)?.conteudo;return [a.conteudo.post_id,a.conteudo.titulo,a.conteudo.texto,pub?.data_planejada,pub?.data_publicada,pub?.url,!!imgRec(a)];})];baixar(new Blob(['\ufeff'+linhas.map(l=>l.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'calendario-editorial.csv');},!aptos.length));return;
+   root.append(action('Baixar calendário CSV',async()=>{const linhas=[['post','tema','texto','data_planejada','data_publicada','url','imagem_aprovada'],...aptos.map(a=>{const pub=publicacao(a)?.conteudo;return [a.conteudo.post_id,a.conteudo.titulo,a.conteudo.texto,pub?.data_planejada,pub?.data_publicada,pub?.url,!!imgRec(a)];})];await entregar(new Blob(['\ufeff'+linhas.map(l=>l.map(csvCell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'calendario-editorial.csv');},!aptos.length));return;
   }
   if(etapa==='medir'){
    const publicados=ids.map(approved).filter(a=>publicacao(a)?.conteudo.data_publicada);if(!publicados.length){note(root,'Registre publicações reais antes de medir resultados.','publicar');return;}
