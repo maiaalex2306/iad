@@ -312,9 +312,9 @@ assert.equal(await lote.getByRole('button',{name:'Classificar leads A–F',exact
 await go('abc');await lote.getByRole('button',{name:'Classificar leads A–F',exact:true}).click();
 await lote.getByRole('heading',{name:'Classe A · 2',exact:true}).waitFor();await lote.getByRole('heading',{name:'Classe B · 2',exact:true}).waitFor();await lote.getByRole('heading',{name:'Classe C · 2',exact:true}).waitFor();
 await lote.getByRole('button',{name:'Aprovar base A/B/C',exact:true}).click();await lote.getByText('Base elegível aprovada pelo gestor.',{exact:true}).waitFor();
-await go('mensagens');assert.equal(await lote.getByRole('button',{name:'Gerar mensagens pendentes',exact:true}).isEnabled(),false);
+await go('mensagens');assert.equal(await lote.getByRole('button',{name:'Gerar mensagens pendentes',exact:true}).count(),0);
 await lote.getByRole('button',{name:'Gerar 5 exemplos',exact:true}).click();await lote.getByText('5 de 5 exemplos gerados. Revise os textos e aprove a amostra.',{exact:true}).waitFor();assert.equal(await lote.getByLabel('Mensagem MSG-01',{exact:true}).count(),5);assert.equal(await lote.getByText('Prompt efetivamente enviado à IA (sete mensagens em conjunto)',{exact:true}).count(),5);await lote.getByText('Prompt efetivamente enviado à IA (sete mensagens em conjunto)',{exact:true}).first().click();assert.ok(await lote.getByText('Prompt sintético de QA',{exact:true}).first().isVisible());
-assert.equal(await lote.getByRole('button',{name:'Gerar mensagens pendentes',exact:true}).isEnabled(),false);
+assert.equal(await lote.getByRole('button',{name:'Gerar mensagens pendentes',exact:true}).count(),0);
 assert.equal(await lote.getByRole('button',{name:'Confirmar LIKE sem interação',exact:true}).count(),0);
 await lote.getByRole('button',{name:'Aprovar amostra',exact:true}).click();await lote.getByText('Amostra aprovada — geração em massa liberada.',{exact:true}).waitFor();
 const first=await p.evaluate(()=>qaLoteChamadas.filter(x=>x.acao==='mensagens_lote').flatMap(x=>x.ids));assert.equal(new Set(first).size,5);
