@@ -181,7 +181,9 @@ test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evi
  assert.equal(construirDecisaoMupac({...i,ep:[]},l,p).motivo,'EVIDENCIA_DIMENSAO');assert.equal(construirDecisaoMupac({...i,ec:['c999']},l,p).motivo,'REFERENCIA_INVALIDA');
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'I',xt:'Redes de ensino'},l,p).motivo,'EXCLUSAO_SEM_CRITERIO');
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',f:'BAIXA'},l,p).motivo,'EXCLUSAO_SEM_CRITERIO');
- assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar'},l,p).item.classe,'F');
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c1']},l,p).motivo,'EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA');
+ const cliente={...l,dados_conta:'setor: Educação\nrelacionamento: Cliente atual'};
+ assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c3']},cliente,p).item.classe,'F');
  assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'E');
  assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'E');
 });
