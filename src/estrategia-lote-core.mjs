@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -142,7 +142,17 @@ export function separarMensagensParciais(batch,r,header=[]){
  if(batch.length!==1)throw Error('A geração editorial requer um profissional por chamada.');
  const itens=r?.conteudo?.itens,falhas=r?.falhas??[],lead=batch[0];
  if(!Array.isArray(itens)||!Array.isArray(falhas)||itens.length+falhas.length!==1)throw Error('Resposta editorial não conciliada.');
- if(falhas.length){const f=falhas[0];if(f.id!==lead.id||typeof f.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(f.motivo))throw Error('Falha editorial não conciliada.');return {validos:[],recuperar:[{row:lead,motivo:f.motivo}]};}
+ if(falhas.length){
+  const f=falhas[0];if(f.id!==lead.id||typeof f.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(f.motivo))throw Error('Falha editorial não conciliada.');
+  let parcial=null,problemas=[];
+  if(f.mensagens!==undefined){
+   if(!mensagensLoteValidas(f.mensagens,true))throw Error('Checkpoint editorial inválido.');
+   const l=entradaLead(lead,'mensagens_lote',header),p=prepararReparoEditorial(l,f.mensagens);
+   if(!p.gerar.length)throw Error('Checkpoint editorial não conciliado.');
+   parcial=p.mensagens;problemas=Array.isArray(f.problemas)?f.problemas.filter(x=>MSG_IDS.includes(x?.id)&&Array.isArray(x.erros)).map(x=>({id:x.id,erros:x.erros.filter(v=>typeof v==='string').map(v=>v.slice(0,150)).slice(0,8)})):[];
+  }
+  return {validos:[],recuperar:[{row:lead,motivo:f.motivo}],parcial,problemas};
+ }
  if(itens[0]?.id!==lead.id)throw Error('Identidade editorial divergente.');
  try{return {validos:aplicarLote('mensagens_lote',batch,r.conteudo,header),recuperar:[]};}catch{return {validos:[],recuperar:[{row:lead,motivo:'VALIDACAO_LOCAL'}]};}
 }
