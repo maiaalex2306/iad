@@ -7651,8 +7651,7 @@
             const progresso=t=>{const p=gravando.querySelector('p');if(p)p.textContent=t;};
             processarLoteLH(escolhasLH,origemRevisao,progresso).then(function(r){
               gravando.close();gravando.remove();
-              alert('Resultado da importação LH (recibos do servidor):\n'+(r.importados-r.nutridos)+' no Pipeline; '+r.nutridos+' na Nutrição.\n'+r.jaConcluidos+' já gravado(s); '+r.pendentes+' sem prova confirmada.\n'+r.ids.length+' entrega(s) com baixa confirmada; '+r.baixaPendente+' com baixa pendente.'+(r.erros.length?'\n'+r.erros.join('\n'):''));
-              location.hash='#/pipeline';render();
+              location.hash='#/pipeline';render();mostrarResultadoLH(r,origemRevisao);
             }).catch(function(e){gravando.close();gravando.remove();alert('Conclusão da importação ainda não confirmada; entregas preservadas: '+e.message);render();});
             if(!feitos.length)return;
           }
@@ -8485,18 +8484,18 @@
       avisar('Reservando '+grupos.length+' contato(s) no servidor…');
       const reservados=await N.reservarImportacaoLH(origem.tenant,token,grupos);
       if(!escopo()||!Array.isArray(reservados)||reservados.length!==grupos.length)throw Error('Reserva não confirmada.');
-      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,baixaPendente:0,erros:[],ids:[]},conclusoes=[],ja=[];
+      const r={importados:0,nutridos:0,jaConcluidos:0,pendentes:0,baixaPendente:0,erros:[],ids:[],detalhes:[]},conclusoes=[],ja=[],resultadosLocais=new Map();
       const temReserva=reservados.some(function(a){return a.estado==='reservado';});
       if(importar&&temReserva){if(N.haMudancas())await aguardarGravacaoLH(origem);await N.puxar();if(!escopo())throw Error('Sessão ou empresa mudou.');}
       let numero=0;
       for(const a of reservados){
         avisar('Preparando registro '+(++numero)+' de '+reservados.length+'…');
         const g=grupos[a.i],x=escolhas[a.i];if(!g||!x)throw Error('Reserva inconsistente.');
-        if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;continue;}
-        if(a.estado!=='reservado'){r.pendentes++;r.erros.push('Entrega ocupada ou identidade exige revisão.');continue;}
+        if(a.estado==='concluido'){ja.push(...g.ids);r.jaConcluidos++;r.detalhes.push({nome:x.lead.nome||'',empresa:x.lead.empresa||'',entregas:g.ids.length,estado:'anterior'});continue;}
+        if(a.estado!=='reservado'){r.pendentes++;r.erros.push('Entrega ocupada ou identidade exige revisão.');r.detalhes.push({nome:x.lead.nome||'',empresa:x.lead.empresa||'',entregas:g.ids.length,estado:'pendente',motivo:'Entrega ocupada ou identidade exige revisão.'});continue;}
         if(!escopo())throw Error('Sessão ou empresa mudou.');
         try{
-          if(x.destino==='excluido'){Store.descartarLead(x.lead,x.motivo||'Excluído na importação');conclusoes.push(Object.assign({},g,{destino:'excluido'}));continue;}
+          if(x.destino==='excluido'){Store.descartarLead(x.lead,x.motivo||'Excluído na importação');conclusoes.push(Object.assign({},g,{destino:'excluido'}));resultadosLocais.set(g.i,{nome:x.lead.nome||'',empresa:x.lead.empresa||'',entregas:g.ids.length,estado:'excluido'});continue;}
           if(a.refs){
             const conta=Store.conta(a.refs.conta),contato=Store.contato(a.refs.contato),op=Store.oportunidade(a.refs.op);
             if(!conta||!contato||!op||conta.tenantId!==origem.tenant||contato.contaId!==conta.id||op.contaId!==conta.id||!Store.visivel(conta,true)||!Store.visivel(contato,true)||!Store.visivel(op,true))throw Error('Registro anterior não visível; revisão necessária.');
@@ -8508,7 +8507,8 @@
           const comprovado=eventos.some(function(e){const q=e.lhRecibo;return q&&q.key===recibo.key&&q.tokenHash===recibo.tokenHash&&q.contato===recibo.contato&&Array.isArray(q.ids)&&recibo.ids.every(function(id){return q.ids.includes(id);})&&q.tarefa===recibo.tarefa;});
           if(!comprovado)Store.atualizarOportunidade(v.op.id,{eventos:[{id:Store.uid('evt'),tipo:'sistema',titulo:'Importação Linked Helper — recibo de persistência',data:Store.hoje(),contatoId:v.contatoId,lhRecibo:recibo},...eventos]});
           conclusoes.push(Object.assign({},g,{destino:'importado',conta:v.contaId,contato:v.contatoId,op:v.op.id,tarefa:v.tarefaId||'',nutricao:v.nutricao}));
-        }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);}
+          resultadosLocais.set(g.i,{nome:x.lead.nome||'',empresa:Store.conta(v.contaId)?.nome||x.lead.empresa||'',entregas:g.ids.length,estado:'importado',op:v.op.id,conta:v.contaId,contato:v.contatoId,titulo:v.op.titulo||'',novo:!!v.novo,contatoNovo:!!v.contatoNovo,nutricao:!!v.nutricao,tarefa:v.tarefaId||''});
+        }catch(e){r.pendentes++;r.erros.push('Uma entrega ficou preservada para revisão: '+e.message);r.detalhes.push({nome:x.lead.nome||'',empresa:x.lead.empresa||'',entregas:g.ids.length,estado:'pendente',motivo:e.message});}
       }
       if(conclusoes.length){
         if(!escopo())throw Error('Sessão ou empresa mudou.');
@@ -8516,7 +8516,7 @@
         const fim=await confirmarRecibosLoteLH(N,origem,token,conclusoes,escopo,avisar);
         if(!escopo()||!Array.isArray(fim))throw Error('Recibo de gravação não confirmado.');
         const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
-        for(const x of conclusoes){if(ok.has(x.i)){ja.push(...x.ids);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');}}
+        for(const x of conclusoes){const detalhe=resultadosLocais.get(x.i);if(ok.has(x.i)){ja.push(...x.ids);if(detalhe)r.detalhes.push(detalhe);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');if(detalhe)r.detalhes.push({nome:detalhe.nome,empresa:detalhe.empresa,entregas:detalhe.entregas,estado:'pendente',motivo:'Recibo sem prova de gravação.'});}}
       }
       const ids=Array.from(new Set(ja));if(ids.length){
         if(!escopo())throw Error('Sessão ou empresa mudou.');
@@ -8530,6 +8530,52 @@
       }
       return r;
     });
+  }
+
+  // A apresentação distingue pessoa, negociação e entrega, sem alterar os recibos.
+  function resumoResultadoLH(r){
+    const importados=r.detalhes.filter(d=>d.estado==='importado');
+    const novas=new Set(importados.filter(d=>d.novo).map(d=>d.op));
+    const atualizadas=new Set(importados.filter(d=>!novas.has(d.op)).map(d=>d.op));
+    const contatosNovos=new Set(importados.filter(d=>d.contatoNovo).map(d=>d.contato));
+    const contatosExistentes=new Set(importados.filter(d=>!contatosNovos.has(d.contato)).map(d=>d.contato));
+    return {novas:novas.size,atualizadas:atualizadas.size,contatosNovos:contatosNovos.size,contatosExistentes:contatosExistentes.size,entregasGravadas:r.detalhes.filter(d=>d.estado!=='pendente').reduce((n,d)=>n+d.entregas,0),entregasPendentes:r.detalhes.filter(d=>d.estado==='pendente').reduce((n,d)=>n+d.entregas,0),tarefas:new Set(importados.map(d=>d.tarefa).filter(Boolean)).size};
+  }
+  function mostrarResultadoLH(r,origem){
+    const escopo=()=>global.IADIntegracoes.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;
+    if(!escopo())return;
+    const resumo=resumoResultadoLH(r),dlg=document.createElement('dialog');dlg.className='revisao-ia';
+    const corpo=document.createElement('div');corpo.className='corpo';dlg.append(corpo);
+    const el=(tag,txt,classe)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(classe)n.className=classe;return n;};
+    corpo.append(el('h2',resumo.entregasPendentes||r.baixaPendente?'Importação com pendências':'Importação concluída'));
+    corpo.append(el('p',resumo.entregasGravadas+' entrega(s) com gravação comprovada · '+r.ids.length+' com baixa confirmada na ponte.'));
+    const grade=el('div');grade.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0;';
+    for(const [titulo,valor] of [['Novas oportunidades',resumo.novas],['Oportunidades atualizadas',resumo.atualizadas],['Contatos novos',resumo.contatosNovos],['Contatos existentes',resumo.contatosExistentes],['Contatos no Pipeline',r.importados-r.nutridos],['Contatos na Nutrição',r.nutridos],['Tarefas vinculadas',resumo.tarefas],['Entregas pendentes',resumo.entregasPendentes]]){
+      const item=el('div');item.style.cssText='border:1px solid var(--line);border-radius:8px;padding:10px;';item.append(el('div',titulo,'small muted'),el('strong',valor));grade.append(item);
+    }
+    corpo.append(grade);
+    if(r.baixaPendente)corpo.append(el('p',r.baixaPendente+' entrega(s) gravadas, mas com baixa pendente. Na próxima consulta, o IaD tentará somente confirmar a baixa, sem nova análise.'));
+    if(r.jaConcluidos)corpo.append(el('p',r.jaConcluidos+' contato(s) já gravados anteriormente, sem nova importação.'));
+    corpo.append(el('h3','Contatos e destinos'));
+    const lista=el('div');lista.style.cssText='display:grid;gap:10px;max-height:45vh;overflow:auto;padding:2px;';
+    const fechar=()=>{dlg.close();dlg.remove();};
+    for(const d of r.detalhes){
+      const item=el('div');item.style.cssText='border-bottom:1px solid var(--line);padding:8px 0;';
+      item.append(el('strong',(d.nome||'Contato sem nome')+' · '+(d.empresa||'Empresa não informada')));
+      const status=d.estado==='importado'?((d.novo?'Nova oportunidade':'Oportunidade atualizada')+' · '+(d.nutricao?'Nutrição':'Pipeline')+' · '+(d.contatoNovo?'Contato novo':'Contato existente')):d.estado==='anterior'?'Já gravado anteriormente':d.estado==='excluido'?'Exclusão confirmada':'Aguardando confirmação: '+(d.motivo||'');
+      item.append(el('p',status+' · '+d.entregas+' entrega(s)','small muted'));
+      if(d.estado==='importado'){
+        if(d.titulo)item.append(el('p',d.titulo,'small'));
+        const botao=el('button','Abrir oportunidade','btn ghost');botao.type='button';
+        botao.addEventListener('click',()=>{if(!escopo())return fechar();const op=Store.oportunidade(d.op);if(!op||!Store.visivel(op,true)){item.append(el('p','Oportunidade indisponível na carteira atual.','small muted'));return;}fechar();location.hash='#/op/'+d.op;render();});
+        item.append(botao);
+      }
+      lista.append(item);
+    }
+    corpo.append(lista);
+    if(r.erros.length){const detalhe=el('details');detalhe.append(el('summary','Detalhes das pendências'));r.erros.forEach(erro=>detalhe.append(el('p',erro,'small muted')));corpo.append(detalhe);}
+    const rodape=el('div',undefined,'rodape'),ok=el('button','Concluir','btn');ok.type='button';ok.addEventListener('click',fechar);rodape.append(ok);dlg.append(rodape);
+    dlg.addEventListener('cancel',e=>{e.preventDefault();fechar();});document.body.append(dlg);dlg.showModal();
   }
 
   function confirmarBaixaLH(ids){
