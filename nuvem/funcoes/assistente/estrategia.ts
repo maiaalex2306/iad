@@ -208,7 +208,7 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
   const gerar=base.gerar.slice(0,limite),motivos=problemasReparoEditorial(pedido.problemas_editoriais,gerar);
   // Briefing e regras aprovados inteiros, sem repetir o prompt geral de classificação.
   const fixo=JSON.stringify({referencia:{briefing:a.id,revisao:oficial.revisao},contexto:ctx}).slice(0,-1);
-  const input=fixo+','+JSON.stringify({lead:l,gerar,problemas:gerar.map(id=>motivos.find(p=>p.id===id)||base.problemas.find(p=>p.id===id)),mensagens_preservadas:base.mensagens.filter((m:any)=>m.estado==='rascunho').map((m:any)=>({id:m.id,texto:m.texto})),...(exemplos.length?{exemplos_revisados:exemplos}:{})}).slice(1);
+  const input=fixo+','+JSON.stringify({lead:l,gerar,problemas:gerar.map(id=>motivos.find((p:{id:string})=>p.id===id)||base.problemas.find((p:{id:string})=>p.id===id)),mensagens_preservadas:base.mensagens.filter((m:any)=>m.estado==='rascunho').map((m:any)=>({id:m.id,texto:m.texto})),...(exemplos.length?{exemplos_revisados:exemplos}:{})}).slice(1);
   if(input.length>180000)return responder({erro:'Contexto excede o limite.'},400);
   const instrucao=PROMPT_EDITORIAL_COMPACTO;
   const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[];cachePrefixo?:number}={fila,uso:[],...(pedido.cache_prompt===true?{cachePrefixo:fixo.length}:{})};
