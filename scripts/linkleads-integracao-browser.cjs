@@ -1,7 +1,7 @@
 /* LinkLeads × IaD CRM — E2E em Chromium real com dados sintéticos, sem Supabase,
    sem LinkedIn e sem ponte real (a ponte é simulada por rota do Playwright).
    Cobre: menu "LinkLeads" abrindo o app por linkleads:// (uma vez por entrada),
-   aviso quando o app não abre, botão LinkLeads no Pipeline importando só o que
+   aviso quando o app não abre, botão Importar LinkLeads na Gestão Comercial importando só o que
    é do LinkLeads, com origem, fonte e papel confirmado, e dando baixa só nele. */
 'use strict';
 const fs=require('node:fs'),http=require('node:http'),path=require('node:path');
@@ -91,10 +91,13 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
   await page.getByRole('button',{name:'Abrir o LinkLeads'}).click();
   assert.equal((await page.evaluate(()=>window.__protocolos)).length,3,'o botão abre sempre');
 
-  // 2. Pipeline: dois botões, cada um com o que é seu
+  // 2. Pipeline sem botões de integração; Gestão Comercial preserva os canais.
   await page.evaluate(()=>window.App.ir('#/pipeline'));
-  await page.getByRole('button',{name:'Importar LH',exact:true}).waitFor({timeout:10000});
-  await page.getByRole('button',{name:'LinkLeads',exact:true}).click();
+  await page.getByRole('button',{name:'+ Oportunidade',exact:true}).waitFor({timeout:10000});
+  for(const nome of ['Importar LH','LinkLeads','Recebimentos LH'])assert.equal(await page.getByRole('button',{name:nome,exact:true}).count(),0,'Pipeline sem '+nome);
+  await page.locator('nav.tabs a[href="#/gestao-comercial"]').click();
+  await page.getByRole('button',{name:'Buscar e revisar respostas',exact:true}).waitFor({timeout:10000});
+  await page.getByRole('button',{name:'Importar LinkLeads',exact:true}).click();
   const dlg=page.locator('dialog[open]').filter({hasText:'Importar do LinkLeads'});
   await dlg.waitFor({timeout:20000});
   const texto=await dlg.textContent();
@@ -118,8 +121,8 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
   assert.deepEqual(baixas,['ll-1'],'baixa só no item do LinkLeads; o do Linked Helper fica na ponte');
 
   if(process.env.SHOT_DIR){await page.keyboard.press('Escape').catch(()=>{});await page.screenshot({path:path.join(process.env.SHOT_DIR,'iad-pipeline-botoes.png'),clip:{x:0,y:0,width:1440,height:300}});}
-  // 3. Importar LH continua igual e só com o que é do Linked Helper
-  await page.getByRole('button',{name:'Importar LH',exact:true}).click();
+  // 3. A central mantém o fluxo LH independente do LinkLeads
+  await page.getByRole('button',{name:'Buscar e revisar respostas',exact:true}).click();
   const dlh=page.locator('dialog[open]').filter({hasText:'Importar do Linked Helper'});
   await dlh.waitFor({timeout:20000});
   const tlh=await dlh.textContent();
@@ -131,7 +134,7 @@ const ll={id:'ll-1',recebidoEm:'2026-11-08T11:00:00Z',dados:{full_name:'Ana Silv
   assert.equal(await page.evaluate(()=>window.IADStore.obter().oportunidades.length),1);
   // Replay de entrega já persistida: só baixa o recibo comprovado, sem IA nem novo registro.
   await page.evaluate(()=>{window.IADNuvem.reconciliarEntregasLH=async()=>['lh-1'];window.__iaReentrega=0;window.IADIA.classificarSegmentos=async()=>{window.__iaReentrega++;return {mapa:{},motivo:''};};});
-  await page.getByRole('button',{name:'Importar LH',exact:true}).click();
+  await page.getByRole('button',{name:'Buscar e revisar respostas',exact:true}).click();
   await page.waitForFunction(()=>document.querySelectorAll('dialog[open]').length===0,null,{timeout:10000});
   assert.deepEqual(baixas,['ll-1','lh-1']);
   assert.equal(await page.evaluate(()=>window.__iaReentrega),0);
