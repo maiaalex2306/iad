@@ -271,6 +271,41 @@ export function qualidadeGlobal(rows){
  const repeticoes=grupos(exatos),templates=grupos(modelos);
  return {total,repeticoes,templates,assinatura:JSON.stringify({repeticoes,templates})};
 }
+// Apenas problemas objetivos ou semânticos, nunca avisos de tamanho visual.
+export function planoQualidadeAutomatica(rows,amostraIds=[]){
+ const base=rows.filter(r=>r.baseAprovada&&elegivel(r)&&sequenciaCompleta(r)),porId=new Map(base.map(r=>[r.id,r])),alvos=new Map();
+ const alvo=r=>{if(!alvos.has(r.id))alvos.set(r.id,{id:r.id,campos:new Map(),semCodigo:false});return alvos.get(r.id);};
+ const incluir=(r,id,motivo)=>{const m=r?.mensagens?.find(x=>x.id===id&&x.estado==='rascunho');if(!m)return;const a=alvo(r),erros=a.campos.get(id)||[];if(!erros.includes(motivo))erros.push(motivo);a.campos.set(id,erros);};
+ for(const r of base){
+  if(r.auditoria?.estado==='revisar'){const ps=r.auditoria.problemas||[];if(!ps.length)alvo(r).semCodigo=true;for(const p of ps){const ids=MSG_IDS.filter(id=>String(p).includes(id));if(!ids.length)alvo(r).semCodigo=true;for(const id of ids)incluir(r,id,'Auditoria comercial: '+String(p).slice(0,700));}}
+  for(const m of r.mensagens)for(const p of problemasRedacaoMensagem(r,m))incluir(r,m.id,p);
+ }
+ const q=qualidadeGlobal(base);
+ // Um modelo semelhante pode ser pertinente a profissionais da mesma conta
+ // e função. Textos exatamente iguais, ou modelos em contextos distintos,
+ // requerem diversificação. Não invente fatos para produzir variações.
+ const contexto=r=>JSON.stringify([r.empresa,r.cargo,r.classificacao?.classe].map(x=>normalizarMensagem(String(x||''))));
+ for(const [exato,grupos] of [[true,q.repeticoes],[false,q.templates]])for(const g of grupos){
+  const rs=g.ids.map(id=>porId.get(id)).filter(Boolean);
+  if(!exato&&new Set(rs.map(contexto)).size===1&&rs.every(r=>r.auditoria?.estado==='apto'))continue;
+  rs.sort((a,b)=>Number(!!alvos.get(a.id)?.campos.has(g.codigo))-Number(!!alvos.get(b.id)?.campos.has(g.codigo))||Number(amostraIds.includes(b.id))-Number(amostraIds.includes(a.id))||Number(b.auditoria?.estado==='apto')-Number(a.auditoria?.estado==='apto')||Number(a.id)-Number(b.id));
+  for(const r of rs.slice(1))incluir(r,g.codigo,'Diversidade contextual: diferencie a abordagem do texto anterior usando atribuições, indicadores e contexto reais; preserve a finalidade da etapa.');
+ }
+ return [...alvos.values()].map(a=>({id:a.id,semCodigo:a.semCodigo,problemas:[...a.campos].map(([id,erros])=>({id,erros:[...erros.slice(0,6),'Texto anterior: '+porId.get(a.id).mensagens.find(m=>m.id===id).texto.slice(0,420)]}))}));
+}
+export function mesclarQualidadeAutomatica(r,novas,ids){
+ if(!mensagensLoteValidas(novas,true)||!ids.length||ids.some(id=>!MSG_IDS.includes(id)))throw Error('Correção editorial inválida.');
+ const mensagens=r.mensagens.map(m=>ids.includes(m.id)?novas.find(x=>x.id===m.id):m);
+ if(!sequenciaCompleta({...r,mensagens})||mensagens.some(m=>problemasRedacaoMensagem(r,m).length))throw Error('Correção não atende às regras de redação.');
+ return {...r,mensagens,auditoria:null,aprovacao:null};
+}
+export function estadoCentralUnificada(rows,meta={}){
+ const m=indicadoresLote(rows),o=painelOperacional(rows,meta),elegiveis=m.A+m.B+m.C;
+ const plano=o.base&&o.completos===o.base&&o.auditados===o.base?planoQualidadeAutomatica(rows,meta.amostra?.ids||[]):[];
+ const apto=o.base>0&&o.completos===o.base&&o.auditados===o.base&&o.aptos===o.base&&!plano.length;
+ const proxima=!rows.length?'importar':!meta.importacao&&!rows.some(r=>r.classificacao)?'conferir':m.semClassificacao?'classificar':!elegiveis?'sem_publico':m.base<elegiveis?'publico':!o.amostra?(assinaturaAmostra(rows,meta.amostra?.ids)?'aprovar_amostra':'amostra'):o.faltam?'preparar':!apto?'qualidade':o.aprovados!==o.base||!meta.producao||!o.globalOK?'aprovar':'exportar';
+ return {m,o,plano,apto,proxima,elegiveis};
+}
 export function qualidadeRevisada(q,revisao){return !q.repeticoes.length&&!q.templates.length||!!(revisao?.motivo?.trim()&&revisao.assinatura===q.assinatura);}
 export function coorteExportada(meta,rows,tipo,hash,autor,data=new Date().toISOString()){
  if(!/^[a-f0-9]{64}$/.test(hash)||!['auditoria','lh'].includes(tipo)||!autor)throw Error('Identificação de exportação inválida.');
@@ -309,7 +344,12 @@ export function assinaturaAmostra(rows,ids){
 }
 export function amostraAprovada(rows,amostra){
  const assinatura=assinaturaAmostra(rows,amostra?.ids);
- return !!(assinatura&&amostra?.aprovacao?.autor&&amostra.aprovacao.assinatura===assinatura);
+ if(!assinatura||!amostra?.aprovacao?.autor)return false;
+ if(amostra.aprovacao.assinatura===assinatura)return true;
+ // Reparos automáticos somente depois de reauditoria apta; a assinatura
+ // humana original é preservada e edições manuais continuam a invalidá-la.
+ const originais=rows.map(r=>{const a=r.reparoAmostra;return amostra.ids.includes(r.id)&&a&&r.auditoria?.estado==='apto'&&JSON.stringify(r.mensagens)===a.atual&&mensagensLoteValidas(a.original,true)?{...r,mensagens:a.original}:r;});
+ return assinaturaAmostra(originais,amostra.ids)===amostra.aprovacao.assinatura;
 }
 export function diagnosticoImportacao(meta,rows){
  const campos=['nome','empresa','cargo','localizacao','setor','porte'];
@@ -369,4 +409,29 @@ export function respostasConferidas(retorno){
  const porClasse={A:{positiva:0,neutra:0,negativa:0},B:{positiva:0,neutra:0,negativa:0},C:{positiva:0,neutra:0,negativa:0}},totais={positiva:0,neutra:0,negativa:0},vistos=new Set();
  for(const r of retorno?.resultados||[]){if(vistos.has(r.id)||!r.campos.some(c=>/^repliedmessage\d+text$/.test(normalizeHeader(c.campo))&&c.valor?.trim()))continue;vistos.add(r.id);const k=retorno.revisaoRespostas?.[r.id]?.classe;if(Object.hasOwn(totais,k)){totais[k]++;if(Object.hasOwn(porClasse,r.classe))porClasse[r.classe][k]++;}}
  return {perfisComTexto:vistos.size,totais,porClasse,pendentes:vistos.size-Object.values(totais).reduce((a,b)=>a+b,0)};
+}
+
+/* XLSX nativo, sem CDN, macros, fórmulas ou dependência de IA.
+   Strings inline e ZIP armazenado (OOXML), com CRC-32 e estilos de leitura. */
+export function exportarABCExcel(meta,rows){
+ const selecionados=rows.filter(r=>r.baseAprovada&&elegivel(r));
+ if(!selecionados.length||selecionados.some(r=>!r.aprovacao||!prontoParaProducao(r)))throw Error('A planilha comercial exige todos os leads selecionados aptos e aprovados.');
+ const headers=['Primeiro nome','Nome completo','Empresa','Cargo','Localização','Segmento','LinkedIn','E-mail','Telefone','Classe','Justificativa','Fit conta','Fit persona','Persona','Resumo estratégico','Hipótese de abordagem',...MSG_IDS,'Qualidade','Situação','Condições de uso'];
+ const indice=aliases=>meta.header.findIndex(h=>aliases.includes(normalizeHeader(h)));
+ const email=indice(['email','emailaddress','workemail','businessmail','businessemail','personalemail']),fone=indice(['phone','phone1','phonenumber','telephone','telefone','mobile','mobilephone']);
+ const dados=[headers,...selecionados.map(r=>{const q=r.classificacao||{};return [primeiroNomeLead(r),r.nome,r.empresa,r.cargo,r.localizacao,r.setor,r.perfil,email<0?'':r.originais[email],fone<0?'':r.originais[fone],q.classe,q.justificativa,q.fit_conta,q.fit_persona,q.persona,r.contexto,q.hipotese_abordagem,...MSG_IDS.map(id=>r.mensagens.find(m=>m.id===id)?.texto||''),'Apta','Aprovado',r.mensagens.map(m=>m.id+': '+m.condicao).join('\n')];})];
+ const xml=s=>String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const col=i=>{let s='';for(i++;i;i=Math.floor((i-1)/26))s=String.fromCharCode(65+(i-1)%26)+s;return s;};
+ const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pre='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const largura=i=>i>=16&&i<=22?52:[10,14,15,25].includes(i)?44:i===6?45:i===1||i===2||i===3?30:20;
+ const sheet=pre+'<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane xSplit="4" ySplit="1" topLeftCell="E2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="17"/><cols>'+headers.map((_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+largura(i)+'" customWidth="1"/>').join('')+'</cols><sheetData>'+dados.map((r,j)=>'<row r="'+(j+1)+'" ht="'+(j===0?32:Math.min(409,Math.max(78,...r.map((x,i)=>String(x??'').split('\n').reduce((n,linha)=>n+Math.max(1,Math.ceil(linha.length/(largura(i)-4))),0)*16+12))))+'" customHeight="1">'+r.map((x,i)=>'<c r="'+col(i)+(j+1)+'" t="inlineStr" s="'+(j===0?1:2)+'"><is><t xml:space="preserve">'+xml(x)+'</t></is></c>').join('')+'</row>').join('')+'</sheetData><autoFilter ref="A1:'+col(headers.length-1)+dados.length+'"/></worksheet>';
+ const types=pre+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
+ const rels=a=>pre+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+a.map(([id,type,target])=>'<Relationship Id="'+id+'" Type="'+rel+'/'+type+'" Target="'+target+'"/>').join('')+'</Relationships>';
+ const estilos=pre+'<styleSheet xmlns="'+ns+'"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF4B1278"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+ const entradas={'[Content_Types].xml':types,'_rels/.rels':rels([['rId1','officeDocument','xl/workbook.xml']]),'xl/workbook.xml':pre+'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><bookViews><workbookView/></bookViews><sheets><sheet name="ABC - Mensagens" sheetId="1" r:id="rId1"/></sheets></workbook>','xl/_rels/workbook.xml.rels':rels([['rId1','worksheet','worksheets/sheet1.xml'],['rId2','styles','styles.xml']]),'xl/styles.xml':estilos,'xl/worksheets/sheet1.xml':sheet};
+ const enc=new TextEncoder(),crcTable=Array.from({length:256},(_,i)=>{for(let k=0;k<8;k++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i>>>0;}),crc=a=>{let n=0xffffffff;for(const x of a)n=crcTable[(n^x)&255]^(n>>>8);return (n^0xffffffff)>>>0;};
+ const partes=[],diretorio=[];let off=0,central=0;const buffer=n=>{const a=new Uint8Array(n);return [a,new DataView(a.buffer)];};
+ for(const [nome,conteudo] of Object.entries(entradas)){const n=enc.encode(nome),a=enc.encode(conteudo),hash=crc(a),[h,d]=buffer(30),[k,z]=buffer(46);d.setUint32(0,0x04034b50,true);d.setUint16(4,20,true);d.setUint32(14,hash,true);d.setUint32(18,a.length,true);d.setUint32(22,a.length,true);d.setUint16(26,n.length,true);z.setUint32(0,0x02014b50,true);z.setUint16(4,20,true);z.setUint16(6,20,true);z.setUint32(16,hash,true);z.setUint32(20,a.length,true);z.setUint32(24,a.length,true);z.setUint16(28,n.length,true);z.setUint32(42,off,true);partes.push(h,n,a);diretorio.push(k,n);off+=h.length+n.length+a.length;central+=k.length+n.length;}
+ const [end,d]=buffer(22),n=Object.keys(entradas).length;d.setUint32(0,0x06054b50,true);d.setUint16(8,n,true);d.setUint16(10,n,true);d.setUint32(12,central,true);d.setUint32(16,off,true);
+ const out=new Uint8Array(off+central+22);let pos=0;for(const a of [...partes,...diretorio,end]){out.set(a,pos);pos+=a.length;}return out;
 }
