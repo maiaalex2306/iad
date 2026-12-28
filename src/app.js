@@ -7652,6 +7652,7 @@
             const progresso=t=>{const p=gravando.querySelector('p');if(p)p.textContent=t;};
             processarLoteLH(escolhasLH,origemRevisao,progresso).then(function(r){
               gravando.close();gravando.remove();
+              if(global.IADIntegracoes.empresaAtual()!==origemRevisao.tenant||(Store.contexto().usuario||{}).id!==origemRevisao.usuario)return;
               location.hash='#/pipeline';render();mostrarResultadoLH(r,origemRevisao);
             }).catch(function(e){gravando.close();gravando.remove();alert('Conclusão da importação ainda não confirmada; entregas preservadas: '+e.message);render();});
             if(!feitos.length)return;
@@ -8519,7 +8520,7 @@
         const ok=new Set(fim.filter(function(x){return x.estado==='concluido';}).map(function(x){return x.i;}));
         for(const x of conclusoes){const detalhe=resultadosLocais.get(x.i);if(ok.has(x.i)){ja.push(...x.ids);if(detalhe)r.detalhes.push(detalhe);if(x.destino==='importado'){r.importados++;if(x.nutricao)r.nutridos++;}}else{r.pendentes++;r.erros.push('Recibo sem prova de gravação.');if(detalhe)r.detalhes.push({nome:detalhe.nome,empresa:detalhe.empresa,entregas:detalhe.entregas,estado:'pendente',motivo:'Recibo sem prova de gravação.'});}}
       }
-      const ids=Array.from(new Set(ja));if(ids.length){
+      const ids=Array.from(new Set(ja));r.gravadas=ids.length;if(ids.length){
         if(!escopo())throw Error('Sessão ou empresa mudou.');
         avisar('Gravação comprovada. Confirmando baixa de '+ids.length+' entrega(s) na ponte…');
         try{
@@ -8540,7 +8541,7 @@
     const atualizadas=new Set(importados.filter(d=>!novas.has(d.op)).map(d=>d.op));
     const contatosNovos=new Set(importados.filter(d=>d.contatoNovo).map(d=>d.contato));
     const contatosExistentes=new Set(importados.filter(d=>!contatosNovos.has(d.contato)).map(d=>d.contato));
-    return {novas:novas.size,atualizadas:atualizadas.size,contatosNovos:contatosNovos.size,contatosExistentes:contatosExistentes.size,entregasGravadas:r.detalhes.filter(d=>d.estado!=='pendente').reduce((n,d)=>n+d.entregas,0),entregasPendentes:r.detalhes.filter(d=>d.estado==='pendente').reduce((n,d)=>n+d.entregas,0),tarefas:new Set(importados.map(d=>d.tarefa).filter(Boolean)).size};
+    return {novas:novas.size,atualizadas:atualizadas.size,contatosNovos:contatosNovos.size,contatosExistentes:contatosExistentes.size,entregasGravadas:r.gravadas??r.detalhes.filter(d=>d.estado!=='pendente').reduce((n,d)=>n+d.entregas,0),entregasPendentes:r.detalhes.filter(d=>d.estado==='pendente').reduce((n,d)=>n+d.entregas,0),tarefas:new Set(importados.map(d=>d.tarefa).filter(Boolean)).size};
   }
   function mostrarResultadoLH(r,origem){
     const escopo=()=>global.IADIntegracoes.empresaAtual()===origem.tenant&&(Store.contexto().usuario||{}).id===origem.usuario;
