@@ -307,6 +307,19 @@ await p.evaluate(async()=>{
   return {...base,conteudo:{itens:[{id:l.id,mensagens:ms}]},falhas:[]};
  }return {briefing_id:'qa-briefing',revisao:1,...(pedido.acao==='classificar_lote'?{versao_prompt:pedido.versao_prompt,protocolo_qualificacao:pedido.protocolo_qualificacao,falhas:[]}:{}),...(pedido.acao==='mensagens_lote'?{protocolo_mensagens:pedido.protocolo_mensagens,falhas:[]}:{}),...(pedido.mostrar_prompt?{prompt_geracao:{instrucao:'Prompt sintético de QA',entrada:JSON.stringify(pedido.leads),provedor:'simulado',modelo:'fixture'}}:{}),conteudo:{itens:pedido.leads.map(l=>pedido.acao==='classificar_lote'?construirDecisaoMupac({id:l.id,q:'Q3',p:Number(l.id)<=3?'P1':Number(l.id)<=5?'P2':'P3',ec:['c1'],ep:['p1'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Conta e função compatíveis',h:'Diagnóstico',l:'Autoridade a confirmar'},l,politica).item:pedido.acao==='mensagens_lote'?{id:l.id,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Mensagem específica '+l.nome+' '+id,condicao:'Usar apenas quando condição confirmada'}))}:{id:l.id,estado:'apto',problemas:[]})}};};
  window.qaMountLote=async(etapa,gestor='qa-g')=>{document.getElementById('qa-lote')?.remove();const raiz=document.createElement('section');raiz.id='qa-lote';document.getElementById('iad-estrategia-root').append(raiz);await montarLote({root:raiz,nuvem:window.qaCopiaNuvem,usuario:{id:gestor,tenantId:'qa-t'},briefing:{id:'qa-briefing',revisao:1,conteudo:{campanha_id:'C01',campanha}},valido:()=>true,etapa,ia});};
+ window.qaUnificadoChamadas=[];
+ window.qaMountUnificado=async()=>{document.getElementById('qa-unificado')?.remove();const raiz=document.createElement('section');raiz.id='qa-unificado';document.getElementById('iad-estrategia-root').append(raiz);
+  const iaUnificada=async pedido=>{
+   qaUnificadoChamadas.push({acao:pedido.acao,ids:pedido.leads.map(l=>l.id),reparo:pedido.problemas_editoriais||[],preservadas:pedido.mensagens_preservadas||[]});
+   if(pedido.acao==='classificar_lote')return ia(pedido);
+   const result={briefing_id:pedido.briefing_id,revisao:pedido.revisao};
+   if(pedido.acao==='auditar_lote')return {...result,conteudo:{itens:pedido.leads.map(l=>{const ruim=l.mensagens.some(m=>m.id==='MSG-03'&&m.texto.includes('diagnóstico genérico'));return {id:l.id,estado:ruim?'revisar':'apto',problemas:ruim?['MSG-03: diagnóstico genérico']:[]};})}};
+   const l=pedido.leads[0],tema=['estoques','matrículas','compras','logística','custos','projetos'][Number(l.id)-2],ant=pedido.mensagens_preservadas||[];
+   const mensagens=MSG_IDS.map(id=>{const m=ant.find(x=>x.id===id);if(m?.estado==='rascunho')return m;const texto=id==='MSG-LIKE'?'':l.nome+',\n\n'+(id==='MSG-01'?'Obrigada pela conexão.\n\n':'')+(id==='MSG-CONECTA'?'Prazer em conhecer sua experiência com '+tema+'.':id==='MSG-03'&&l.nome==='Ana'&&!pedido.problemas_editoriais?.length?'O diagnóstico genérico pode ser útil.\n\nComo avaliam '+tema+'?':id==='MSG-03'&&l.nome==='Ana'?'A diferença entre custo previsto e realizado pode indicar perdas.\n\nComo medem '+tema+'?':'Como acompanham '+tema+' na etapa '+id+'?');return {id,texto,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',condicao:'Condição de teste'};});
+   return {...result,protocolo_mensagens:pedido.protocolo_mensagens,falhas:[],conteudo:{itens:[{id:l.id,mensagens}]}};
+  };
+  await montarLote({root:raiz,usuario:{id:'qa-unificado-g',tenantId:'qa-t'},briefing:{id:'qa-briefing',revisao:1,conteudo:{campanha_id:'C01',campanha}},valido:()=>true,etapa:'download',unificado:true,ia:iaUnificada});
+ };
  await qaMountLote('download');
 });
 const lote=p.locator('#qa-lote'),go=async(etapa,gestor='qa-g')=>p.evaluate(([e,g])=>qaMountLote(e,g),[etapa,gestor]);p.on('dialog',dialog=>dialog.accept());
@@ -346,6 +359,22 @@ await lote.getByRole('button',{name:'Recuperar cópia selecionada',exact:true}).
 await go('producao','qa-g-2');const download2=p.waitForEvent('download');await lote.getByRole('button',{name:'Baixar planilha final',exact:true}).click();const csv2=await readFile(await (await download2).path(),'utf8');assert.equal(csv2,finalCsv);assert.equal(await p.evaluate(()=>qaLoteChamadas.length),chamadas);
 await lote.getByText('Exportação registrada com SHA-256 e perfis aprovados.',{exact:true}).waitFor();await go('download','qa-g-2');await lote.getByRole('button',{name:'Limpar lote local',exact:true}).click();await lote.getByLabel('Importar CSV de leads').waitFor();
 await go('download');await lote.getByText('qa.csv · 6 linhas · 6 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();await lote.getByRole('button',{name:'Limpar lote local',exact:true}).click();await lote.getByLabel('Importar CSV de leads').waitFor();
+ // Homologa o caminho integral sem alternar etapa, utilizando Chromium/IndexedDB.
+ await p.evaluate(()=>qaMountUnificado());const uni=p.locator('#qa-unificado');
+ await uni.getByLabel('Importar CSV de leads').setInputFiles({name:'unificado.csv',mimeType:'text/csv',buffer:Buffer.from(inputCsv)});
+ await uni.getByRole('button',{name:'Conferir e classificar',exact:true}).click();
+ await uni.getByRole('button',{name:'Aprovar público A/B/C',exact:true}).click();
+ await uni.getByRole('button',{name:'Gerar 5 exemplos',exact:true}).click();
+ await uni.getByRole('button',{name:'Aprovar amostra e preparar campanha',exact:true}).click();
+ await uni.getByRole('button',{name:'Aprovar campanha e gerar arquivos',exact:true}).waitFor({timeout:60000});
+ const reparos=await p.evaluate(()=>qaUnificadoChamadas.filter(x=>x.reparo.some(p=>p.erros.some(e=>e.startsWith('Auditoria comercial:')))));
+ assert.equal(reparos.length,1);assert.deepEqual(reparos[0].reparo.map(x=>x.id),['MSG-03']);assert.equal(reparos[0].preservadas.filter(m=>m.estado==='rascunho').length,5);
+ await uni.getByRole('button',{name:'Aprovar campanha e gerar arquivos',exact:true}).click();
+ await uni.getByText('Campanha aprovada. Os arquivos de produção estão disponíveis abaixo.',{exact:true}).waitFor();
+ const excelDownload=p.waitForEvent('download');await uni.getByRole('button',{name:'Baixar Excel A/B/C com mensagens',exact:true}).click();const excel=await readFile(await(await excelDownload).path());assert.equal(excel.readUInt32LE(0),0x04034b50);assert.match(excel.toString('utf8'),/A diferença entre custo previsto e realizado/);assert.match(excel.toString('utf8'),/MSG-CONECTA/);
+ const lhDownload=p.waitForEvent('download');await uni.getByRole('button',{name:'Baixar campos personalizados LH',exact:true}).click();const lhUnificado=await readFile(await(await lhDownload).path(),'utf8');assert.match(lhUnificado,/cs_m5/);assert.match(lhUnificado,/A diferença entre custo previsto e realizado/);
+ for(const width of [1366,1024,390]){await p.setViewportSize({width,height:850});assert.ok(await uni.evaluate(n=>n.scrollWidth<=n.clientWidth+1),'Overflow da central '+width);}
+ await p.setViewportSize({width:1366,height:850});await p.evaluate(()=>document.getElementById('qa-unificado').remove());console.log('PASS: fluxo unificado integral, recuperação seletiva, uma aprovação final, Excel e CSV LH, responsividade.');
 console.log('PASS: filtros, coleta, prévia CSV, classes A/B/C, cinco exemplos, aprovação, escala, auditoria, planilha final, retorno, resposta e recuperação entre gestores; serviços externos simulados.');
 
 // Ciclo editorial isolado: Chromium, armazenamento e provedor simulados.
@@ -513,7 +542,7 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  await p.getByRole('button',{name:'Revisar e aprovar campanha',exact:true}).click();
  await p.getByRole('button',{name:'Aprovar material editado',exact:true}).click();
  await p.getByText('Material aprovado. Não foi disparado.',{exact:true}).waitFor();
- await p.getByText('Pesquisa de leads, resultados e ferramentas avançadas',{exact:true}).click();await p.getByRole('button',{name:'Abrir roteiro avançado',exact:true}).click();
+ await painelReal.locator('[data-central-acao]').waitFor();assert.equal(await p.locator('.es-fases-linkedin').count(),0);await p.getByText('Pesquisa de leads, resultados e ferramentas avançadas',{exact:true}).click();await p.getByRole('button',{name:'Abrir roteiro avançado',exact:true}).click();await p.getByRole('button',{name:'02 · Preparação da Planilha de Leads',exact:true}).click();await p.getByRole('button',{name:'Baixar e importar a base CSV',exact:true}).click();
  await painelReal.getByText('continuidade.csv · 6 linhas · 6 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  await painelReal.getByText('Base importada conferida pelo gestor.',{exact:true}).waitFor();
  assert.equal(await painelReal.getByLabel('Importar CSV de leads').count(),0);
