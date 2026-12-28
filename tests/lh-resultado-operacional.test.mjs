@@ -40,10 +40,23 @@ test('conhecimento interno só para identidade inequívoca, sem substituir dado 
  let contas=[c];const Store={visivel:a=>!a.oculto,dados:()=>({contas})},global={IADEmpresaCadastro:{validarCnpj:v=>v||''}};
  const f=new Function('Store','global','dominioDe','achatarNome',trecho('function conhecimentoContaLH','  function contaJaExistente')+';return conhecimentoContaLH;')(Store,global,s=>String(s||''),s=>String(s||'').toLowerCase());
  const l={empresa:'Empresa QA',empresaDominio:'qa.test'};const cand={conta:c,porque:'mesmo site: qa.test'};
- assert.equal(f(l,cand,'T').descricao,c.descricao);
+ assert.equal(f(l,cand,'T').descricao,c.descricao.trim());
  assert.equal(f({...l,empresaDescricao:'Descrição recebida'},cand,'T').descricao,'');
  assert.equal(f(l,cand,'outra'),null);
  assert.equal(f({...l,empresaCnpj:'1'},{conta:{...c,cnpj:'2'},porque:cand.porque},'T'),null);
  contas=[c,{...c,id:'outro'}];assert.equal(f(l,cand,'T'),null);
  assert.equal(f({empresa:'Empresa'},{conta:c,porque:'reconhecida pelo assistente'},'T'),null);
+});
+
+test('painel de resultado: apenas registros comprovados têm ações; texto literal e escopo protegido',()=>{
+ class No{constructor(tag){this.tag=tag;this.children=[];this.style={};this.events={};this.textContent='';}append(...ns){this.children.push(...ns);}addEventListener(k,v){this.events[k]=v;}close(){this.closed=true;}remove(){this.removed=true;}showModal(){this.shown=true;}}
+ const document={createElement:tag=>new No(tag),body:new No('body')},location={hash:'#/pipeline'},abertos=[];let tenant='T';
+ const Store={contexto:()=>({usuario:{id:'U'}}),oportunidade:id=>({id}),contato:id=>({id,contaId:'a'}),visivel:()=>true};
+ const global={IADIntegracoes:{empresaAtual:()=>tenant}},App={editarContato:id=>abertos.push(id)},render=()=>{};
+ const defs={document,location,Store,global,App,render};
+ const show=new Function(...Object.keys(defs),trecho('function resumoResultadoLH','  function confirmarBaixaLH')+';return mostrarResultadoLH;')(...Object.values(defs));
+ const r={detalhes:[{estado:'importado',nome:'<b>Nome literal</b>',empresa:'Conta',entregas:1,op:'o',conta:'a',contato:'c',novo:true,contatoNovo:true,tarefa:'t'},{estado:'pendente',nome:'Pendente',entregas:1,motivo:'Sem prova'}],ids:['e1'],gravadas:1,importados:1,nutridos:0,pendentes:1,baixaPendente:0,erros:[]};
+ const flat=n=>[n,...n.children.flatMap(flat)];show(r,{tenant:'T',usuario:'U'});const d=document.body.children[0];assert.ok(d.shown);const ns=flat(d);assert.equal(ns.filter(n=>n.textContent==='Abrir oportunidade').length,1);assert.equal(ns.filter(n=>n.textContent==='Abrir contato').length,1);assert.ok(ns.some(n=>n.textContent==='<b>Nome literal</b> · Conta'));
+ ns.find(n=>n.textContent==='Abrir contato').events.click();assert.deepEqual(abertos,['c']);assert.ok(d.removed);
+ show(r,{tenant:'T',usuario:'U'});const d2=document.body.children[1];tenant='X';flat(d2).find(n=>n.textContent==='Abrir oportunidade').events.click();assert.equal(location.hash,'#/pipeline');assert.ok(d2.removed);
 });
