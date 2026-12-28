@@ -302,3 +302,43 @@ test('MUPAC: proteção de confiança, cargo genérico e força da conta, sem re
  const r=recuperarMupac({itens:[i]},[l],politica,undefined,true);assert.equal(r.falhas.length,0);assert.equal(r.itens[0].classe,'D');assert.equal(i.q,'Q4');assert.equal(i.p,'P1');
  const especifico={...l,cargo:'Diretora financeira',dados_conta:'setor: Indústria'};const ok=recuperarMupac({itens:[{...i,f:'MEDIA'}]},[especifico],politica,undefined,true);assert.equal(ok.itens[0].classe,'A');
 });
+
+
+test('editorial v3: capitalização, acentuação e formatação não descartam textos da mesma identidade',async()=>{
+ const {nomeEditorial,normalizarTextoEditorial,problemasRedacaoMensagem}=await import('../src/estrategia-core.mjs');
+ const l={id:'980',nome:'Livia Ferreira',primeiro_nome:'livia'};
+ assert.equal(nomeEditorial(l),'Livia');assert.equal(nomeEditorial({...l,primeiro_nome:'lívia'}),'Lívia');
+ for(const nome of ['livia','LIVIA','Livia','Lívia']){
+  const t=normalizarTextoEditorial(l,nome+',  \r\nObrigada pela conexão!\r\n\r\nComo acompanham as matrículas?');
+  assert.deepEqual(problemasRedacaoMensagem(l,{id:'MSG-01',estado:'rascunho',texto:t}),[]);
+  assert.ok(/^L[íi]via,\n\n/.test(t));
+ }
+ const t=normalizarTextoEditorial(l,'Maria,\n\nObrigada pela conexão!\n\nComo acompanham as matrículas?');
+ assert.ok(problemasRedacaoMensagem(l,{id:'MSG-01',estado:'rascunho',texto:t}).length);
+ assert.equal(l.primeiro_nome,'livia');
+});
+test('editorial v3: checkpoint por mensagem, LIKE sem IA e reparo exclusivo sem sobrescrever textos válidos',async()=>{
+ const {prepararReparoEditorial,conciliarReparoEditorial,schemaTextosEditoriais,compactarLeadEditorial}=await import('../src/estrategia-core.mjs');
+ const {separarMensagensParciais,sequenciaCompleta}=await import('../src/estrategia-lote-core.mjs');
+ const x=fixture(),r=aprovarClassificacao({...x.leads[0],classificacao:{classe:'A',justificativa:'Diretora',score:''}}),l=entradaLead(r,'mensagens_lote',x.header);
+ const nome=l.nome.split(' ')[0],saudacao=nome+',\n\n';
+ const textos={'MSG-CONECTA':saudacao+'Será um prazer me conectar e trocar experiências sobre gestão industrial.','MSG-01':saudacao+'Obrigada pela conexão!\n\nComo vocês medem os custos?','MSG-02':saudacao+'Medir perdas pode ajudar a direcionar melhorias.\n\nComo acompanham o processo?','MSG-03':saudacao+'Uma perda recorrente pode afetar a margem.\n\nComo medem esse impacto?','MSG-04':saudacao+'Integrar os indicadores pode facilitar a decisão.\n\nFaz sentido avaliar essa abordagem?','MSG-05':saudacao+'Podemos conversar sobre os indicadores e avaliar se há potencial de melhoria?'};
+ assert.equal(prepararReparoEditorial(l).gerar.length,6);
+ const parcial=conciliarReparoEditorial({itens:[{id:l.id,textos:{...textos,'MSG-03':saudacao+'Texto sem pergunta.'}}]},l);
+ assert.deepEqual(parcial.gerar,['MSG-03']);
+ assert.equal(parcial.mensagens.filter(m=>m.estado==='rascunho').length,5);
+ assert.equal(parcial.mensagens[0].estado,'nao_aplicavel');
+ const p=separarMensagensParciais([r],{conteudo:{itens:[]},falhas:[{id:l.id,motivo:'REVISAO_REDACAO',mensagens:parcial.mensagens,problemas:parcial.problemas}]},x.header);
+ assert.equal(sequenciaCompleta({...r,mensagens:p.parcial}),false);
+ assert.deepEqual(prepararReparoEditorial(l,p.parcial).gerar,['MSG-03']);
+ assert.deepEqual(schemaTextosEditoriais(['MSG-03']).properties.itens.items.properties.textos.required,['MSG-03']);
+ const final=conciliarReparoEditorial({itens:[{id:l.id,textos:{'MSG-03':textos['MSG-03'],'MSG-01':'Não sobrescrever'}}]},l,p.parcial);
+ assert.equal(final.gerar.length,0);
+ assert.equal(final.mensagens.find(m=>m.id==='MSG-01').texto,textos['MSG-01']);
+ assert.ok(sequenciaCompleta({...r,mensagens:final.mensagens}));
+ assert.deepEqual(conciliarReparoEditorial({itens:[{id:'999',textos}]},l,p.parcial).gerar,['MSG-03']);
+ const c=compactarLeadEditorial({...l,contexto:'Setor: indústria\nFunção: gestão\nSetor: indústria',dados_conta:'Setor: indústria'});
+ assert.equal(c.contexto,'Função: gestão');
+ const conexao=final.mensagens.map(m=>m.id==='MSG-CONECTA'?{...m,texto:'',estado:'pendente'}:m);
+ assert.deepEqual(prepararReparoEditorial(l,conexao).gerar,['MSG-CONECTA']);
+});
