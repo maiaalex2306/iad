@@ -180,7 +180,7 @@ export function sequenciaCompleta(r){
 }
 export function indicadoresLote(rows){
  const c=Object.fromEntries(CLASSES_LOTE.map(k=>[k,0]));let semClassificacao=0,base=0,gerados=0,auditados=0,prontos=0,aprovados=0;
- for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(sequenciaCompleta(r))gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
+ for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada&&elegivel(r)){base++;if(sequenciaCompleta(r)){gerados++;if(r.auditoria)auditados++;}}if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
  return {...c,semClassificacao,base,gerados,auditados,prontos,aprovados,total:rows.length};
 }
 const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
@@ -336,11 +336,26 @@ export function exemplosParaGeracao(rows,amostra,alvos){
  if(!amostraAprovada(rows,amostra))return [];
  const classes=new Set(alvos.map(r=>r.classificacao?.classe)),rs=amostra.ids.map(id=>rows.find(r=>r.id===id));
  const escolhidos=[...new Set([...classes].map(k=>rs.find(r=>r.classificacao.classe===k)||rs[0]))].filter(Boolean);
- return escolhidos.map(r=>({classe:r.classificacao.classe,mensagens:r.mensagens.filter(m=>/^MSG-0[1-5]$/.test(m.id)&&m.estado==='rascunho').map(m=>{
+ return escolhidos.map(r=>({classe:r.classificacao.classe,mensagens:r.mensagens.filter(m=>/^(?:MSG-CONECTA|MSG-0[1-5])$/.test(m.id)&&m.estado==='rascunho').map(m=>{
   let texto=m.texto;const nomes=[r.nome,r.empresa,String(r.nome||'').split(/\s+/)[0]].filter(x=>x&&x.length>1).sort((a,b)=>b.length-a.length);
   for(const n of nomes)texto=texto.split(n).join('[referência do exemplo]');
   return {id:m.id,texto:texto.slice(0,600)};
  })}));
+}
+// Estado operacional da campanha; nunca confundir a base original com o público aprovado.
+export function painelOperacional(rows,meta={}){
+ const base=rows.filter(r=>r.baseAprovada&&elegivel(r)),completos=base.filter(sequenciaCompleta),auditados=completos.filter(r=>r.auditoria),aptos=completos.filter(prontoParaProducao),aprovados=aptos.filter(r=>r.aprovacao);
+ const amostra=amostraAprovada(rows,meta.amostra),assinatura=assinaturaAmostra(rows,meta.amostra?.ids);
+ const revisar=auditados.filter(r=>r.auditoria.estado==='revisar'),faltam=base.length-completos.length;
+ const qualidade=qualidadeGlobal(rows),globalOK=qualidadeRevisada(qualidade,meta.qualidade);
+ const proxima=!base.length?'classificar':!amostra?(assinatura?'aprovar_amostra':'gerar_amostra'):faltam?'gerar_restantes':(auditados.length<completos.length||completos.some(r=>!r.interacao&&r.mensagens.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente')))?'auditar':!globalOK?'repeticoes':revisar.length?'corrigir':aprovados.length<aptos.length?'aprovar_mensagens':'exportar';
+ return {base:base.length,completos:completos.length,auditados:auditados.length,aptos:aptos.length,aprovados:aprovados.length,revisar:revisar.length,faltam,amostra,proxima,globalOK,qualidade};
+}
+export function leadsParaEtapa(rows,etapa,meta={}){
+ if(etapa==='auditoria')return rows.filter(r=>r.baseAprovada&&elegivel(r)&&sequenciaCompleta(r));
+ if(etapa==='producao')return rows.filter(r=>r.aprovacao&&prontoParaProducao(r));
+ if(etapa==='mensagens')return amostraAprovada(rows,meta.amostra)?rows.filter(r=>r.baseAprovada&&elegivel(r)):(meta.amostra?.ids||[]).map(id=>rows.find(r=>r.id===id)).filter(r=>r&&r.baseAprovada&&elegivel(r));
+ return rows;
 }
 export function verificarRedacao(r){
  return (r.mensagens||[]).flatMap(m=>{const avisos=problemasRedacaoMensagem(r,m),t=String(m.texto||'').trim(),n=[...t.normalize('NFC').replace(/\r\n?/g,'\n')].length;

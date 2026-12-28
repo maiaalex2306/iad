@@ -11,8 +11,8 @@ const roteiros={
  s('perfis','Obter os perfis','Pesquise os profissionais usando os filtros da etapa 1 e exporte os perfis obtidos por meios autorizados.','Base original de perfis','orientacao'),
  s('download','Baixar e importar a base CSV','Selecione o CSV original. O IaD mostra os dados e conta os perfis automaticamente.','CSV original conciliado','lote'),
  s('abc','Classificar e aprovar A/B/C','Classifique todos os registros de A a F. Confira os motivos e aprove os grupos A, B e C para prospecção.','Base A/B/C aprovada','lote'),
- s('mensagens','Gerar LIKE, conexão e M1 a M5','Gere cinco exemplos de leads, confira os sete tipos de mensagem e aprove a amostra antes de gerar o restante.','Sete diretrizes e mensagens revisáveis por lead','lote'),
- s('auditoria','Auditar e aprovar mensagens','Confira a qualidade das mensagens. Corrija apenas o necessário e aprove as mensagens aptas.','Material aprovado pelo gestor','lote'),
+ s('mensagens','Gerar LIKE, conexão e M1 a M5','Revise os cinco exemplos, aprove a amostra e produza as sequências restantes.','Mensagens completas dos leads aprovados','lote'),
+ s('auditoria','Auditar e aprovar mensagens','Confira somente as sequências geradas. Revise exceções e aprove os materiais aptos.','Material aprovado pelo gestor','lote'),
  s('producao','Preparar planilha de produção','Confira os leads e mensagens aprovados. Aprove e baixe os arquivos para utilizar na ferramenta externa.','Arquivo final para execução autorizada','lote'),
  s('resultados','Importar resultados e melhorar','Importe o CSV de resultados para comparar respostas, conexões e desempenho dos grupos A/B/C.','Análise de resultados e propostas de melhoria','lote')
  ],

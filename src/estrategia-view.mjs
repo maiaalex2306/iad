@@ -721,7 +721,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  }
  function renderRoteiro(escolhida,operacional,arquivosLocais){
  const canal=state.canalPlaybook||'linkedin',etapas=roteiroCanal(canal),i=Math.min(etapas.length-1,Math.max(0,state.roteiroEtapa||0)),etapa=etapas[i],x=escolhida?.conteudo?.campanha;
- const linkedin=canal==='linkedin',c=card('Sugestão de roteiro — '+tituloCanal(canal),linkedin?'Escolha uma das quatro fases e a atividade que deseja realizar. Você pode voltar ou avançar sem repetir atividades.':'Abra uma etapa para ver o que fazer, o resultado esperado e o que ainda falta.');
+ const linkedin=canal==='linkedin',c=card('Sugestão de roteiro — '+tituloCanal(canal),linkedin?'Acompanhe a campanha e siga a próxima ação indicada em cada etapa.':'Abra uma etapa para ver o que fazer, o resultado esperado e o que ainda falta.');
  c.classList.add('es-route-card');const flow=e('ol','','es-flow'+(linkedin?' es-fases-linkedin':''));flow.setAttribute('aria-label',linkedin?'Fases do LinkedIn':'Etapas do roteiro');
  const fases=fasesRoteiro(canal),faseIndex=fases.findIndex(f=>f.indices.includes(i)),fase=fases[faseIndex];
  // A navegação não é progresso: selecionar uma fase não significa concluí-la.
@@ -855,7 +855,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  if(versoes.length>1)seletores.append(campo('Material da campanha',select(versoes.map(a=>[a.id,(a.estado==='aprovado'?'Aprovado':a.conteudo.proposta?'Proposta':'Rascunho')+' · revisão '+a.revisao+' · '+dataBR(a.criado_em)]),state.materialSelecionado,x=>{state.materialSelecionado=x;render();})));
  c.append(e('h4','1. Escolha o que deseja produzir'),e('p','O portfólio contém propostas de oportunidades. Selecione somente a campanha e o material que deseja desenvolver agora.','small muted'),seletores);
  const contexto=e('div','','es-creation-context');contexto.append(e('strong',operacional?'Briefing aprovado na revisão vigente':!state.oficial?'Estratégia ainda não aprovada':!escolhida?'Plano da campanha ainda não preparado':'Plano preparado — falta sua aprovação'));
- if(briefing)contexto.append(e('p','Oferta: '+briefing.oferta),e('p','Objetivo: '+briefing.objetivo));else contexto.append(e('p','Você pode preparar filtros e conferir o CSV antes de aprovar a campanha.'));
+ if(briefing){const detalhe=e('details');detalhe.append(e('summary','Consultar oferta e objetivo da campanha'),e('p','Oferta: '+briefing.oferta),e('p','Objetivo: '+briefing.objetivo));contexto.append(detalhe);}else contexto.append(e('p','Você pode preparar filtros e conferir o CSV antes de aprovar a campanha.'));
  if(state.canalPlaybook&&state.canalPlaybook!=='linkedin'&&!state.oficial)contexto.append(ajuda(btn('Revisar estratégia',()=>run(()=>mudarAba('visao')),'btn ghost'),'Revisar estratégia','Revise e aprove os conteúdos conferidos na Visão estratégica.'));
  if(state.canalPlaybook&&state.canalPlaybook!=='linkedin'&&ids.includes(escolhidaId)&&!escolhida)contexto.append(btn('Gerar campanha',()=>run(()=>gerar('campanha',{objetivo:'Desenvolver campanha '+escolhidaId,campanha:escolhidaId,revisao:state.oficial.revisao})),'btn ghost'));
  if((state.canalPlaybook||'linkedin')!=='linkedin'||(state.roteiroEtapa||0)>=2)c.append(contexto);

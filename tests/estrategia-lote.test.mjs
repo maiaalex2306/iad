@@ -45,7 +45,7 @@ test('amostra de cinco estratificada, aprovação vinculada aos textos e context
 test('CSV amplo de 2178 leads e 1414 colunas, acima do limite antigo',()=>{const header=['profile_url','nome','empresa','cargo',...Array.from({length:1410},(_,i)=>'coluna_'+i)];const tail=';'+Array(1410).fill('dado sintético').join(';');const raw=header.join(';')+'\n'+Array.from({length:2178},(_,i)=>'https://www.linkedin.com/in/qa-'+i+'/;Nome '+i+';Empresa QA;Gestor'+tail).join('\n');assert.ok(Buffer.byteLength(raw)>40*1000*1000);const x=importarLote(raw);assert.equal(x.leads.length,2178);assert.equal(x.header.length,1414);assert.equal(x.leads.at(-1).originais.length,1414);assert.equal(x.leads.at(-1).originais.at(-1),'dado sintético');});
 test('exportação mantém M1 legado e acrescenta as cinco colunas finais',()=>{const x=importarLote('profile_url,nome,empresa,cargo,M1,M1_LEGADO\nhttps://www.linkedin.com/in/qa/,Ana,Empresa,Gestora,Texto anterior,Outro legado');const r={...x.leads[0],baseAprovada:true,classificacao:{classe:'A',justificativa:'Cargo'},aprovacao:{autor:'g'},auditoria:{estado:'apto'},mensagens:MSG_IDS.map(id=>({id,estado:'rascunho',texto:'Texto '+id,condicao:'Conferir'}))};const csv=exportarLote({header:x.header,campanhaId:'C01',briefingId:'b',revisao:1},[r],'producao');assert.match(csv,/"M1_LEGADO_2","M1_LEGADO"/);assert.match(csv.split('\r\n')[0],/"M1","M2","M3","M4","M5"$/);assert.match(csv,/Texto anterior/);});
 
-test('exemplos aprovados orientam escala sem copiar identificadores do exemplo',async()=>{const {selecionarAmostra,assinaturaAmostra,exemplosParaGeracao}=await import('../src/estrategia-lote-core.mjs');const r={id:'2',perfil:'p',nome:'Ana Silva',empresa:'Empresa Alfa',cargo:'Gestora',contexto:'',interacao:'',baseAprovada:true,classificacao:{classe:'A',justificativa:'Cargo'},mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Ana, como a Empresa Alfa mede custos?',condicao:'Conferir'}))};const ids=selecionarAmostra([r]),a={ids,aprovacao:{autor:'g',assinatura:assinaturaAmostra([r],ids)}};const ex=exemplosParaGeracao([r],a,[r]);assert.equal(ex.length,1);assert.equal(ex[0].mensagens.length,5);assert.doesNotMatch(JSON.stringify(ex),/Ana|Empresa Alfa/);assert.deepEqual(exemplosParaGeracao([r],{ids},[r]),[]);});
+test('exemplos aprovados orientam escala sem copiar identificadores do exemplo',async()=>{const {selecionarAmostra,assinaturaAmostra,exemplosParaGeracao}=await import('../src/estrategia-lote-core.mjs');const r={id:'2',perfil:'p',nome:'Ana Silva',empresa:'Empresa Alfa',cargo:'Gestora',contexto:'',interacao:'',baseAprovada:true,classificacao:{classe:'A',justificativa:'Cargo'},mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Ana, como a Empresa Alfa mede custos?',condicao:'Conferir'}))};const ids=selecionarAmostra([r]),a={ids,aprovacao:{autor:'g',assinatura:assinaturaAmostra([r],ids)}};const ex=exemplosParaGeracao([r],a,[r]);assert.equal(ex.length,1);assert.equal(ex[0].mensagens.length,6);assert.ok(ex[0].mensagens.some(m=>m.id==='MSG-CONECTA'));assert.doesNotMatch(JSON.stringify(ex),/Ana|Empresa Alfa/);assert.deepEqual(exemplosParaGeracao([r],{ids},[r]),[]);});
 test('avaliação de retorno conta apenas textos comprovados e revisão explícita',async()=>{const {respostasConferidas}=await import('../src/estrategia-lote-core.mjs');const a={id:'2',classe:'A',campos:[{campo:'replied_message_1_text',valor:'Obrigado'}]};const r={resultados:[a,a,{id:'3',classe:'B',campos:[{campo:'replied_message_1_text',valor:'Não'}]},{id:'4',classe:'C',campos:[{campo:'replied_message_1_text',valor:''}]}],revisaoRespostas:{'2':{classe:'positiva'},'4':{classe:'negativa'}}};const z=respostasConferidas(r);assert.equal(z.perfisComTexto,2);assert.equal(z.totais.positiva,1);assert.equal(z.totais.negativa,0);assert.equal(z.pendentes,1);});
 
 import {PROMPT_MENSAGENS_HUMANIZADAS,problemasRedacaoMensagem,auditarRedacaoLote,LIMITES_MENSAGENS_LINKEDIN} from '../src/estrategia-core.mjs';
@@ -341,4 +341,24 @@ test('editorial v3: checkpoint por mensagem, LIKE sem IA e reparo exclusivo sem 
  assert.equal(c.contexto,'Função: gestão');
  const conexao=final.mensagens.map(m=>m.id==='MSG-CONECTA'?{...m,texto:'',estado:'pendente'}:m);
  assert.deepEqual(prepararReparoEditorial(l,conexao).gerar,['MSG-CONECTA']);
+});
+
+
+test('central operacional: 2498 importados, 164 aprovados, cinco completos; somente cinco na auditoria',async()=>{
+ const {painelOperacional,leadsParaEtapa,assinaturaAmostra,indicadoresLote}=await import('../src/estrategia-lote-core.mjs');
+ const rows=Array.from({length:2498},(_,i)=>({id:String(i+2),perfil:'p'+i,nome:'Pessoa '+i,empresa:'Conta '+i,cargo:'Diretor',classificacao:{classe:i<164?'A':'E',justificativa:'QA'},baseAprovada:i<164,mensagens:i<5?MSG_IDS.map(id=>({id,texto:id==='MSG-LIKE'?'':'Texto '+id+' '+i,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',condicao:'QA'})):null}));
+ const ids=rows.slice(0,5).map(r=>r.id),meta={amostra:{ids}};
+ const antes=painelOperacional(rows,meta);assert.equal(antes.base,164);assert.equal(antes.completos,5);assert.equal(antes.faltam,159);assert.equal(antes.proxima,'aprovar_amostra');assert.equal(antes.qualidade.total,30);
+ assert.equal(leadsParaEtapa(rows,'auditoria',meta).length,5);assert.equal(leadsParaEtapa(rows,'mensagens',meta).length,5);assert.equal(leadsParaEtapa(rows,'abc',meta).length,2498);assert.equal(leadsParaEtapa(rows,'producao',meta).length,0);
+ meta.amostra.aprovacao={autor:'g',assinatura:assinaturaAmostra(rows,ids)};
+ assert.equal(painelOperacional(rows,meta).proxima,'gerar_restantes');assert.equal(leadsParaEtapa(rows,'mensagens',meta).length,164);
+ const pequena=rows.slice(0,5);assert.equal(painelOperacional(pequena,meta).proxima,'auditar');
+ for(const r of pequena)r.auditoria={estado:'apto',problemas:[]};
+ assert.equal(painelOperacional(pequena,meta).proxima,'aprovar_mensagens');
+ pequena[0].auditoria={estado:'revisar',problemas:['M1']};assert.equal(painelOperacional(pequena,meta).proxima,'corrigir');
+ pequena[0].auditoria={estado:'apto',problemas:[]};for(const r of pequena)r.aprovacao={autor:'g'};
+ assert.equal(painelOperacional(pequena,meta).proxima,'exportar');assert.equal(leadsParaEtapa(pequena,'producao',meta).length,5);
+ const fora={...pequena[0],id:'99999',baseAprovada:false,classificacao:{classe:'E'}};
+ assert.equal(indicadoresLote([...pequena,fora]).gerados,5);
+ assert.equal(leadsParaEtapa([...pequena,fora],'auditoria',meta).length,5);
 });
