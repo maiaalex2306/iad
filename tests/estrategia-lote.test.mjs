@@ -389,3 +389,15 @@ test('evidências compactas não promovem hipótese, não truncam e respeitam li
  const {compactarEvidenciasConteudo}=await import('../src/estrategia-core.mjs');
  const fato={categoria:'fato',tipo:'fato',tema:'indicador',texto:'Dado documentado',evidencias:[{trecho:'Trecho literal'}]};const fontes=[{titulo:'Ata validada',itens:[fato,{...fato},{...fato,tipo:'hipotese',texto:'Não confirmado'},{...fato,texto:'Sem fonte',evidencias:[]},{...fato,texto:'x'.repeat(901)},{...fato,texto:'Outro fato'}]}];const r=compactarEvidenciasConteudo(fontes);assert.deepEqual(r.map(x=>x.texto),['Dado documentado','Outro fato']);assert.equal(r[0].trecho,'Trecho literal');assert.equal(compactarEvidenciasConteudo(fontes,10).length,0);assert.ok(JSON.stringify(r).length<=3200);assert.deepEqual(compactarEvidenciasConteudo(null),[]);
 });
+
+test('memória editorial usa somente briefing, plano e revisão corretos; anterior primeiro',async()=>{
+ const {contextoHistoricoEditorial,fontesHistoriasEditorial,PROMPT_HISTORIAS_ACR}=await import('../src/estrategia-core.mjs');
+ const b={id:'b',revisao:57,conteudo:{campanha_id:'C01'}};
+ const mk=(id,texto,extra={})=>({tipo:'post',estado:'rascunho',revisao:57,conteudo:{editorial_v:1,editorial_tipo:'post',briefing_id:'b',campanha_id:'C01',plano_id:'p',post_id:id,texto,...extra}});
+ const r=contextoHistoricoEditorial([mk('POST-01','primeiro'),mk('POST-02','segundo atualizado'),mk('POST-02','antigo'),mk('POST-03','atual'),mk('POST-04','outro plano',{plano_id:'q'}),mk('POST-05','outro briefing',{briefing_id:'x'})],b,'p','POST-03');
+ assert.deepEqual(r.map(x=>x.texto),['segundo atualizado','primeiro']);
+ assert.equal(fontesHistoriasEditorial({url:'javascript:alert(1)',publicacao:'2026-01-01',resumo:'fato'}),'');
+ assert.equal(fontesHistoriasEditorial({url:'https://example.org',publicacao:'2026-02-30',resumo:'fato'}),'');
+ assert.match(fontesHistoriasEditorial({url:'https://example.org/fato',publicacao:'2020-01-01',resumo:'capacidade prevista',titulo:'História'}),/Evidência a conferir: capacidade prevista/);
+ assert.match(PROMPT_HISTORIAS_ACR,/históricas/);assert.match(PROMPT_HISTORIAS_ACR,/capacidade de projeto/);
+});
