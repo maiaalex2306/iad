@@ -50,7 +50,8 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const readApproved=async()=>{const a=await get('iad_estrategia_revisoes?tenant_id=eq.'+esc(tenant)+'&estado=eq.aprovado&select=revisao,conteudo&order=revisao.desc&limit=1');return Array.isArray(a)?a[0]:null;};
  const ai=async(s:string,data:unknown,teto=5000,validar?:(x:any)=>boolean,extra?:{schema:Record<string,unknown>;converter:(x:any)=>any})=>{
  const input=JSON.stringify(data);if(input.length>180000)throw Error('Contexto excede o limite. Divida a ata ou reduza os campos.');
- const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[]}={fila,uso:[]};
+ const cachePrefixo=pedido.acao==='auditar_lote'&&pedido.cache_prompt===true&&data&&typeof data==='object'&&'contexto' in data?JSON.stringify({contexto:data.contexto}).slice(0,-1).length:0;
+ const marca:{provedor?:string;modelo?:string;fila:Provider[];uso:any[];cachePrefixo?:number}={fila,uso:[],...(cachePrefixo?{cachePrefixo}:{})};
  let instrucao='';const inicio=Date.now();
  let json:any;
  try{json=await obterJSONEstrategico(
@@ -162,9 +163,9 @@ export async function atenderEstrategia(d:Input):Promise<Response>{
  const instrucoes:Record<string,string>={
  classificar_lote:PROMPT_CLASSIFICACAO_UNIVERSAL,
  mensagens_lote:promptCanalComercial('linkedin')+'\n\n'+PROMPT_MENSAGENS_HUMANIZADAS,
- auditar_lote:'Audite cada conjunto de mensagens contra ICP, persona, evidência fornecida, estratégia, regras de comunicação, naturalidade, português, personalização, promessas, CTA, limites declarados, cadência e condições reais de uso. Não considere a aprovação automática. Se encontrar inconsistência, estado revisar e problemas específicos citando o código; se não identificar problema, estado apto e problemas vazio. LIKE não aplicável sem interação não é erro se vazio e explicitamente condicionado. Um resultado apto não substitui revisão humana.'
+ auditar_lote:'Avalie semanticamente cada sequência: coerência com ICP, persona, evidências, estratégia, regras de comunicação, naturalidade, empatia, personalização real, promessas, progressão Challenger, CTA, cadência e condições de uso. O código verifica saudação, caracteres e formatação; não repita essas verificações nem trate comprimento visual de parágrafo como erro. Conexão deve ser relacional e sem pitch; M5 deve convidar ao diagnóstico com abertura ou encerrar cordialmente sem abertura, nunca oferecer encerramento e reunião na mesma pergunta. Se encontrar problema comercial concreto, estado revisar e problemas específicos citando o código; senão, estado apto e problemas vazio. LIKE não aplicável sem interação não é erro. Apto não substitui revisão humana.'
  };
- const exemplos=acao==='mensagens_lote'&&Array.isArray(pedido.exemplos)?pedido.exemplos.slice(0,3).flatMap((x:any)=>x&&['A','B','C'].includes(x.classe)&&Array.isArray(x.mensagens)?[{classe:x.classe,mensagens:x.mensagens.slice(0,5).flatMap((m:any)=>m&&/^MSG-0[1-5]$/.test(String(m.id))&&typeof m.texto==='string'?[{id:m.id,texto:str(m.texto,600)}]:[])}]:[]):[];
+ const exemplos=acao==='mensagens_lote'&&Array.isArray(pedido.exemplos)?pedido.exemplos.slice(0,3).flatMap((x:any)=>x&&['A','B','C'].includes(x.classe)&&Array.isArray(x.mensagens)?[{classe:x.classe,mensagens:x.mensagens.slice(0,6).flatMap((m:any)=>m&&/^(?:MSG-CONECTA|MSG-0[1-5])$/.test(String(m.id))&&typeof m.texto==='string'?[{id:m.id,texto:str(m.texto,600)}]:[])}]:[]):[];
  if(acao==='classificar_lote'&&pedido.versao_prompt===VERSAO_MUPAC&&pedido.protocolo_qualificacao===PROTOCOLO_MUPAC){
   const politica=compilarPoliticaMupac(c,{briefingId:a.id,revisao:oficial.revisao,campanhaId:a.conteudo.campanha_id});
   if(!politica)return responder({erro:'Política da campanha indisponível; confira o briefing aprovado.'},409);
