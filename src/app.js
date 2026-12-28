@@ -8564,7 +8564,7 @@
     for(const d of r.detalhes){
       const item=el('div');item.style.cssText='border-bottom:1px solid var(--line);padding:8px 0;';
       item.append(el('strong',(d.nome||'Contato sem nome')+' · '+(d.empresa||'Empresa não informada')));
-      const status=d.estado==='importado'?((d.novo?'Nova oportunidade':'Oportunidade atualizada')+' · '+(d.nutricao?'Nutrição':'Pipeline')+' · '+(d.contatoNovo?'Contato novo':'Contato existente')):d.estado==='anterior'?'Já gravado anteriormente':d.estado==='excluido'?'Exclusão confirmada':'Aguardando confirmação: '+(d.motivo||'');
+      const status=d.estado==='importado'?((d.novo?'Nova oportunidade':'Oportunidade atualizada')+' · Tratamento do contato: '+(d.nutricao?'Nutrição':'Pipeline')+' · '+(d.contatoNovo?'Contato novo':'Contato existente')):d.estado==='anterior'?'Já gravado anteriormente':d.estado==='excluido'?'Exclusão confirmada':'Aguardando confirmação: '+(d.motivo||'');
       item.append(el('p',status+' · '+d.entregas+' entrega(s)','small muted'));
       if(d.estado==='importado'){
         if(d.titulo)item.append(el('p',d.titulo,'small'));
@@ -8938,7 +8938,8 @@
     const cadastrado=global.IADEmpresaCadastro?.validarCnpj(c.cnpj)||'';
     if(cnpj&&cadastrado&&cnpj!==cadastrado)return null;
     const contas=Store.dados().contas.filter(a=>a.tenantId===tenant&&Store.visivel(a,true));
-    const dominio=dominioDe(lead.empresaDominio||lead.empresaSite);
+    const dominio=dominioDe(lead.empresaDominio||lead.empresaSite),dominioCadastrado=dominioDe(c.site);
+    if(dominio&&dominioCadastrado&&dominio!==dominioCadastrado&&!(cnpj&&cnpj===cadastrado))return null;
     const nome=achatarNome(lead.empresa);
     const identidade=candidato.porque==='CNPJ exato'&&cnpj&&cnpj===cadastrado||
       dominio&&dominioDe(c.site)===dominio&&contas.filter(a=>dominioDe(a.site)===dominio).length===1||
