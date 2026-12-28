@@ -50,3 +50,29 @@ test('escopo desativado não altera comportamento antigo',async t=>{
 test('texto vazio com stop_reason diferente não escala',async t=>{
  const h=preparar(t,[ok('','end_turn')]);await assert.rejects(h.pedir(),/sem conteúdo/);assert.equal(h.calls.length,1);
 });
+
+
+test('cache opt-in preserva integralmente contexto, modelo, credencial e formato',async t=>{
+ const h=preparar(t,[{...ok(),usage:{input_tokens:100,output_tokens:20,cache_creation_input_tokens:0,cache_read_input_tokens:3500}}],false);
+ const fixo='{"politica":{"id":"tenant-qa-briefing","criterios":{"I":"Indústrias"}}';
+ const input=fixo+',"leads":[{"id":"1","refs":[]}]}';
+ h.marca.cachePrefixo=fixo.length;h.marca.uso=[];
+ assert.equal(await chamarIA('Sistema',input,3000,false,h.marca),valido);
+ const b=h.calls[0].body;assert.equal(b.model,prov.modelo);assert.equal(h.calls[0].key,prov.chave);
+ assert.deepEqual(b.messages[0].content,[{type:'text',text:fixo,cache_control:{type:'ephemeral'}},{type:'text',text:input.slice(fixo.length)}]);
+ assert.equal(b.messages[0].content.map(x=>x.text).join(''),input);
+ assert.equal(h.marca.uso[0].cache_leitura,3500);
+ assert.equal(h.calls.length,1);
+});
+test('cache recusado explicitamente: fallback sem cache; demais erros não repetem',async t=>{
+ const h=preparar(t,[{status:400,body:{error:{message:'cache_control unsupported'}}},ok()],false);
+ h.marca.cachePrefixo=8;
+ assert.equal(await h.pedir(),valido);assert.equal(h.calls.length,2);
+ assert.ok(Array.isArray(h.calls[0].body.messages[0].content));
+ assert.equal(h.calls[1].body.messages[0].content,'Material de teste');
+});
+test('cache não contorna limite do provedor',async t=>{
+ const h=preparar(t,[{status:429,body:{error:{message:'rate limit'}}}],false);
+ h.marca.cachePrefixo=8;
+ await assert.rejects(h.pedir());assert.equal(h.calls.length,1);
+});

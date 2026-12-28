@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -17,11 +17,18 @@ export function separarClassificacaoParcial(batch,result,header=[],politica=null
  return {validos,recuperar};
 }
 // Cache restrito ao briefing atual. Exige identidade empresarial explícita, evidências idênticas e decisão revalidada.
+// Revisão seletiva não altera aprovações, dados ou histórico até uma nova decisão gravada.
+export function candidatosRevisaoMupac(rows,header=[]){
+ return rows.filter(r=>r.classificacao?.motor===VERSAO_MUPAC&&r.classificacao?.origem!=='humana'&&['A','B','C'].includes(r.classificacao?.classe)).flatMap(r=>{
+  const motivos=motivosRevisaoMupac(r.classificacao,entradaLead(r,'classificar_lote',header));
+  return motivos.length?[{id:r.id,motivos}]:[];
+ });
+}
 export function criarCacheMupac(rows,header,politica){
  const cache=new Map();
  function adicionar(row){
   const item=row.classificacao;if(item?.motor!==VERSAO_MUPAC||item.versao!==VERSAO_MUPAC)return;const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
-  if(key&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
+  if(key&&!motivosRevisaoMupac(item,lead).length&&validarDecisaoMupac(item,lead,politica))cache.set(key,{item,lead});
  }
  function recuperar(row){
   const lead=entradaLead(row,'classificar_lote',header),key=chaveEquivalenciaMupac(lead);
@@ -35,31 +42,44 @@ export function criarCacheMupac(rows,header,politica){
 }
 // Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
 // Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
-export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{}}){
- let restantes=[],ok=0,ondasSemValidos=0,interrompido=false;
+export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{},atividade=()=>{}}){
+ if(!Number.isInteger(n)||n<1)throw Error('Limite de lote inválido.');
+ let restantes=[],ok=0,interrompido=false,ativos=0,tentativas=0;
+ const notificar=(passo,tamanho)=>atividade({ativos,tentativas,passo,tamanho,ok,total:alvos.length});
  async function rodar(registros,tamanho,passo){
-  const falhas=[];let processados=0;for(const onda of ondasLote(registros,tamanho,2)){
-   if(!continuar()){interrompido=true;return falhas;}
-   const antes=ok;
-   const resultados=await Promise.allSettled(onda.map(async batch=>{
-    const r=await solicitar(batch);for(const v of r.validos){await gravar(v);ok++;}
-    for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
-   }));
-   const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
-   processados+=onda.reduce((s,b)=>s+b.length,0);
-   ondasSemValidos=ok===antes?ondasSemValidos+1:0;
-   if(ondasSemValidos>=3){
-    if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(processados)];}
-    evento('circuito',{passo});interrompido=true;return falhas;
+  const falhas=[];let proximo=0,semValidos=0,reduzir=false,erro=null;
+  // Dois trabalhadores independentes. O rápido não fica aguardando o lento.
+  async function trabalhador(){
+   while(!erro&&!reduzir&&continuar()&&proximo<registros.length){
+    const batch=registros.slice(proximo,proximo+tamanho);proximo+=batch.length;
+    ativos++;tentativas++;
+    try{
+     notificar(passo,tamanho);
+     const r=await solicitar(batch);let gravados=0;
+     for(const v of r.validos){await gravar(v);ok++;gravados++;}
+     for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
+     semValidos=gravados?0:semValidos+1;
+     // Mesmo limite de proteção anterior: seis lotes consecutivos sem resultado.
+     if(semValidos>=6)reduzir=true;
+    }catch(e){erro??={causa:e};}
+    finally{ativos--;try{notificar(passo,tamanho);}catch(e){erro??={causa:e};}}
    }
-  }return falhas;
+  }
+  await Promise.all([trabalhador(),trabalhador()]);
+  if(erro)throw erro.causa;
+  if(!continuar()){interrompido=true;return falhas;}
+  if(reduzir){
+   if(passo<3){evento('reduzir',{passo});return [...falhas,...registros.slice(proximo)];}
+   evento('circuito',{passo});interrompido=true;
+  }
+  return falhas;
  }
  restantes=await rodar(alvos,n,1);
- // Reprocessa exclusivamente as falhas, com lotes menores e uma tentativa individual final.
- if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,3,2);}
- if(!interrompido&&restantes.length&&continuar()){ondasSemValidos=0;restantes=await rodar(restantes,1,3);}
+ if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,Math.min(n,3),2);
+ if(!interrompido&&restantes.length&&continuar())restantes=await rodar(restantes,1,3);
  return {ok,total:alvos.length,restantes:alvos.length-ok,interrompido:interrompido||!continuar()};
 }
+
 const val=(s,n)=>String(s??'').trim().slice(0,n);
 const elegivel=r=>['A','B','C'].includes(r.classificacao?.classe);
 export function historicoClassificacao(r){const h=Array.isArray(r.historicoClassificacoes)?[...r.historicoClassificacoes]:[];for(const c of [r.classificacaoAnterior,r.classificacao])if(c&&!h.some(x=>JSON.stringify(x)===JSON.stringify(c)))h.push(c);return h;}
@@ -117,6 +137,15 @@ export function entradaLead(r,acao,header=[]){
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
 }
+// Resposta de geração individual: exatamente um resultado completo ou uma falha identificada.
+export function separarMensagensParciais(batch,r,header=[]){
+ if(batch.length!==1)throw Error('A geração editorial requer um profissional por chamada.');
+ const itens=r?.conteudo?.itens,falhas=r?.falhas??[],lead=batch[0];
+ if(!Array.isArray(itens)||!Array.isArray(falhas)||itens.length+falhas.length!==1)throw Error('Resposta editorial não conciliada.');
+ if(falhas.length){const f=falhas[0];if(f.id!==lead.id||typeof f.motivo!=='string'||!/^[A-Z_]{2,50}$/.test(f.motivo))throw Error('Falha editorial não conciliada.');return {validos:[],recuperar:[{row:lead,motivo:f.motivo}]};}
+ if(itens[0]?.id!==lead.id)throw Error('Identidade editorial divergente.');
+ try{return {validos:aplicarLote('mensagens_lote',batch,r.conteudo,header),recuperar:[]};}catch{return {validos:[],recuperar:[{row:lead,motivo:'VALIDACAO_LOCAL'}]};}
+}
 export function aplicarLote(acao,rows,result,header=[],politica=null){
  const inputs=rows.map(r=>entradaLead(r,acao,header));
  const validos=acao==='classificar_lote'&&politica?Array.isArray(result?.itens)&&result.itens.length===inputs.length&&new Set(result.itens.map(i=>i?.id)).size===inputs.length&&inputs.every(l=>validarDecisaoMupac(result.itens.find(i=>i?.id===l.id),l,politica)):validarResultadoLote(acao,result,inputs);
@@ -135,9 +164,13 @@ export function aprovarClassificacao(r){
 export function prontoParaProducao(r){
  return !!(r.baseAprovada&&elegivel(r)&&mensagensLoteValidas(r.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel')&&r.auditoria?.estado==='apto');
 }
+// A seleção de um perfil ou uma sequência incompleta não equivale a texto gerado.
+export function sequenciaCompleta(r){
+ return mensagensLoteValidas(r?.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&!String(r.interacao||'').trim()&&['pendente','nao_aplicavel'].includes(m.estado));
+}
 export function indicadoresLote(rows){
  const c=Object.fromEntries(CLASSES_LOTE.map(k=>[k,0]));let semClassificacao=0,base=0,gerados=0,auditados=0,prontos=0,aprovados=0;
- for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(r.mensagens)gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
+ for(const r of rows){const k=r.classificacao?.classe;if(classificacaoAtual(r)&&Object.hasOwn(c,k))c[k]++;else semClassificacao++;if(r.baseAprovada)base++;if(sequenciaCompleta(r))gerados++;if(r.auditoria)auditados++;if(prontoParaProducao(r)){prontos++;if(r.aprovacao)aprovados++;}}
  return {...c,semClassificacao,base,gerados,auditados,prontos,aprovados,total:rows.length};
 }
 const csvCell=v=>{let s=String(v??'');if(/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
@@ -261,7 +294,7 @@ export function selecionarAmostra(rows){
 export function assinaturaAmostra(rows,ids){
  if(!Array.isArray(ids)||!ids.length||ids.length!==Math.min(5,rows.filter(r=>r.baseAprovada&&elegivel(r)).length)||new Set(ids).size!==ids.length)return '';
  const rs=ids.map(id=>rows.find(r=>r.id===id));
- if(rs.some(r=>!r?.baseAprovada||!elegivel(r)||!mensagensLoteValidas(r.mensagens,true)||r.mensagens.some(m=>m.estado==='pendente'&&m.id!=='MSG-LIKE')))return '';
+ if(rs.some(r=>!r?.baseAprovada||!elegivel(r)||!sequenciaCompleta(r)))return '';
  return JSON.stringify(rs.map(r=>({id:r.id,perfil:r.perfil,classe:r.classificacao.classe,justificativa:r.classificacao.justificativa,nome:r.nome,cargo:r.cargo,empresa:r.empresa,contexto:r.contexto,interacao:r.interacao,mensagens:r.mensagens})));
 }
 export function amostraAprovada(rows,amostra){

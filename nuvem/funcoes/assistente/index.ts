@@ -1422,7 +1422,7 @@ function registrarConsumoEstrategia(uso:ConsumoEstrategia[]|undefined,prov:Prove
  uso.push({provedor:prov.id,modelo,entrada:n(u?.input_tokens??u?.prompt_tokens),saida:n(u?.output_tokens??u?.completion_tokens),cache_leitura:n(u?.cache_read_input_tokens??u?.prompt_tokens_details?.cached_tokens),cache_gravacao:n(u?.cache_creation_input_tokens)});
 }
 export async function chamarIA(sistema: string, usuario: string, teto: number, rapido = false,
-                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean; uso?:ConsumoEstrategia[] }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
+                        marca?: { provedor?: string; modelo?: string; fila?: Provedor[]; recuperarLimiteSaida?: boolean; recuperouLimiteSaida?: boolean; uso?:ConsumoEstrategia[]; cachePrefixo?:number }, schemaEstrategia?: Record<string, unknown>): Promise<string> {
   const fila=marca?.fila||PROVEDORES;
   if (!fila.length) {
     throw new Error('Nenhum provedor de IA configurado. Ponha IA_CHAVE_OPENAI (ou ' +
@@ -1436,7 +1436,7 @@ export async function chamarIA(sistema: string, usuario: string, teto: number, r
       let usouRapido = rapido;
       let texto: string;
       try {
-        texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia, marca?.recuperarLimiteSaida === true,marca?.uso);
+        texto = await chamarProvedor(prov, sistema, usuario, teto, rapido, schemaEstrategia, marca?.recuperarLimiteSaida === true,marca?.uso,marca?.cachePrefixo);
       } catch (e) {
         // A resposta vazia/truncada por max_tokens lança antes do lerJSON.
         // Recuperação única, no MESMO provedor e na MESMA credencial BYOK.
@@ -1444,7 +1444,7 @@ export async function chamarIA(sistema: string, usuario: string, teto: number, r
             !(e instanceof RecusaDaIA) || !e.limiteSaida) throw e;
         usouRapido = false;
         marca.recuperouLimiteSaida = true;
-        texto = await chamarProvedor(prov, sistema, usuario, Math.min(8000, Math.max(6000, teto * 2)), false, schemaEstrategia, true,marca?.uso);
+        texto = await chamarProvedor(prov, sistema, usuario, Math.min(8000, Math.max(6000, teto * 2)), false, schemaEstrategia, true,marca?.uso,marca?.cachePrefixo);
       }
       if (marca) { marca.provedor = prov.nome; marca.modelo = usouRapido ? prov.modeloRapido : prov.modelo; }
       return texto;
@@ -1544,13 +1544,20 @@ export function valeTentarMaior(teto: number, maxChave: string): boolean {
   return espacoDeResposta(maior, maxChave) > espacoDeResposta(teto, maxChave);
 }
 
+// Prefixo estável opt-in, exclusivamente solicitado por classificação em volume.
+// Concatenação preserva o JSON e nenhuma evidência de lead fica no bloco cacheado.
+export function conteudoClaudeComCache(usuario:string,prefixo?:number){
+ if(typeof prefixo!=='number'||!Number.isInteger(prefixo)||prefixo<=0||prefixo>=usuario.length)return usuario;
+ return [{type:'text',text:usuario.slice(0,prefixo),cache_control:{type:'ephemeral'}},{type:'text',text:usuario.slice(prefixo)}];
+}
 async function chamarProvedor(
-  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>, respostaIntegral = false,uso?:ConsumoEstrategia[]
+  prov: Provedor, sistema: string, usuario: string, teto: number, rapido: boolean, schemaEstrategia?: Record<string, unknown>, respostaIntegral = false,uso?:ConsumoEstrategia[],cachePrefixo?:number
 ): Promise<string> {
   const escolhido = rapido ? prov.modeloRapido : prov.modelo;
 
   if (prov.id === 'anthropic') {
-    const r = await fetch(CATALOGO.anthropic.base + '/messages', {
+    const conteudo=conteudoClaudeComCache(usuario,cachePrefixo);
+    const pedirClaude=(content:ReturnType<typeof conteudoClaudeComCache>)=>fetch(CATALOGO.anthropic.base + '/messages', {
       method: 'POST',
       headers: {
         'x-api-key': prov.chave,
@@ -1561,10 +1568,13 @@ async function chamarProvedor(
         model: escolhido,
         max_tokens: teto,
         system: sistema,
-        messages: [{ role: 'user', content: usuario }],
+        messages: [{ role: 'user', content }],
         ...parametrosJSONClaude(schemaEstrategia,escolhido)
       })
     });
+    let r=await pedirClaude(conteudo);
+    // Fallback somente para recusa explícita do parâmetro de cache, antes da geração.
+    if(Array.isArray(conteudo)&&r.status===400){const aviso=await r.clone().text().catch(()=> '');if(/cache_control|cache breakpoint|cache_control.*unsupported/i.test(aviso))r=await pedirClaude(usuario);}
     if (!r.ok) throw new RecusaDaIA(await explicarRecusa(r, escolhido, prov), r.status, prov.id);
     const j = await r.json();
     registrarConsumoEstrategia(uso,prov,escolhido,j);
