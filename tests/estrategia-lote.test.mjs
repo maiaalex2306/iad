@@ -214,12 +214,17 @@ test('MUPAC: lotes reduzem de 10 para 3 sem perder os IDs ainda não processados
 test('MUPAC: cache local só reutiliza evidências idênticas com política vigente',async()=>{
  const {criarCacheMupac}=await import('../src/estrategia-lote-core.mjs');
  const {compilarPoliticaMupac,construirDecisaoMupac}=await import('../src/estrategia-core.mjs');
- const p=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora',B:'Gerente',C:'Analista'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
- const x=importarLote('profileUrl,nome,cargo,empresa,companyLinkedInUrl,industry\nhttps://www.linkedin.com/in/qa1/,Ana,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa2/,Bia,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa3/,Eva,Gerente,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria');
+ const p=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora financeira',B:'Gerente',C:'Analista'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
+ const x=importarLote('profileUrl,nome,cargo,empresa,companyLinkedInUrl,industry\nhttps://www.linkedin.com/in/qa1/,Ana,Diretora financeira,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa2/,Bia,Diretora financeira,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qa3/,Eva,Gerente,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria');
  const l=entradaLead(x.leads[0],'classificar_lote',x.header);
  const item=construirDecisaoMupac({id:l.id,q:'Q3',p:'P1',ec:['c1'],ep:['p1'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Conta e função compatíveis',h:'Investigar custos',l:''},l,p).item;
  const row=aplicarLote('classificar_lote',[x.leads[0]],{itens:[item]},x.header,p)[0],cache=criarCacheMupac([row],x.header,p);
  const b=cache.recuperar(x.leads[1]);assert.equal(b.id,x.leads[1].id);assert.equal(b.classificacao.classe,'A');assert.equal(b.classificacaoReutilizadaDe,row.id);assert.equal(b.baseAprovada,false);assert.deepEqual(b.originais,x.leads[1].originais);
+ const generico=importarLote('profileUrl,nome,cargo,empresa,companyLinkedInUrl,industry\nhttps://www.linkedin.com/in/qag1/,Ana,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria\nhttps://www.linkedin.com/in/qag2/,Bia,Diretora,Empresa QA,https://www.linkedin.com/company/empresa-qa/,Indústria');
+ const lg=entradaLead(generico.leads[0],'classificar_lote',generico.header);
+ const ig=construirDecisaoMupac({...item.avaliacao,id:lg.id,q:'Q3',p:'P1',ec:['c1'],ep:['p1'],s:'SIM',f:'MEDIA',x:'',xt:'',j:'Cargo genérico de decisão legada',h:'Diagnóstico',l:''},lg,p).item;
+ const rg=aplicarLote('classificar_lote',[generico.leads[0]],{itens:[ig]},generico.header,p)[0];
+ assert.equal(criarCacheMupac([rg],generico.header,p).recuperar(generico.leads[1]),null);
  assert.equal(cache.recuperar(x.leads[2]),null);assert.equal(criarCacheMupac([row],x.header,{...p,id:'outra-politica'}).recuperar(x.leads[1]),null);
 });
 
