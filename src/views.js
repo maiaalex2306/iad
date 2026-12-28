@@ -2631,31 +2631,7 @@
         (m === 'lista' ? '☰ Lista' : '▦ Kanban') + '</button>';
     }).join(' ');
 
-    /* A ponte é a fila de espera: o Linked Helper entrega lá e o lead fica
-       guardado 30 dias. O botão vive aqui, e não em Configuração, porque é aqui
-       que o vendedor está quando pensa em pipeline. */
-    /* O botão não some mais. Sumir é a pior das três opções: quem procura por
-       ele conclui que o app perdeu a função, e não há nada na tela dizendo
-       que falta uma empresa escolhida ou uma ponte configurada. Ele fica, e
-       quando não dá para usar, diz por quê. */
-    const importar = global.IADIntegracoes.configurada()
-      ? '<button class="btn mini" onclick="App.importarLeads()"' +
-        ' data-ajuda-titulo="Importar do Linked Helper" data-ajuda="Traz quem respondeu no LinkedIn.' +
-        ' Você confere a lista e importa de uma vez: empresa, contato, oportunidade e a resposta como evidência.">Importar LH</button>'
-      : '<button class="btn ghost mini" onclick="App.porQueSemPonteLH()"' +
-        ' data-ajuda-titulo="Importar do Linked Helper" data-ajuda="A ponte não está disponível agora. Clique para saber por quê.">Importar LH</button>';
-
-    /* LinkLeads: o app desktop de prospecção entrega na mesma ponte, com marca
-       de origem. Mesmo fluxo do Importar LH (conferir, classificar, importar),
-       mas só com o que veio do LinkLeads — e o papel confirmado lá vem junto. */
-    const linkleads = global.IADIntegracoes.configurada()
-      ? '<button class="btn mini" onclick="App.importarLeads(\'linkleads\')"' +
-        ' data-ajuda-titulo="Importar do LinkLeads" data-ajuda="Traz quem respondeu às campanhas do LinkLeads.' +
-        ' Você confere a lista e importa de uma vez: empresa, contato com o papel no grupo comprador, oportunidade e a resposta como evidência.">LinkLeads</button>'
-      : '<button class="btn ghost mini" onclick="App.porQueSemPonteLH()"' +
-        ' data-ajuda-titulo="Importar do LinkLeads" data-ajuda="A ponte não está disponível agora. Clique para saber por quê.">LinkLeads</button>';
-
-    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar + importar + linkleads + (global.IADNuvem?.conectado()?'<button class="btn mini" onclick="App.importarFilaLH()">Recebimentos LH</button>':'') +
+    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
@@ -7088,11 +7064,11 @@
 
   function definirAbaConfig(a) { abaConfig = a; }
 
-  let abaGestao='carteiras';
+  let abaGestao='lh';
   function definirAbaGestao(aba){if(['carteiras','lh','fila','indicadores'].includes(aba))abaGestao=aba;}
   function gestaoComercial() {
-    if(!global.IADAuth.ehGestor()||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Acesso restrito à gestão da empresa.</p></div>';
-    const areas=[['carteiras','Carteiras','Acompanhe oportunidades e responsáveis; distribua somente dentro da empresa autorizada.'],['lh','Recebimentos LH','Consulte entregas persistidas da conexão LinkedHelper e distribua para responsáveis; não cria oportunidades automaticamente.'],['fila','Indicações Finder','Revise indicações, localize a conta e aceite somente com responsável ativo.'],['indicadores','Indicadores','Consulte carteira, valores e resultados por empresa, responsável e origem Finder; não some visões do mesmo negócio.']];
+    if(!global.IADAuth.ehGestor()){if(global.IADAuth.atual()?.papel!=='usuario'||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Entre com uma sessão comercial autorizada.</p></div>';return '<section class="gc-page"><div class="gc-intro"><h1>Gestão comercial</h1><p>Recebimentos da sua carteira</p></div><div id="mega-admin" data-modo="recebimentos-pessoais" aria-live="polite"></div></section>';}if(!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Conecte-se à nuvem para receber e distribuir oportunidades.</p></div>';
+    const areas=[['carteiras','Carteiras','Acompanhe oportunidades e responsáveis; distribua somente dentro da empresa autorizada.'],['lh','Recebimentos LH','Receba respostas, revise, distribua e importe aqui. Nenhum registro vira oportunidade sem confirmação.'],['fila','Indicações Finder','Revise indicações, localize a conta e aceite somente com responsável ativo.'],['indicadores','Indicadores','Consulte carteira, valores e resultados por empresa, responsável e origem Finder; não some visões do mesmo negócio.']];
     return '<section class="gc-page"><div class="gc-intro"><h1>Gestão comercial</h1><p>Receba, distribua e acompanhe oportunidades.</p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></div><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label,help])=>'<button type="button" class="iad-config-link" data-ajuda-titulo="'+esc(label)+'" data-ajuda="'+esc(help)+'" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
       (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>')+'</section>';
   }
@@ -7465,8 +7441,7 @@
   }
 
   function configLinkedHelper() {
-    return blocoLinkedHelper() + listaDeDescartados() + auditoriaDasCampanhas() +
-      blocoListaDeCampanha();
+    return '<section class="card"><h2>Linked Helper</h2><p>Recebimento, revisão e importação agora ficam em Gestão comercial. Mantenha os webhooks em uso.</p><button class="btn" onclick="App.abrirRecebimentosLH()" data-ajuda-titulo="Recebimentos LH" data-ajuda="Abra a central para consultar sua conexão e revisar os contatos antes de importar.">Abrir Recebimentos LH</button><details style="margin-top:12px"><summary>Configuração da integração existente</summary><p class="small muted">Somente manutenção autorizada. Não altere a ponte para corrigir uma falha de seleção da conexão.</p><button class="btn ghost mini" onclick="App.configurarPonte()">Configurar ponte existente</button></details></section>'+blocoListaDeCampanha();
   }
 
   /* ---------------- a lista que SAI para uma campanha ----------------
