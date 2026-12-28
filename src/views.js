@@ -7066,11 +7066,12 @@
 
   let abaGestao='lh';
   function definirAbaGestao(aba){if(['carteiras','lh','fila','indicadores'].includes(aba))abaGestao=aba;}
+  function historicoLH(){return '<details class="card gc-secondary"><summary>Histórico de descartes, recusas e tarefas</summary>'+avisoDeTarefasDoLH()+listaDeDescartados()+auditoriaDasCampanhas()+'</details>';}
   function gestaoComercial() {
     if(!global.IADAuth.ehGestor()){if(global.IADAuth.atual()?.papel!=='usuario'||!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Entre com uma sessão comercial autorizada.</p></div>';return '<section class="gc-page"><div class="gc-intro"><h1>Gestão comercial</h1><p>Recebimentos da sua carteira</p></div><div id="mega-admin" data-modo="recebimentos-pessoais" aria-live="polite"></div><details class="card gc-secondary"><summary>Histórico de descartes e recusas</summary>'+listaDeDescartados()+auditoriaDasCampanhas()+'</details></section>';}if(!global.IADNuvem.conectado())return '<div class="card"><h1>Gestão comercial</h1><p>Conecte-se à nuvem para receber e distribuir oportunidades.</p></div>';
     const areas=[['carteiras','Carteiras','Acompanhe oportunidades e responsáveis; distribua somente dentro da empresa autorizada.'],['lh','Recebimentos LH','Receba respostas, revise, distribua e importe aqui. Nenhum registro vira oportunidade sem confirmação.'],['fila','Indicações Finder','Revise indicações, localize a conta e aceite somente com responsável ativo.'],['indicadores','Indicadores','Consulte carteira, valores e resultados por empresa, responsável e origem Finder; não some visões do mesmo negócio.']];
     return '<section class="gc-page"><div class="gc-intro"><h1>Gestão comercial</h1><p>Receba, distribua e acompanhe oportunidades.</p><a href="#/playbook" onclick="App.irNoManual(\'m-implantacao\');return false;">Guia de implantação</a></div><nav aria-label="Áreas da gestão comercial" class="iad-gestao-nav">'+areas.map(([id,label,help])=>'<button type="button" class="iad-config-link" data-ajuda-titulo="'+esc(label)+'" data-ajuda="'+esc(help)+'" aria-current="'+(id===abaGestao?'page':'false')+'" onclick="App.abaGestao(\''+id+'\')">'+esc(label)+'</button>').join('')+'</nav>'+
-      (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>')+(abaGestao==='lh'&&global.IADIntegracoes.empresaAtual()?'<details class="card gc-secondary"><summary>Histórico de descartes, recusas e tarefas</summary>'+avisoDeTarefasDoLH()+listaDeDescartados()+auditoriaDasCampanhas()+'</details>':'')+'</section>';
+      (abaGestao==='carteiras'?'<div id="gestao-carteiras" aria-live="polite"></div>':'<div id="mega-admin" data-modo="'+abaGestao+'" aria-live="polite"></div>')+'</section>';
   }
   function dados() {
     const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
@@ -8887,6 +8888,7 @@
   global.IADViewsManualDados = Object.freeze({ FILTROS: FILTROS });
 
   global.IADViews = {
+    historicoLH,
     semServidor,
     orientacaoFoco: blocosDaOrientacao,
     hoje, painel, pipeline, tarefas, cockpit, revisao, maisRevisao, reiniciarRevisao,
