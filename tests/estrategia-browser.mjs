@@ -513,6 +513,7 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  await p.getByRole('button',{name:'Revisar e aprovar campanha',exact:true}).click();
  await p.getByRole('button',{name:'Aprovar material editado',exact:true}).click();
  await p.getByText('Material aprovado. Não foi disparado.',{exact:true}).waitFor();
+ await p.getByText('Pesquisa de leads, resultados e ferramentas avançadas',{exact:true}).click();await p.getByRole('button',{name:'Abrir roteiro avançado',exact:true}).click();
  await painelReal.getByText('continuidade.csv · 6 linhas · 6 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor();
  await painelReal.getByText('Base importada conferida pelo gestor.',{exact:true}).waitFor();
  assert.equal(await painelReal.getByLabel('Importar CSV de leads').count(),0);
@@ -558,6 +559,7 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  await p.getByLabel('Segmento da campanha',{exact:true}).selectOption('Educação');
  await p.getByLabel('Consultar campanha',{exact:true}).selectOption(campanhaContinuidade);
  await p.getByLabel('Material da campanha',{exact:true}).selectOption('qa-continuidade-novo');
+ if(await p.getByRole('button',{name:'Abrir roteiro avançado',exact:true,includeHidden:true}).count()){await p.getByText('Pesquisa de leads, resultados e ferramentas avançadas',{exact:true}).click();await p.getByRole('button',{name:'Abrir roteiro avançado',exact:true}).click();}
  await p.getByRole('button',{name:'02 · Preparação da Planilha de Leads',exact:true}).click();
  await p.getByRole('button',{name:'Baixar e importar a base CSV',exact:true}).click();
  await painelReal.getByRole('heading',{name:'Bases importadas anteriormente',exact:true}).waitFor();

@@ -3,7 +3,7 @@ import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,pageOf,putLead,deleteCampaign,recuperarCopiaLocal,listarMetasLote} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,PROTOCOLO_MUPAC,compilarPoliticaMupac,PROTOCOLO_MENSAGENS_REPARO,LIMITES_MENSAGENS_LINKEDIN,normalizarTextoEditorial,prepararReparoEditorial,LOTE_TAMANHOS} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,ondasLote,separarClassificacaoParcial,separarMensagensParciais,processarQualificacaoResiliente,criarCacheMupac,candidatosRevisaoMupac,historicoClassificacao,ordenarPrioridadeMupac,aprovarClassificacao,prontoParaProducao,sequenciaCompleta,indicadoresLote,painelOperacional,leadsParaEtapa,exportarLote,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,aplicarLote,classificacaoAtual,ondasLote,separarClassificacaoParcial,separarMensagensParciais,processarQualificacaoResiliente,criarCacheMupac,candidatosRevisaoMupac,historicoClassificacao,ordenarPrioridadeMupac,aprovarClassificacao,prontoParaProducao,sequenciaCompleta,indicadoresLote,painelOperacional,leadsParaEtapa,exportarLote,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,estadoCentralUnificada,planoQualidadeAutomatica,mesclarQualidadeAutomatica,exportarABCExcel,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
@@ -18,7 +18,8 @@ function tabelaPrevia(root,meta,rows,campos=['nome','empresa','cargo','perfil','
 export function montarPreviaCsv(root){
  const fi=help(e('input'),'Ler CSV','Prévia local, sem gravar ou classificar até aprovação do briefing.');fi.type='file';fi.accept='.csv,text/csv';fi.setAttribute('aria-label','Ler CSV em rascunho');const out=e('div');root.append(e('p','Você pode conferir o arquivo antes de aprovar a estratégia. Esta prévia não grava o lote nem usa IA.'),fi,out);fi.addEventListener('change',async()=>{const f=fi.files?.[0];if(!f)return;out.replaceChildren(e('p','Lendo CSV…'));try{const x=importarLote(await lerCsv(f));out.replaceChildren(e('p',f.name+' · '+x.total+' linhas · '+x.leads.length+' perfis válidos · '+x.duplicados+' duplicados · '+x.invalidos+' inválidos'));tabelaPrevia(out,x,x.leads);}catch(err){out.replaceChildren(e('p',err.message));}});
 }
-export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar,nuvem,navegar,iaDisponivel=true,somenteImportacao=false,segmento='',permitirLegado=false,logEvento=()=>{},arquivosLocais}){
+export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar,nuvem,navegar,iaDisponivel=true,somenteImportacao=false,segmento='',permitirLegado=false,logEvento=()=>{},arquivosLocais,unificado=false}){
+ if(unificado)etapa='download';
  const campanhaId=briefing.conteudo.campanha_id;
  const baseScope={userId:usuario.id,tenantId:usuario.tenantId,role:'gestor-estrategia-lote',ownerFilter:'base:'+JSON.stringify([segmento,campanhaId])};
  const scope=somenteImportacao?baseScope:{...baseScope,ownerFilter:briefing.id};
@@ -45,7 +46,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
  const status=e('p','','small muted');status.setAttribute('role','status');
  const inform=t=>{msg=t;status.textContent=t;};
  const desenharLote=()=>{if(!live()||!progresso)return;let d=root.querySelector('[data-lote-progresso]');if(!d){d=e('dialog','','es-progress');d.dataset.loteProgresso='1';d.setAttribute('aria-label','Processamento do lote');d.addEventListener('cancel',ev=>ev.preventDefault());root.append(d);}
- const p=progresso,bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;d.replaceChildren(e('h3',p.titulo),e('strong',Math.floor(p.ok*100/Math.max(1,p.total))+'% · '+p.ok+' de '+p.total+' leads gravados','es-metric'),bar,e('p',msg),...(p.atividade?[e('p','Lotes ativos: '+p.atividade.ativos+' · Lotes iniciados: '+p.atividade.tentativas+' · Capacidade por lote: '+p.atividade.tamanho+' · Etapa: '+p.atividade.passo+'/3','small muted')]:[]),e('p','Contagem real de registros persistidos. Não estima o tempo restante.','small muted'),b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada. As requisições em andamento serão concluídas.');desenharLote();}));
+ const p=progresso,bar=e('progress');bar.max=Math.max(1,p.total);bar.value=p.ok;d.replaceChildren(e('h3',p.titulo),e('strong',Math.floor(p.ok*100/Math.max(1,p.total))+'% · '+p.ok+' de '+p.total+' leads gravados','es-metric'),bar,e('p',msg),...(p.atividade?[e('p',p.atividade.ativos+' solicitação(ões) em processamento · '+p.atividade.tentativas+' iniciadas','small muted')]:[]),e('p','Contagem real de registros persistidos. Não estima o tempo restante.','small muted'),b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada. As requisições em andamento serão concluídas.');desenharLote();}));
  if(!d.open)d.showModal();};
 
  const atualizar=async r=>{alive();await putLead(db,r);alterado=true;const i=rows.findIndex(v=>v.id===r.id);if(i>=0)rows[i]=r;};
@@ -114,18 +115,75 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
     const result=await ia({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:batch.map(r=>entradaLead(r,acao,meta.header)),...(acao==='auditar_lote'?{cache_prompt:true}:{}),...(acao==='classificar_lote'?{versao_prompt:PROMPT_QUALIFICACAO_VERSAO}:{}),...(acao==='mensagens_lote'&&ids?{mostrar_prompt:true}:{}),...(acao==='mensagens_lote'&&amostraAprovada(rows,meta.amostra)?{exemplos:exemplosParaGeracao(rows,meta.amostra,batch)}:{})});
     alive();if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao))throw Error('A referência aprovada mudou; lote interrompido.');
     if(acao==='classificar_lote'&&result.versao_prompt!==PROMPT_QUALIFICACAO_VERSAO)throw Error('A versão da classificação no servidor não corresponde à tela. Atualize o IaD; resultados anteriores preservados.');
-    return aplicarLote(acao,batch,result.conteudo,meta.header).map(r=>acao==='mensagens_lote'?{...r,promptGeracao:ids&&result.prompt_geracao?result.prompt_geracao:null}:r);
+    const validados=aplicarLote(acao,batch,result.conteudo,meta.header);for(const r of validados){await atualizar(r);ok++;progresso.ok=ok;inform('Gravados '+ok+' de '+alvos.length+' registros.');desenharLote();}return validados;
    }));
    // A falha de uma chamada não descarta a resposta válida da outra.
-   alive();for(const x of resultados)if(x.status==='fulfilled')for(const r of x.value){await atualizar(r);ok++;progresso.ok=ok;}
+   alive();
    inform('Gravados '+ok+' de '+alvos.length+' registros.');registrar('Checkpoint do lote',acao+' · '+ok+'/'+alvos.length);desenharLote();
    const erro=resultados.find(x=>x.status==='rejected');if(erro)throw erro.reason;
   }
   inform((stop?'Pausado. ':'')+ok+' de '+alvos.length+' registros gravados; resultados anteriores preservados.');registrar('Processamento do lote encerrado',acao+' · '+ok+'/'+alvos.length+(stop?' · pausado':''));
  };
+ // Recupera somente campos sinalizados. Cada correção fica gravada apenas
+ // depois de reauditoria apta; falhas não apagam os textos anteriores.
+ const auditarUm=async r=>{
+  const result=await ia({acao:'auditar_lote',briefing_id:briefing.id,revisao:briefing.revisao,leads:[entradaLead(r,'auditar_lote',meta.header)],cache_prompt:true});alive();
+  if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao))throw Error('Referência de auditoria alterada.');
+  return aplicarLote('auditar_lote',[r],result.conteudo,meta.header)[0];
+ };
+ const prepararQualidade=async()=>{
+  if(!amostraAprovada(rows,meta.amostra))throw Error('Aprove primeiro os exemplos.');
+  if(rows.some(r=>r.baseAprovada&&!sequenciaCompleta(r)))await processar('mensagens_lote');
+  if(stop||!live()||rows.some(r=>r.baseAprovada&&!sequenciaCompleta(r)))return;
+  if(rows.some(r=>r.baseAprovada&&(!r.auditoria||r.mensagens?.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente'))))await processar('auditar_lote');
+  if(stop||!live())return;
+  const feedback=new Map();
+  for(let rodada=1;rodada<=2&&!stop&&live();rodada++){
+   const plano=planoQualidadeAutomatica(rows,meta.amostra?.ids||[]);if(!plano.length)break;
+   progresso={ok:0,total:plano.length,titulo:'Corrigindo e revalidando a qualidade'};inform('Rodada '+rodada+' de 2. Somente as mensagens sinalizadas.');desenharLote();
+   let feitos=0;
+   for(const onda of ondasLote(plano,1,2)){
+    if(stop||!live())break;
+    const respostas=await Promise.allSettled(onda.map(async ([p])=>{
+     let r=rows.find(x=>x.id===p.id);if(!r)return;
+     if(p.semCodigo){
+      const novo=await auditarUm(r);await atualizar(novo);r=novo;
+      const atual=planoQualidadeAutomatica(rows,meta.amostra?.ids||[]).find(x=>x.id===r.id);
+      if(!atual){feitos++;progresso.ok=feitos;desenharLote();return;}p=atual;
+     }
+     const ids=p.problemas.map(x=>x.id);if(!ids.length){registrar('Qualidade: diagnóstico sem campo','Lead '+r.id);return;}
+     const anteriores=r.mensagens.map(m=>ids.includes(m.id)?{...m,texto:'',estado:'pendente'}:m),problemas=p.problemas.map(x=>({...x,erros:[...x.erros,...(feedback.get(r.id)||[]).filter(z=>z.includes(x.id)).map(z=>'Auditoria comercial: '+z.slice(0,700))].slice(0,8)}));
+     const result=await ia({acao:'mensagens_lote',briefing_id:briefing.id,revisao:briefing.revisao,leads:[entradaLead(r,'mensagens_lote',meta.header)],protocolo_mensagens:PROTOCOLO_MENSAGENS_REPARO,mensagens_preservadas:anteriores,problemas_editoriais:problemas,max_campos_editoriais:7,cache_prompt:true});
+     alive();if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao)||result.protocolo_mensagens!==PROTOCOLO_MENSAGENS_REPARO)throw Error('Contrato editorial divergente.');
+     const parte=separarMensagensParciais([r],result,meta.header);if(!parte.validos.length){registrar('Qualidade: correção incompleta','Lead '+r.id+' · '+parte.recuperar[0]?.motivo);return;}
+     let candidato;try{candidato=mesclarQualidadeAutomatica(r,parte.validos[0].mensagens,ids);}catch(err){registrar('Qualidade: redação não validada','Lead '+r.id+' · '+err.message);return;}
+     if(ids.some(id=>candidato.mensagens.find(m=>m.id===id).texto===r.mensagens.find(m=>m.id===id).texto)){registrar('Qualidade: correção sem mudança','Lead '+r.id);return;}
+     const validado=await auditarUm(candidato);if(validado.auditoria.estado!=='apto'){feedback.set(r.id,validado.auditoria.problemas||[]);registrar('Qualidade: reauditoria sinalizada','Lead '+r.id);return;}
+     if(meta.amostra?.ids?.includes(r.id))validado.reparoAmostra={original:r.reparoAmostra?.original||r.mensagens,atual:JSON.stringify(validado.mensagens)};
+     await atualizar(validado);feitos++;progresso.ok=feitos;inform(feitos+' de '+plano.length+' sequências corrigidas e revalidadas nesta rodada.');desenharLote();
+    }));
+    const erro=respostas.find(x=>x.status==='rejected');if(erro)throw erro.reason;
+   }
+  }
+  const s=estadoCentralUnificada(rows,meta);inform(s.apto?'Qualidade concluída: '+s.o.base+' sequências aptas. Aprove a campanha para gerar os arquivos.':'Resultados preservados. '+s.o.aptos+' de '+s.o.base+' aptas; '+s.plano.length+' sequências sinalizadas. Retome somente o necessário.');registrar('Qualidade automática','Aptos '+s.o.aptos+'/'+s.o.base+' · sinalizados '+s.plano.length);
+ };
+ const aprovarCampanhaCompleta=async()=>{
+  const s=estadoCentralUnificada(rows,meta);if(!s.apto||!s.o.amostra||s.m.semClassificacao||s.m.base!==s.elegiveis)throw Error('A campanha ainda não está integralmente apta.');
+  if(!confirm('Liberar as '+s.o.base+' sequências auditadas e preparar os arquivos? Nenhuma mensagem será enviada.'))return;
+  const data=new Date().toISOString();
+  for(const r of rows.filter(r=>r.baseAprovada&&prontoParaProducao(r)&&!r.aprovacao))await atualizar({...r,aprovacao:{autor:usuario.id,data}});
+  const q=qualidadeGlobal(rows),auditoria=await hashBytes(new TextEncoder().encode(exportarLote(meta,rows,'producao'))),lh=await hashBytes(new TextEncoder().encode(exportarCamposLH(rows)));
+  await gravarMeta({...meta,qualidade:{assinatura:q.assinatura,motivo:'Controle automático concluído: textos iguais e modelos em contextos distintos tratados; modelos restantes de mesma conta e função, com auditoria apta.',origem:'automatica',autor:usuario.id,data},producao:{hashes:{auditoria,lh},autor:usuario.id,data}});
+  inform('Campanha aprovada. Os arquivos de produção estão disponíveis abaixo.');registrar('Campanha integral aprovada',s.o.base+' leads');
+ };
+ const baixarExcel=async()=>{
+  const s=estadoCentralUnificada(rows,meta);if(!s.apto||s.o.aprovados!==s.o.base||!meta.producao)throw Error('Conclua a aprovação integral.');
+  const hash=await hashBytes(new TextEncoder().encode(exportarLote(meta,rows,'producao')));if(hash!==meta.producao.hashes.auditoria)throw Error('Os textos mudaram. Aprove a campanha atual.');
+  await entregar(5,meta.campanhaId+'-ABC-MENSAGENS.xlsx',exportarABCExcel(meta,rows),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+ };
  const atualizarCopias=async()=>{copias=await cloud.listar();cloudMsg=copias.length+' cópia(s) disponível(is) para este briefing.';};
  const render=()=>{
-  if(!live())return;root.replaceChildren();root.append(e('h3',({download:'Importar e conferir arquivo CSV',abc:'Classificar os leads',mensagens:'Gerar e revisar cinco exemplos',auditoria:'Conferir qualidade das mensagens',producao:'Conferir e baixar a planilha final',resultados:'Analisar resultados da campanha'})[etapa]||'Lote da campanha'),status);status.textContent=msg;
+  if(!live())return;root.replaceChildren();root.append(e('h3',unificado?'Preparar campanha':({download:'Importar e conferir arquivo CSV',abc:'Classificar os leads',mensagens:'Gerar e revisar cinco exemplos',auditoria:'Conferir qualidade das mensagens',producao:'Conferir e baixar a planilha final',resultados:'Analisar resultados da campanha'})[etapa]||'Lote da campanha'),status);status.textContent=msg;
   let acaoPrincipal=null,painelPrincipal=null;const controls=e('div','','es-row');root.append(controls);const escopo=t=>({download:['Baixar diagnóstico CSV','Aprovar base importada'],abc:['Classificar leads A–F','Aprovar base A/B/C','Baixar base A/B/C','Baixar base completa A–F'],mensagens:['Baixar exemplos CSV','Gerar 5 exemplos','Confirmar LIKE sem interação','Aprovar amostra','Gerar mensagens pendentes'],auditoria:['Confirmar LIKE sem interação','Auditar mensagens pendentes','Baixar relatório de repetição','Aprovar mensagens aptas'],producao:['Aprovar planilha final','Baixar planilha final','Baixar campos personalizados LH'],resultados:['Baixar retorno conciliado','Analisar resultados com IA']}[etapa]||[]).includes(t)||t==='Limpar lote local'&&etapa==='download';
   const add=(t,fn,h=t,disabled=false)=>{const n=b(t,()=>executar(fn),h);const ai=['Classificar leads A–F','Gerar 5 exemplos','Gerar mensagens pendentes','Auditar mensagens pendentes','Analisar resultados com IA'].includes(t);n.disabled=busy||disabled||ai&&!iaDisponivel;if(escopo(t)&&!(['mensagens','auditoria'].includes(etapa)&&n.disabled)){if(!n.disabled&&(!acaoPrincipal||acaoPrincipal===t)&&['Aprovar base importada','Classificar leads A–F','Aprovar base A/B/C','Gerar 5 exemplos','Aprovar amostra','Gerar mensagens pendentes','Auditar mensagens pendentes','Aprovar mensagens aptas','Aprovar planilha final','Baixar campos personalizados LH','Analisar resultados com IA'].includes(t)&&!controls.querySelector('.es-main-action')){n.className='btn es-main-action';}if(painelPrincipal&&acaoPrincipal===t&&!n.disabled){n.className='btn es-main-action';painelPrincipal.append(n);}else controls.append(n);}return n;};
   if(busy){controls.append(b('Pausar após o lote atual',()=>{stop=true;inform('Pausa solicitada.');},'Finaliza somente as requisições em andamento e preserva os checkpoints.'));return;}
@@ -136,7 +194,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
    if(meta?.campaign){const auto=meta.backupAuto?.autor===usuario.id;box.append(e('p',auto?'Proteção automática ativada para este gestor.':'Proteção automática desativada.'),b(auto?'Desativar cópia automática':'Ativar cópia automática',()=>executar(async()=>{if(auto){await gravarMeta({...meta,backupAuto:null});inform('Cópia automática desativada. Versões anteriores preservadas.');return;}if(!confirm('Autoriza salvar automaticamente versões deste lote na área privada da empresa, acessível aos gestores autorizados, após cada operação que modificar os dados?'))return;await gravarMeta({...meta,backupAuto:{autor:usuario.id,data:new Date().toISOString()}});inform('Cópia automática ativada.');}),'Só compartilha após sua autorização. A cópia não consome IA e não bloqueia os dados locais se falhar.'),b('Salvar cópia na empresa',()=>executar(async()=>{if(!confirm('Salvar uma versão integral deste lote na área privada da empresa, disponível a seus gestores autorizados?'))return;inform('Compactando e salvando cópia…');const x=await cloud.salvar(meta,rows);if(!x?.id)throw Error('Cópia não confirmada pelo servidor.');await atualizarCopias();inform('Cópia versionada salva na empresa.');}),'Salva todos os registros e aprovações atuais em versão separada, sem sobrescrever outras versões.'));}
    if(copias.length){const sel=help(e('select'),'Cópia compartilhada','Selecione versão por data, autor e total de linhas.');sel.setAttribute('aria-label','Cópia compartilhada');for(const x of copias){const o=e('option',new Date(x.criado_em).toLocaleString('pt-BR')+' · '+x.manifesto.linhas+' leads · '+x.criado_por.slice(0,8));o.value=x.id;sel.append(o);}if(!copias.some(x=>x.id===copiaEscolhida))copiaEscolhida=copias[0].id;sel.value=copiaEscolhida;sel.addEventListener('change',()=>{copiaEscolhida=sel.value;});box.append(sel);
     const rec=b('Recuperar cópia selecionada',()=>executar(async()=>{if(meta?.campaign)throw Error('Preserve o lote local antes de recuperar outra versão.');const x=copias.find(x=>x.id===copiaEscolhida);if(!x||!confirm('Recuperar esta versão no navegador atual?'))return;const snapshot=await cloud.recuperar(x);alive();await recuperarCopiaLocal(db,scope,crypto.randomUUID(),snapshot);inform('Cópia recuperada integralmente; versão original preservada na empresa.');}),'Recupera somente quando não há lote ativo local; verifica SHA-256 das partes e grava em transação única.');rec.disabled=!!meta?.campaign;box.append(rec);}
-   painelCopias=box;if(!meta?.campaign||etapa==='download'||etapa==='resultados')root.append(box);
+   painelCopias=box;if(!meta?.campaign||!unificado&&(etapa==='download'||etapa==='resultados'))root.append(box);
   }
   if(!meta?.campaign){
    if(etapa!=='download'){root.append(e('p','Ainda não há uma base CSV salva nesta campanha. Importe o arquivo para começar.'));if(navegar)root.append(b('Importar meu CSV',()=>navegar('download'),'Abre a etapa de importação.'));return;}
@@ -152,6 +210,35 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
     await arquivosLocais?.salvar(1,f.name,f);
     inform('CSV importado. Revise os registros antes de aprovar.');registrar('Importação CSV confirmada','Perfis gravados: '+x.leads.length);
    });});controls.append(fi);root.append(e('p','Selecione o CSV original para importar. A leitura e gravação não usam créditos de IA.','small muted'));return;
+  }
+  if(unificado){
+   const s=estadoCentralUnificada(rows,meta),m=s.m,o=s.o;
+   const linha=e('p',meta.arquivo+' · '+meta.total+' linhas · '+m.total+' perfis válidos · '+meta.duplicados+' duplicados · '+meta.invalidos+' inválidos','small muted');root.append(linha);
+   const etapas=[['Importar planilha',m.total+' perfis válidos',true],['Classificar leads A–F',(m.total-m.semClassificacao)+' / '+m.total,!m.semClassificacao],['Aprovar público A/B/C',m.base+' de '+s.elegiveis,m.base>0&&m.base===s.elegiveis&&!m.semClassificacao],['Gerar mensagens',o.completos+' / '+o.base,o.base>0&&o.faltam===0],['Auditar e corrigir',o.aptos+' / '+o.base+' aptas · '+s.plano.length+' sinalizadas',s.apto],['Aprovar campanha',o.aprovados+' / '+o.base,o.base>0&&o.aprovados===o.base&&!!meta.producao&&s.apto],['Exportar arquivos',s.proxima==='exportar'?'Arquivos disponíveis':'Aguardando liberação',s.proxima==='exportar']];
+   const passos=e('ol','','es-central-passos');for(const [t,d,ok] of etapas){const li=e('li','','es-central-passo');li.append(e('span',ok?'✓':'○',ok?'es-central-ok':'es-central-pendente'),e('strong',t),e('span',d,'small muted'));passos.append(li);}root.append(passos);
+   const principal=e('section','','es-next-action');principal.dataset.centralAcao=s.proxima;principal.append(e('h4','Próxima ação'));root.append(principal);
+   const acao=(t,fn,h,ia=false)=>{const bt=b(t,()=>executar(fn),h);bt.className='btn es-main-action';bt.disabled=busy||ia&&!iaDisponivel;principal.append(bt);if(ia&&!iaDisponivel)principal.append(e('p','Configure a chave de IA da própria empresa para continuar.'));};
+   if(s.proxima==='conferir'){principal.append(e('p','Confira a quantidade de perfis e os dados importados.'));acao('Conferir e classificar',async()=>{if(!confirm('Confirma a leitura da base e o início da classificação?'))return;await gravarMeta({...meta,importacao:{autor:usuario.id,data:new Date().toISOString()}});await processar('classificar_lote');},'Registra a conferência e classifica os perfis pendentes.',true);const d=e('details');d.append(e('summary','Prévia da base'));tabelaPrevia(d,meta,rows);root.append(d);}
+   if(s.proxima==='classificar')acao('Classificar leads A–F',()=>processar('classificar_lote'),'Classifica somente os registros ainda sem decisão atual.',true);
+   if(s.proxima==='sem_publico')principal.append(e('p','Nenhum lead A/B/C identificado. Confira os critérios e a base antes de continuar.'));
+   if(s.proxima==='publico'){principal.append(e('p','A: '+m.A+' · B: '+m.B+' · C: '+m.C+' · D: '+m.D+' · E: '+m.E+' · F: '+m.F));acao('Aprovar público A/B/C',async()=>{if(!confirm('Aprovar '+s.elegiveis+' leads A/B/C para prospecção?'))return;for(const r of rows.filter(r=>!r.baseAprovada&&classificacaoAtual(r)&&['A','B','C'].includes(r.classificacao?.classe)))await atualizar(aprovarClassificacao(r));inform('Público aprovado.');},'Aprova somente o público elegível; não envia mensagens.');}
+   if(s.proxima==='amostra')acao('Gerar 5 exemplos',async()=>{const ids=meta.amostra?.ids?.length?meta.amostra.ids:selecionarAmostra(rows);await gravarMeta({...meta,amostra:{ids,aprovacao:null}});await processar('mensagens_lote',ids);},'Cria somente os exemplos ainda incompletos.',true);
+   if(s.proxima==='aprovar_amostra'){principal.append(e('p','Confira os exemplos abaixo e aprove a abordagem.'));acao('Aprovar amostra e preparar campanha',async()=>{const sig=assinaturaAmostra(rows,meta.amostra?.ids);if(!sig)throw Error('Amostra incompleta.');if(!confirm('Aprovar a abordagem dos exemplos e autorizar a geração e a correção automática das mensagens restantes?'))return;await gravarMeta({...meta,amostra:{...meta.amostra,aprovacao:{assinatura:sig,autor:usuario.id,data:new Date().toISOString()}}});await prepararQualidade();},'Aprova a amostra e continua automaticamente para geração e qualidade.',true);}
+   if(['preparar','qualidade'].includes(s.proxima)){principal.append(e('p','O IaD preserva os textos válidos e processa somente mensagens faltantes ou sinalizadas. Não é necessário revisar o lote manualmente.'));acao('Concluir preparação da campanha',prepararQualidade,'Gera os faltantes, audita e corrige apenas os campos com problemas. Não envia mensagens.',true);}
+   if(s.proxima==='aprovar')acao('Aprovar campanha e gerar arquivos',aprovarCampanhaCompleta,'Uma confirmação para todos os textos aptos e os formatos de produção.');
+   if(s.proxima==='exportar')principal.append(e('p','Campanha aprovada. Baixe a planilha comercial ou os campos personalizados para o Linked Helper.'));
+   if(['amostra','aprovar_amostra','aprovar','exportar'].includes(s.proxima)){const d=e('details','','es-block');d.open=s.proxima==='aprovar_amostra';d.append(e('summary','Conferir exemplos de mensagens'));for(const id of meta.amostra?.ids||[]){const r=rows.find(x=>x.id===id);if(!r?.mensagens)continue;const lead=e('details','','es-block');lead.append(e('summary',r.nome+' · '+r.empresa+' · '+r.classificacao.classe));for(const m of r.mensagens){const texto=e('p',m.texto||'Não aplicável','es-central-texto');lead.append(e('strong',m.id),texto);}d.append(lead);}root.append(d);}
+   const files=e('section','','es-block es-central-arquivos');files.append(e('h4','Arquivos da campanha'));
+   const arquivo=(nome,desc,fn,ok)=>{const z=e('div','','es-central-arquivo'),text=e('div');text.append(e('strong',nome),e('p',desc,'small muted'));const bt=b('Baixar '+nome,()=>executar(fn),desc);bt.disabled=!ok;z.append(text,bt);files.append(z);};
+   arquivo('base A–F','Todos os perfis e justificativas.',()=>entregar(2,meta.campanhaId+'-AF.csv',exportarLote(meta,rows,'af')),!m.semClassificacao);
+   arquivo('base A/B/C','Público selecionado, sem mensagens.',()=>entregar(3,meta.campanhaId+'-ABC.csv',exportarLote(meta,rows,'abc')),!!m.base);
+   arquivo('exemplos CSV','Amostra de mensagens.',()=>entregar(4,meta.campanhaId+'-exemplos-revisao.csv',exportarAmostraLote(meta,rows)),!!assinaturaAmostra(rows,meta.amostra?.ids));
+   const pronto=s.proxima==='exportar';
+   arquivo('Excel A/B/C com mensagens','Planilha comercial .xlsx, com textos completos.',baixarExcel,pronto);
+   arquivo('campos personalizados LH','CSV específico de produção; confira as condições de envio.',()=>exportar('lh'),pronto);
+   arquivo('planilha de auditoria','CSV integral de produção, com dados originais e condições.',()=>exportar('auditoria'),pronto);
+   root.append(files);
+   const detalhes=e('details','','es-block');detalhes.append(e('summary','Arquivo de origem, cópias e diagnóstico'),e('p','Originais preservados neste lote. A gravação na pasta da empresa é opcional.'));if(painelCopias)detalhes.append(painelCopias);if(s.plano.length){const diag=e('details');diag.append(e('summary','Sequências sinalizadas — '+s.plano.length));for(const p of s.plano.slice(0,100)){const r=rows.find(x=>x.id===p.id);diag.append(e('p',r.nome+' · '+r.empresa+' · '+p.problemas.map(x=>x.id).join(', ')+(p.semCodigo?' · diagnóstico a esclarecer':'')));}detalhes.append(diag);}root.append(detalhes);return;
   }
   page=Math.min(page,Math.max(0,Math.ceil(rows.length/20)-1));const m=indicadoresLote(rows),oper=['mensagens','auditoria','producao'].includes(etapa)?painelOperacional(rows,meta):null;const fonte=e('p',meta.arquivo+' · '+meta.total+' linhas · '+m.total+' perfis válidos · '+meta.duplicados+' duplicados · '+meta.invalidos+' inválidos');if(oper){const origem=e('details','','es-block');origem.append(e('summary','Arquivo de origem e cópias'),fonte);if(painelCopias)origem.append(painelCopias);root.append(origem);}else{root.append(fonte);if(etapa==='abc'&&painelCopias)root.append(painelCopias);}
   if(etapa==='download'){tabelaPrevia(root,meta,rows);add('Aprovar base importada',async()=>{if(confirm('Confirma a conferência do CSV e suas pendências?')){await gravarMeta({...meta,importacao:{autor:usuario.id,data:new Date().toISOString()}});inform('Base importada conferida.');registrar('Base CSV conferida','Perfis: '+rows.length);}},'Registra conferência da estrutura, não a classificação.',!!meta.importacao);if(meta.importacao)root.append(e('p','Base importada conferida pelo gestor.'));}

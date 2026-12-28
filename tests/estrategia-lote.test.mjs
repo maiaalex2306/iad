@@ -362,3 +362,19 @@ test('central operacional: 2498 importados, 164 aprovados, cinco completos; some
  assert.equal(indicadoresLote([...pequena,fora]).gerados,5);
  assert.equal(leadsParaEtapa([...pequena,fora],'auditoria',meta).length,5);
 });
+
+test('central unificada mantém amostra e exige a base integral; XLSX contém as mensagens reais',async()=>{
+ const {estadoCentralUnificada,planoQualidadeAutomatica,mesclarQualidadeAutomatica,exportarABCExcel,assinaturaAmostra,amostraAprovada}=await import('../src/estrategia-lote-core.mjs');
+ const {MSG_IDS,problemasReparoEditorial}=await import('../src/estrategia-core.mjs');
+ const criar=(id,nome,empresa,tema)=>({id,nome,empresa,cargo:'Diretor',perfil:'https://www.linkedin.com/in/qa-'+id,originais:[nome,empresa,'Diretor'],contexto:'',interacao:'',baseAprovada:true,classificacao:{classe:'A',justificativa:'Teste'},auditoria:{estado:'apto',problemas:[]},mensagens:MSG_IDS.map(k=>({id:k,estado:k==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:k==='MSG-LIKE'?'':nome+',\n\n'+(k==='MSG-01'?'Obrigada pela conexão.\n\n':'')+(k==='MSG-CONECTA'?'Prazer em conhecer '+tema+'.':'Como vocês acompanham '+tema+' '+k+'?'),condicao:'Conferir'}))});
+ const a=criar('2','Ana','Alfa','estoques'),b=criar('3','Bia','Beta','matrículas');
+ b.auditoria={estado:'revisar',problemas:['MSG-05: convite genérico']};
+ const meta={header:['Nome','Empresa','Cargo'],amostra:{ids:['2','3']}};meta.amostra.aprovacao={autor:'g',assinatura:assinaturaAmostra([a,b],meta.amostra.ids)};
+ const p=planoQualidadeAutomatica([a,b],meta.amostra.ids);assert.equal(p.length,1);assert.deepEqual(p[0].problemas.map(x=>x.id),['MSG-05']);assert.ok(problemasReparoEditorial(p[0].problemas,['MSG-05'])[0].erros.some(x=>x.startsWith('Texto anterior:')));
+ assert.equal(estadoCentralUnificada([a,b],meta).proxima,'qualidade');assert.throws(()=>exportarABCExcel(meta,[a,b]));
+ const novas=b.mensagens.map(m=>m.id==='MSG-05'?{...m,texto:'Bia,\n\nPodemos conversar sobre matrículas e indicadores?'}:m),r=mesclarQualidadeAutomatica(b,novas,['MSG-05']);assert.deepEqual(r.mensagens.filter(m=>m.id!=='MSG-05'),b.mensagens.filter(m=>m.id!=='MSG-05'));
+ r.auditoria={estado:'apto',problemas:[]};r.reparoAmostra={original:b.mensagens,atual:JSON.stringify(r.mensagens)};assert.equal(amostraAprovada([a,r],meta.amostra),true);
+ assert.equal(estadoCentralUnificada([a,r],meta).proxima,'aprovar');
+ const aprovados=[a,r].map(x=>({...x,aprovacao:{autor:'g'}}));const excel=exportarABCExcel(meta,aprovados);assert.equal(new DataView(excel.buffer).getUint32(0,true),0x04034b50);const raw=new TextDecoder().decode(excel);assert.ok(raw.includes('ABC - Mensagens'));assert.ok(raw.includes('Podemos conversar sobre matrículas e indicadores?'));assert.ok(raw.includes('MSG-05'));assert.ok(raw.includes('MSG-CONECTA'));
+ r.mensagens=r.mensagens.map(m=>m.id==='MSG-05'?{...m,texto:'Bia,\n\nOutra edição?'}:m);assert.equal(amostraAprovada([a,r],meta.amostra),false);
+});
