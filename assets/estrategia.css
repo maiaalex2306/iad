@@ -157,3 +157,16 @@
 #iad-estrategia-root .es-activity-footer{margin-top:16px;justify-content:space-between}
 @media(max-width:620px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#iad-estrategia-root .es-fases-linkedin .es-step{padding:12px;min-height:155px}#iad-estrategia-root .es-fases-linkedin .es-step[aria-pressed=true]{padding:11px}#iad-estrategia-root .es-phase-title{font-size:.9rem}#iad-estrategia-root .es-activity{flex:1 1 100%}}
 @media(max-width:340px){#iad-estrategia-root .es-fases-linkedin{grid-template-columns:1fr}}
+
+/* Revisão operacional: as mensagens ficam legíveis e a próxima ação tem prioridade. */
+#iad-estrategia-root .es-lote-panel [data-iad-proxima-acao]{border:1px solid var(--line);border-left:4px solid var(--acp-brand-fundo,#4a1078);border-radius:10px;padding:14px 16px;margin:12px 0;background:var(--surface);display:grid;gap:6px;min-width:0}
+#iad-estrategia-root .es-lote-panel [data-iad-proxima-acao] p{margin:0;line-height:1.5}
+#iad-estrategia-root .es-message-sequence{display:grid;gap:12px;margin:12px 0}
+#iad-estrategia-root .es-message-item{box-shadow:none;min-width:0;display:grid;gap:8px}
+#iad-estrategia-root .es-message-item label{display:grid;gap:8px;font-weight:600}
+#iad-estrategia-root .es-message-item textarea{display:block;width:100%;min-width:0;box-sizing:border-box;font:inherit;font-weight:400;line-height:1.55;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+#iad-estrategia-root .es-message-item label .small{font-weight:400;text-align:right}
+#iad-estrategia-root .es-lote-panel .es-message-item details{border:0;box-shadow:none;padding:4px 0;margin:0}
+#iad-estrategia-root .es-message-item details summary{font-size:.85rem;font-weight:500}
+#iad-estrategia-root .es-lote-panel [data-iad-proxima-acao] .btn{justify-self:start;white-space:normal}
+@media(max-width:620px){#iad-estrategia-root .es-lote-panel [data-iad-proxima-acao] .btn{justify-self:stretch}#iad-estrategia-root .es-message-item textarea{padding:10px}}
