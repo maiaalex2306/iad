@@ -43,6 +43,7 @@ test('conhecimento interno só para identidade inequívoca, sem substituir dado 
  assert.equal(f(l,cand,'T').descricao,c.descricao.trim());
  assert.equal(f({...l,empresaDescricao:'Descrição recebida'},cand,'T').descricao,'');
  assert.equal(f(l,cand,'outra'),null);
+ assert.equal(f({...l,empresaDominio:'outra.test'},{conta:c,porque:'mesmo nome'},'T'),null);
  assert.equal(f({...l,empresaCnpj:'1'},{conta:{...c,cnpj:'2'},porque:cand.porque},'T'),null);
  contas=[c,{...c,id:'outro'}];assert.equal(f(l,cand,'T'),null);
  assert.equal(f({empresa:'Empresa'},{conta:c,porque:'reconhecida pelo assistente'},'T'),null);
