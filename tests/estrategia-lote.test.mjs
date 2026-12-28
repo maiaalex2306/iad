@@ -378,3 +378,14 @@ test('central unificada mantém amostra e exige a base integral; XLSX contém as
  const aprovados=[a,r].map(x=>({...x,aprovacao:{autor:'g'}}));const excel=exportarABCExcel(meta,aprovados);assert.equal(new DataView(excel.buffer).getUint32(0,true),0x04034b50);const raw=new TextDecoder().decode(excel);assert.ok(raw.includes('ABC - Mensagens'));assert.ok(raw.includes('Podemos conversar sobre matrículas e indicadores?'));assert.ok(raw.includes('MSG-05'));assert.ok(raw.includes('MSG-CONECTA'));
  r.mensagens=r.mensagens.map(m=>m.id==='MSG-05'?{...m,texto:'Bia,\n\nOutra edição?'}:m);assert.equal(amostraAprovada([a,r],meta.amostra),false);
 });
+
+
+test('inteligência de conteúdo ACR alcança oito canais e protocolo compacto',async()=>{
+ const m=await import('../src/estrategia-core.mjs');
+ for(const canal of Object.keys(m.PROMPTS_CANAL_COMERCIAL)){const p=m.promptCanalComercial(canal);assert.ok(p.includes(m.PROMPT_INTELIGENCIA_CONTEUDO));assert.match(p,/FACT, HOOK, EVIDENCE, INSIGHT, BRIDGE, REFRAME, SOLUTION, ACTION/);assert.match(p,/Personalização intelectual/);}
+ assert.ok(m.PROMPT_EDITORIAL_COMPACTO.includes(m.PROMPT_INTELIGENCIA_CONTEUDO));assert.ok(m.PROMPT_MENSAGENS_TEXTOS.includes(m.PROMPT_INTELIGENCIA_CONTEUDO));assert.match(m.PROMPT_EDITORIAL_COMPACTO,/exatamente as chaves solicitadas em gerar/);assert.match(m.PROMPT_AUDITORIA_INTELIGENCIA,/ID exato/);assert.match(m.promptCanalComercial('email'),/E1 educativo/);assert.match(m.promptCanalComercial('whatsapp'),/W1 contexto/);assert.match(m.promptCanalComercial('post'),/IMPACTO 2500/);
+});
+test('evidências compactas não promovem hipótese, não truncam e respeitam limite',async()=>{
+ const {compactarEvidenciasConteudo}=await import('../src/estrategia-core.mjs');
+ const fato={categoria:'fato',tipo:'fato',tema:'indicador',texto:'Dado documentado',evidencias:[{trecho:'Trecho literal'}]};const fontes=[{titulo:'Ata validada',itens:[fato,{...fato},{...fato,tipo:'hipotese',texto:'Não confirmado'},{...fato,texto:'Sem fonte',evidencias:[]},{...fato,texto:'x'.repeat(901)},{...fato,texto:'Outro fato'}]}];const r=compactarEvidenciasConteudo(fontes);assert.deepEqual(r.map(x=>x.texto),['Dado documentado','Outro fato']);assert.equal(r[0].trecho,'Trecho literal');assert.equal(compactarEvidenciasConteudo(fontes,10).length,0);assert.ok(JSON.stringify(r).length<=3200);assert.deepEqual(compactarEvidenciasConteudo(null),[]);
+});
