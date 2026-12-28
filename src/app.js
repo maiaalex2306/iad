@@ -33,7 +33,7 @@
   function iniciarMegaAdminSobDemanda(){
     const alvo=document.getElementById('mega-admin');
     if(!alvo)return;
-    if(alvo.dataset.modo==='minhas'&&!A.ehGestor()){const ctx=contextoConexoesPessoais();if(!ctx)return;carregarOpcional('IADMegaAdmin','mega-admin.js').then(m=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)m.pintar();}).catch(e=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)alvo.textContent=e.message;});return;}
+    if(['minhas','recebimentos-pessoais'].includes(alvo.dataset.modo)&&!A.ehGestor()){const ctx=contextoConexoesPessoais();if(!ctx)return;carregarOpcional('IADMegaAdmin','mega-admin.js').then(m=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)m.pintar();}).catch(e=>{if(document.getElementById('mega-admin')===alvo&&contextoConexoesPessoais()===ctx)alvo.textContent=e.message;});return;}
     if(!A.ehGestor())return;
     const ctx=contextoFinder();
     if(!ctx)return;
@@ -1498,10 +1498,11 @@
     const nav = document.querySelector('nav.tabs');
     if (!nav) return;
     const autorizado = A.ehGestor();
-    const assinatura = (autorizado ? 'gestor-admin' : 'outros')+'|'+(escopoEstrategia()?'estrategia':'sem-estrategia');
+    const recebe=autorizado||A.atual()?.papel==='usuario';
+    const assinatura = (autorizado ? 'gestor-admin' : recebe?'vendedor':'outros')+'|'+(escopoEstrategia()?'estrategia':'sem-estrategia');
     if (assinatura === assinaturaMenuInteligencia) return;
     nav.innerHTML = ROTAS.filter(function (r) {
-      return !r.foraDasAbas && (r.hash!=='#/estrategia'||!!escopoEstrategia()) && (autorizado || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
+      return !r.foraDasAbas && (r.hash!=='#/estrategia'||!!escopoEstrategia()) && (recebe || r.hash!=='#/gestao-comercial') && (autorizado || (r.hash !== '#/inteligencia' && r.hash !== '#/mercado' && r.hash !== '#/linkedin-leads'));
     }).map(function (r) {
       return '<a href="' + r.hash + '"' + (r.ajuda ? ' data-ajuda-titulo="' + r.nome + '" data-ajuda="' + U.esc(r.ajuda) + '"' : '') +
         '><span class="ico">' + r.ico + '</span>' + r.nome + '</a>';
@@ -2851,6 +2852,7 @@
     abaNutricao: function (aba) { V.definirAbaNutricao(aba); render(); window.scrollTo(0, 0); },
     abaConfig: function (aba) { V.definirAbaConfig(aba); render(); window.scrollTo(0, 0); },
     abaGestao: function (aba) { V.definirAbaGestao(aba); render(); window.scrollTo(0, 0); },
+    abrirRecebimentosLH: function(){V.definirAbaGestao('lh');if(location.hash==='#/gestao-comercial')render();else location.hash='#/gestao-comercial';},
 
     /* PERF-24: controles explícitos da aba Configuração > Desempenho.
        Não coletar métricas por padrão; não enviar nada para a nuvem.
@@ -7510,30 +7512,30 @@
        muda só de quem são as respostas que entram. */
     abrirLinkLeads: function () { abrirAppLinkLeads(true); },
 
-    importarFilaLH: function(){
+    importarFilaLH: function(conexaoSelecionada){
       const N=global.IADNuvem,I=global.IADIntegracoes,tenant=I.empresaAtual(),usuario=(Store.contexto().usuario||{}).id;
       const atual=()=>I.empresaAtual()===tenant&&(Store.contexto().usuario||{}).id===usuario;
       if(!tenant||!usuario||!N.conectado())return alert('Sessão e empresa ativas necessárias.');
       N.gestaoRPC('iad_lh_conexoes_importaveis',{p_tenant:tenant}).then(conns=>{
-       if(!atual())return;if(!conns.length)return alert('Nenhuma entrega LH atribuída à sua carteira.');
-       U.formulario('Recebimentos LH da carteira',[{id:'conexao',rotulo:'Conexão',tipo:'select',opcoes:conns.map(c=>({valor:c.id,rotulo:c.nome+' ('+c.pendentes+')'}))}],{conexao:conns[0].id},d=>{
+       if(!atual())return;if(!conns.length)return alert('Nenhuma entrega disponível para importar na sua carteira. Receba novas respostas ou solicite a distribuição ao gestor.');
+       const revisar=d=>{if(!conns.some(c=>c.id===d.conexao))return alert('Nenhuma entrega disponível para você nesta conexão.');
         if(!atual())return;const espera=janelaDeEspera();
         Promise.all([N.gestaoRPC('iad_lh_importaveis',{p_tenant:tenant,p_conexao:d.conexao}),carregarOpcional('IADLHBriefing','lh-briefing.js')]).then(([rows])=>{
          if(!atual())throw Error('Sessão ou empresa mudou.');
          const lista=rows.map(r=>{const l=I.normalizar(r.dados);if(l.origem==='linkleads'||l.id!==r.entrega_id)throw Error('Entrega incompatível; preservada na fila.');l._tenantLH=tenant;l._conexaoLH=d.conexao;return l;});
          vindosDoBaldeAntigo=false;baldeDeOrigem='';leads=lista;classificarEEntregar(lista,espera);
         }).catch(e=>{espera.close();espera.remove();alert(e.message);});
-       });
+       };if(conexaoSelecionada)revisar({conexao:conexaoSelecionada});else if(conns.length===1)revisar({conexao:conns[0].id});else U.formulario('Recebimentos LH da carteira',[{id:'conexao',rotulo:'Conexão',tipo:'select',opcoes:conns.map(c=>({valor:c.id,rotulo:c.nome+' ('+c.pendentes+')'}))}],{conexao:conns[0].id},revisar);
       }).catch(e=>alert(e.message));
     },
     importarLeads: function (origem) {
       const doLinkLeads = origem === 'linkleads';
       vindosDoBaldeAntigo=false;baldeDeOrigem='';
-      const empresaLeitura=global.IADIntegracoes.empresaAtual();
+      const empresaLeitura=global.IADIntegracoes.empresaAtual(),usuarioLeitura=(Store.contexto().usuario||{}).id;
       const espera = janelaDeEspera();
       global.IADIntegracoes.buscar(doLinkLeads ? 'linkleads' : 'lh').then(function (lista) {
         if(espera._cancelada)return;
-        if(global.IADIntegracoes.empresaAtual()!==empresaLeitura){espera.close();espera.remove();alert('Empresa alterada durante a leitura. Busque novamente.');return;}
+        if(global.IADIntegracoes.empresaAtual()!==empresaLeitura||(Store.contexto().usuario||{}).id!==usuarioLeitura){espera.close();espera.remove();alert('Empresa alterada durante a leitura. Busque novamente.');return;}
         lista.forEach(function(l){l._tenantLH=empresaLeitura;});
         leads = lista;
         if (!lista.length) {
@@ -7653,7 +7655,7 @@
             processarLoteLH(escolhasLH,origemRevisao,progresso).then(function(r){
               gravando.close();gravando.remove();
               if(global.IADIntegracoes.empresaAtual()!==origemRevisao.tenant||(Store.contexto().usuario||{}).id!==origemRevisao.usuario)return;
-              location.hash='#/pipeline';render();mostrarResultadoLH(r,origemRevisao);
+              if(location.hash==='#/gestao-comercial'){V.definirAbaGestao('lh');render();}else{location.hash='#/pipeline';render();}mostrarResultadoLH(r,origemRevisao);
             }).catch(function(e){gravando.close();gravando.remove();alert('Conclusão da importação ainda não confirmada; entregas preservadas: '+e.message);render();});
             if(!feitos.length)return;
           }
@@ -7681,7 +7683,7 @@
               ,nutridos ? nutridos + ' contato(s) direcionado(s) à Nutrição' : '',
               (selecionados.length-feitos.length) ? (selecionados.length-feitos.length)+' não concluído(s), preservado(s) na ponte' : ''
             ].filter(Boolean).join('\n') + '\n\nGravação em confirmação.');
-            location.hash = '#/pipeline';
+            if(location.hash!=='#/gestao-comercial')location.hash = '#/pipeline';
           } else if(selecionados.length){alert('Nenhum contato concluído. Entregas preservadas na ponte.');}
           render();
         }
