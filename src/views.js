@@ -7997,24 +7997,6 @@
   }
 
   /* O app não recebe webhook — quem recebe é a ponte. Aqui só buscamos o que chegou. */
-  function blocoLinkedHelper() {
-    const c = global.IADIntegracoes.config();
-    return '<div class="card"><div class="row"><h2 style="margin:0">Linked Helper</h2><span class="espaco"></span>' +
-      '<button class="btn ghost mini" onclick="App.configurarPonte()" data-ajuda-titulo="Ponte do Linked Helper" data-ajuda="Endereço e chave de leitura da ponte no Cloudflare. É por onde as respostas do LinkedIn chegam.">' + (c.url ? 'Alterar ponte' : 'Configurar ponte') + '</button>' +
-      (c.url ? '<button class="btn alt mini" onclick="App.buscarLeads()" data-ajuda-titulo="Buscar respostas" data-ajuda="Procura na ponte quem respondeu no LinkedIn. Cada resposta vira empresa, contato e oportunidade com um clique.">Buscar respostas</button>' +
-        '<button class="btn ghost mini" onclick="App.resgatarBaldeAntigo()" data-ajuda-titulo="Resgatar de outro balde" data-ajuda="Quando o endereço no Linked Helper foi montado sem identificador de empresa, ou com o identificador de outra, as respostas caem num balde que esta empresa não olha. Este botão lê o balde que você escolher e traz o conteúdo para a empresa escolhida agora.">Resgatar de outro balde</button>' : '') + '</div>' +
-      (c.url
-        ? '<p class="tiny muted" style="margin:8px 0 0">Ponte: ' + esc(c.url) + '</p>'
-        : (global.IADIntegracoes.porQueSemPonte() === 'sem-empresa'
-            ? '<div class="aviso" style="margin:8px 0 0">Escolha uma empresa no alto da tela. ' +
-              'A ponte é de cada empresa, e em "Todas as empresas" eu não sei qual mostrar — nem qual ' +
-              'balde ler, porque ler o errado traria a prospecção de outra.</div>'
-            : '') +
-          '<p class="small muted" style="margin:8px 0 0">Quando alguém responde no LinkedIn, o Linked Helper dispara um webhook. Como este app roda no navegador, ele não tem endereço para receber: quem recebe é uma ponte, e o app busca de lá. O código da ponte está na pasta <code>ponte/</code> do projeto.</p>') +
-      avisoDeTarefasDoLH() +
-      '<div id="caixa-linkedhelper"></div></div>';
-  }
-
   /* As importações feitas antes de a tarefa existir. Não crio sozinho ao abrir
      a tela: inventar tarefa no dado de alguém é pior que faltar uma. O app
      conta quantas são e deixa o botão — quem decide é quem vai ligar. */

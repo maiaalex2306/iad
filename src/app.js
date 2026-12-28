@@ -7683,7 +7683,7 @@
               ,nutridos ? nutridos + ' contato(s) direcionado(s) à Nutrição' : '',
               (selecionados.length-feitos.length) ? (selecionados.length-feitos.length)+' não concluído(s), preservado(s) na ponte' : ''
             ].filter(Boolean).join('\n') + '\n\nGravação em confirmação.');
-            location.hash = '#/pipeline';
+            if(location.hash!=='#/gestao-comercial')location.hash = '#/pipeline';
           } else if(selecionados.length){alert('Nenhum contato concluído. Entregas preservadas na ponte.');}
           render();
         }
