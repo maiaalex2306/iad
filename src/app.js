@@ -2447,15 +2447,16 @@
       espera.querySelector('h2').textContent = 'Lendo as empresas e as conversas…';
       IA.classificarSegmentos(comEmpresa.map(function (l) {
         const candidato=contaCandidata(l);const conta=candidato&&candidato.conta;
+        const cadastro=conhecimentoContaLH(l,candidato,escopoImportacao);
         const contato=conta&&contatoJaExistente(conta.id,l);
         const ops=conta?Store.dados().oportunidades.filter(function(o){return o.contaId===conta.id&&!o.desfecho;}):[];
         const unico=ops.length===1?ops[0]:null;
         const anteriores=unico&&contato?(unico.eventos||[]).filter(function(e){return e.contatoId===contato.id&&Array.isArray(e.lhMensagens);}).flatMap(function(e){return e.lhMensagens;}):[];
         return {
-          contextoCRM:unico?('Etapa existente: '+unico.etapa+'; negociação: '+unico.titulo):'',
+          contextoCRM:[unico?('Etapa existente: '+unico.etapa+'; negociação: '+unico.titulo):'',cadastro&&cadastro.segmento?'Segmento cadastrado no CRM: '+cadastro.segmento:'',cadastro&&cadastro.descricao?'Descrição cadastral interna reutilizada; confirmar se houver divergência com dados recebidos.':''].filter(Boolean).join(' | '),
           nome: l.empresa, dominio: l.empresaDominio, site: l.empresaSite,
           setor: l.empresaSetor, cidade: l.empresaCidade,
-          descricao: l.empresaDescricao, oQueFazLa: l.oQueFazLa,
+          descricao: cadastro&&cadastro.descricao||l.empresaDescricao, oQueFazLa: l.oQueFazLa,
           contato: l.nome, cargo: l.cargo, headline: l.headline,origem:l.origem||'lh',historicoBruto:l.historicoBruto||[],
           conversa: Array.isArray(l.conversa)&&l.conversa.length ? (global.IADLHBriefing?global.IADLHBriefing.mergeMessages(anteriores,l.conversa):l.conversa) :
             (l.resposta ? [{de:l.nome||'Prospect',texto:l.resposta,
@@ -8550,7 +8551,7 @@
     corpo.append(el('h2',resumo.entregasPendentes||r.baixaPendente?'Importação com pendências':'Importação concluída'));
     corpo.append(el('p',resumo.entregasGravadas+' entrega(s) com gravação comprovada · '+r.ids.length+' com baixa confirmada na ponte.'));
     const grade=el('div');grade.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0;';
-    for(const [titulo,valor] of [['Novas oportunidades',resumo.novas],['Oportunidades atualizadas',resumo.atualizadas],['Contatos novos',resumo.contatosNovos],['Contatos existentes',resumo.contatosExistentes],['Contatos no Pipeline',r.importados-r.nutridos],['Contatos na Nutrição',r.nutridos],['Tarefas vinculadas',resumo.tarefas],['Entregas pendentes',resumo.entregasPendentes]]){
+    for(const [titulo,valor] of [['Novas oportunidades',resumo.novas],['Oportunidades atualizadas',resumo.atualizadas],['Contatos novos',resumo.contatosNovos],['Contatos existentes',resumo.contatosExistentes],['Registros destinados ao Pipeline',r.importados-r.nutridos],['Registros destinados à Nutrição',r.nutridos],['Tarefas vinculadas',resumo.tarefas],['Entregas pendentes',resumo.entregasPendentes]]){
       const item=el('div');item.style.cssText='border:1px solid var(--line);border-radius:8px;padding:10px;';item.append(el('div',titulo,'small muted'),el('strong',valor));grade.append(item);
     }
     corpo.append(grade);
@@ -8568,7 +8569,8 @@
         if(d.titulo)item.append(el('p',d.titulo,'small'));
         const botao=el('button','Abrir oportunidade','btn ghost');botao.type='button';
         botao.addEventListener('click',()=>{if(!escopo())return fechar();const op=Store.oportunidade(d.op);if(!op||!Store.visivel(op,true)){item.append(el('p','Oportunidade indisponível na carteira atual.','small muted'));return;}fechar();location.hash='#/op/'+d.op;render();});
-        item.append(botao);
+        const contato=el('button','Abrir contato','btn ghost');contato.type='button';contato.addEventListener('click',()=>{if(!escopo())return fechar();const c=Store.contato(d.contato);if(!c||c.contaId!==d.conta||!Store.visivel(c,true)){item.append(el('p','Contato indisponível na carteira atual.','small muted'));return;}fechar();App.editarContato(c.id);});
+        const acoes=el('div',undefined,'es-row');acoes.append(botao,contato);item.append(acoes);
       }
       lista.append(item);
     }
@@ -8926,6 +8928,25 @@
      Antes ela só governava a sugestão do modelo: quem desmarcasse "entra na
      empresa que já existe" via o lead ser fundido assim mesmo, se o site ou o
      nome batessem. A tela prometia uma escolha que o import não cumpria. */
+  // Reaproveitar descrição só de conta inequívoca, visível e da empresa ativa.
+  // Não muda o cadastro, o casamento de contas nem a leitura das conversas.
+  function conhecimentoContaLH(lead,candidato,tenant){
+    const c=candidato?.conta;
+    if(!c||c.tenantId!==tenant||!Store.visivel(c,true))return null;
+    const cnpj=global.IADEmpresaCadastro?.validarCnpj(lead.empresaCnpj)||'';
+    const cadastrado=global.IADEmpresaCadastro?.validarCnpj(c.cnpj)||'';
+    if(cnpj&&cadastrado&&cnpj!==cadastrado)return null;
+    const contas=Store.dados().contas.filter(a=>a.tenantId===tenant&&Store.visivel(a,true));
+    const dominio=dominioDe(lead.empresaDominio||lead.empresaSite);
+    const nome=achatarNome(lead.empresa);
+    const identidade=candidato.porque==='CNPJ exato'&&cnpj&&cnpj===cadastrado||
+      dominio&&dominioDe(c.site)===dominio&&contas.filter(a=>dominioDe(a.site)===dominio).length===1||
+      candidato.porque==='mesmo nome'&&nome&&achatarNome(c.nome)===nome&&contas.filter(a=>achatarNome(a.nome)===nome).length===1;
+    if(!identidade)return null;
+    const atual=String(lead.empresaDescricao||'').trim(),existente=String(c.descricao||'').trim();
+    return {segmento:c.segmento||'',descricao:!atual&&existente.length>=120?existente:''};
+  }
+
   function contaJaExistente(lead) {
     if (lead.usarContaSugerida === false) return null;
     const achado = contaCandidata(lead);
