@@ -242,7 +242,6 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
   if(!r?.conteudo)throw Error(r?.erro||'Resposta da IA incompleta.');
   if((r.inicio!=null&&r.inicio!==parte.inicio)||(r.fim!=null&&r.fim!==parte.fim))throw Error('A IA retornou uma faixa diferente da solicitada. Checkpoint preservado.');
   if(r.provedor||r.modelo)log('Resposta da IA',String(r.provedor||'')+' · '+String(r.modelo||''),{documento:docs[0].titulo,...parte});
-  if(extra.ficha_mestre&&JSON.stringify(r.conteudo.ficha_ref)!==JSON.stringify(referenciaFichaMestre(extra.ficha_mestre)))throw Error('O servidor não confirmou a ficha selecionada; material não gravado.');
  if(r.consumo?.length)log('Consumo de IA informado pelo provedor',r.consumo.map(x=>x.modelo+': '+(x.entrada??'indisponível')+' entrada / '+(x.saida??'indisponível')+' saída').join('; '),{documento:docs[0].titulo,...parte});
   if(Array.isArray(r.diagnosticos))for(const d of r.diagnosticos)log(d.pendente?'Pendência de validação':'Normalização aplicada',String(d.campo||'')+' · unidades '+(Array.isArray(d.unidades)?d.unidades.join(', '):''),{documento:docs[0].titulo,...parte,codigo:String(d.codigo||'')});
   state.working=normalizar(r.conteudo);avaliacao=avaliarDocumento(state.working,id,texto.length);
@@ -371,6 +370,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  if(extra.revisao!=null&&Number(r.revisao)!==Number(extra.revisao))throw Error('A versão oficial mudou; material não gravado.');
  if(extra.briefing_id&&(r.conteudo.briefing_id!==extra.briefing_id||r.conteudo.campanha_id!==extra.campanha||r.conteudo.roteiro_canal!==extra.roteiro_canal||r.conteudo.roteiro_etapa!==extra.roteiro_etapa))throw Error('O servidor não confirmou o briefing e a etapa; material não gravado.');
  if(extra.origem?.tipo==='radar'&&(r.conteudo.origem?.id!==extra.origem.id||r.conteudo.origem?.indice!==extra.origem.indice||!urlPublica(r.conteudo.origem?.url)))throw Error('A fonte selecionada não foi confirmada.');
+ if(extra.ficha_mestre&&JSON.stringify(r.conteudo.ficha_ref)!==JSON.stringify(referenciaFichaMestre(extra.ficha_mestre)))throw Error('O servidor não confirmou a ficha selecionada; material não gravado.');
  if(r.consumo?.length)log('Consumo de IA informado pelo provedor',r.consumo.map(x=>x.modelo+': '+(x.entrada??'indisponível')+' entrada / '+(x.saida??'indisponível')+' saída').join('; '));
  if(r.contexto_selecionado)log('Contexto de criação organizado',r.contexto_selecionado.itens_enviados+' de '+r.contexto_selecionado.itens_total+' registros selecionados; '+r.contexto_selecionado.suplementares_nao_enviados+' suplementares permanecem no inventário.');
  passo(2,'Resposta conferida. Salvando rascunho…');
