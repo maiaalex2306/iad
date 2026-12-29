@@ -88,8 +88,10 @@ export function ordenarPrioridadeMupac(rows){const q={Q4:0,Q3:1,Q2:2,Q1:3,Q0:4,Q
 export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.baseAprovada===true||r.classificacao?.origem==='humana'||r.classificacao?.versao===VERSAO_MUPAC&&r.classificacao?.motor===VERSAO_MUPAC);
 const camposConta=/^(?:originalcurrentcompany|currentcompanycustom|industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
 // Seleção por significado de campos enriquecidos, sem copiar letras, scores ou mensagens anteriores.
-function campoEnriquecido(k,dim){
- const m=/^(?:c\d{2,4}|campanha\d{2,4})(.+)$/.exec(k),s=m?m[1]:k;
+function campoEnriquecido(k,dim,campanhaId=''){
+ const m=/^(?:c|campanha)(\d{2,4})(.+)$/.exec(k),s=m?m[2]:k;
+ // Um campo de campanha anterior pode conter uma hipótese de outra tese. Sem escopo explícito, não o reutilize como evidência da atual.
+ if(m&&/^(?:c|campanha)(\d{2,4})$/.exec(normalizeHeader(campanhaId))?.[1]!==m[1])return false;
  if(dim==='c'){
   if(/^(?:erpmapa|tecnologiamapa)(?:empresa|chaveconta|segmentobase|localizacoesdosleads|perfilporte|sitebase|erpdocumentadooumencionado|statusevidencia|erpprioritariopesquisa|outroserpsoualternativas|motivoindividual|confianca|fonteespecifica|fonteadicional|dataevidencia|referenciamercado|coberturapesquisa|proximaacao)$/.test(k))return true;
   if(m&&/^(?:segmento|evidencia|fonte|confianca|status|localizacao|pendencias|requisitos|compatibilidade|operacao|porte|infraestrutura|tecnologia|erp)(?!.*(?:mensagem|classificacao|score|persona|leadscore))/.test(s))return true;
@@ -98,21 +100,21 @@ function campoEnriquecido(k,dim){
  return !!m&&/^(?:persona|papeldecisorio|responsabilidadepotencial|responsabilidades|funcao|cargo|departamento|resumoprofissional)$/.test(s)||/^(?:lead|profissional|person)(?:persona|papeldecisorio|responsabilidades|responsabilidadepotencial|role|responsibilities|department|funcao|resumo|summary)$/.test(k);
 }
 const camposPessoa=/^(?:originalcurrentcompanyposition|currentcompanycustomposition|cargo|funcao|jobtitle|position|headline|role|currentcompanyposition|currentcompanyjobtitle|currentcompanypositiondescription|positiondescription|jobfunction|function|departamento|department|responsabilidades|responsibilities|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|experiencia|experience|experiencias|competencias|skills|observacoesprofissionais|evidencia|evidencias|contexto|locationname|localizacao|location|city|cidade|state|estado|country|pais)$/;
-function dadosQualificacao(header,cells,rx,basicos,dim){
+function dadosQualificacao(header,cells,rx,basicos,dim,campanhaId=''){
  const linhas=Object.entries(basicos).filter(([,v])=>String(v||'').trim()).map(([k,v])=>k+': '+val(v,240));
- const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>(rx.test(x.k)||campoEnriquecido(x.k,dim))&&String(x.v||'').trim());
+ const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>(rx.test(x.k)||campoEnriquecido(x.k,dim,campanhaId))&&String(x.v||'').trim());
  // Campos objetivos primeiro, independentemente da ordem original do CSV.
  const longo=/description|descricao|about|summary|resumo|sumario|experienc|contexto|observacoes/;
- const prioridade=x=>/segmento|industry|statusevidencia|erpdocumentado|erpprioritario|responsabilidade|persona|papeldecisorio|pendencias|dataevidencia|fonteespecifica|motivoindividual/.test(x.k)?0:campoEnriquecido(x.k,dim)?1:longo.test(x.k)?3:2;
+ const prioridade=x=>/segmento|industry|statusevidencia|erpdocumentado|erpprioritario|responsabilidade|persona|papeldecisorio|pendencias|dataevidencia|fonteespecifica|motivoindividual/.test(x.k)?0:campoEnriquecido(x.k,dim,campanhaId)?1:longo.test(x.k)?3:2;
  itens.sort((a,b)=>prioridade(a)-prioridade(b));
  for(const x of itens){const linha=x.h+': '+val(x.v,longo.test(x.k)?1000:400).replace(/\r?\n/g,' ').replace(/\r/g,' ');if(!linhas.includes(linha)&&linhas.join('\n').length+linha.length+1<=3000)linhas.push(linha);}
  return val(linhas.join('\n'),3000);
 }
-function contextoQualificacao(r,header=[]){
+function contextoQualificacao(r,header=[],campanhaId=r.campanhaId||''){
  const cells=r.originais||[];
- return {dados_conta:header.length?dadosQualificacao(header,cells,camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte},'c'):r.dados_conta||dadosQualificacao([],[],camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}),dados_profissional:header.length?dadosQualificacao(header,cells,camposPessoa,{cargo:r.cargo,localizacao:r.localizacao},'p'):r.dados_profissional||dadosQualificacao([],[],camposPessoa,{cargo:r.cargo,localizacao:r.localizacao})};
+ return {dados_conta:header.length?dadosQualificacao(header,cells,camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte},'c',campanhaId):r.dados_conta||dadosQualificacao([],[],camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}),dados_profissional:header.length?dadosQualificacao(header,cells,camposPessoa,{cargo:r.cargo,localizacao:r.localizacao},'p',campanhaId):r.dados_profissional||dadosQualificacao([],[],camposPessoa,{cargo:r.cargo,localizacao:r.localizacao})};
 }
-export function importarLote(texto){
+export function importarLote(texto,campanhaId=''){
  const {rows,separator}=parseCsvTable(texto,{maxRows:MAX_LOTE_ROWS});
  if(rows.length<2)throw Error('Inclua cabeçalho e linhas de dados.');
  const header=rows[0].map(s=>String(s).trim());if(header.some(x=>!x)||new Set(header.map(normalizeHeader)).size!==header.length)throw Error('Cabeçalhos vazios ou duplicados. Revise o CSV.');
@@ -138,14 +140,14 @@ export function importarLote(texto){
   const primeiro_nome=field(['customfirstname','originalfirstname','firstname','primeironome'],80)||nome.split(/\s+/)[0]||'';
   const contexto=val(contextoCols.filter(j=>String(cells[j]??'').trim()).map(j=>header[j]+': '+val(cells[j],/^(resumoperfil|resumo|sumario|sumarioprofissional|about|summary|descricao|descricaodaempresa|companydescription)$/.test(normalizados[j])?1800:600)).join('\n'),3500);
   const localizacao=field(['locationname','localizacao','location','cidade','city'],240),setor=field(['industry','setor','segmento'],240),porte=field(['staffcount','employees','companysize','porte','headcount'],120);
-  const lead={linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'};leads.push({...lead,...contextoQualificacao(lead,header)});
+  const lead={linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,...(campanhaId?{campanhaId}:{}),contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'};leads.push({...lead,...contextoQualificacao(lead,header)});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
 }
 
 export function fichaMestreLote(r,header,escopo,meta={}){
  const c=r?.classificacao;if(!c||!CLASSES_LOTE.includes(c.classe)||!c.justificativa||!r.perfil||!r.nome||!r.empresa||!r.cargo||!escopo)return null;
- const lead={id:r.id,nome:r.nome,primeiro_nome:primeiroNomeLead(r),empresa:r.empresa,cargo:r.cargo,...contextoQualificacao(r,header)};
+ const lead={id:r.id,nome:r.nome,primeiro_nome:primeiroNomeLead(r),empresa:r.empresa,cargo:r.cargo,...contextoQualificacao(r,header,escopo.campanha_id)};
  const refs=prepararQualificacaoCompacta([lead])[0].refs,selecionadas=new Set([...(c.avaliacao?.ec||[]),...(c.avaliacao?.ep||[])]),trechos=new Set(c.evidencias||[]);
  const evidencias=refs.filter(x=>selecionadas.has(x.id)&&trechos.has(x.texto)||!selecionadas.size&&trechos.has(x.texto)).slice(0,6).map(x=>({dimensao:x.id.startsWith('c')?'conta':x.id.startsWith('p')?'profissional':'declarada',campo:x.campo.slice(0,240),texto:x.texto}));
  const retornos=Array.isArray(meta.retornos)?meta.retornos:meta.retorno?[meta.retorno]:[];
