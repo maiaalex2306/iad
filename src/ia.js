@@ -151,7 +151,7 @@
      porque, com dois provedores configurados, "a IA falhou" manda procurar nos
      dois lugares ao mesmo tempo. */
   let provedores = null;
-  let assinaturaVerificada=null, geracaoVerificacao=0;
+  let assinaturaVerificada=null, geracaoVerificacao=0, verificacaoEmCurso=null;
   const contextoIA=()=>Nuvem?.contextoIA?.()||{tenant:null,assinatura:null};
 
   function disponivel() {
@@ -164,6 +164,7 @@
      modelo. Resolve com true quando a resposta muda o que a tela deve mostrar. */
   function verificar() {
     const c=contextoIA(), antes=situacao, assinaturaAnterior=assinaturaVerificada;
+    if(Nuvem&&Nuvem.conectado()&&c.tenant&&verificacaoEmCurso?.assinatura===c.assinatura)return verificacaoEmCurso.promessa;
     const numero=++geracaoVerificacao;
     const atual=()=>numero===geracaoVerificacao&&contextoIA().assinatura===c.assinatura;
     if(assinaturaVerificada!==c.assinatura){situacao='desconhecido';ultimaFalha=null;provedores=null;assinaturaVerificada=null;}
@@ -171,7 +172,9 @@
       situacao='desconhecido';ultimaFalha=null;provedores=null;assinaturaVerificada=null;
       return Promise.resolve(antes!=='desconhecido'||assinaturaAnterior!==null);
     }
-    return Nuvem.chamarFuncao('assistente', { tipo: 'classificar', texto: '' })
+    const pendente={assinatura:c.assinatura,promessa:null};
+    verificacaoEmCurso=pendente;
+    pendente.promessa=Promise.resolve().then(function(){if(!atual())return null;return Nuvem.chamarFuncao('assistente', { tipo: 'classificar', texto: '' });})
       .then(function () {
         if(!atual())return;
         situacao='ok';ultimaFalha=null;assinaturaVerificada=c.assinatura;
@@ -182,7 +185,8 @@
         if(!atual())return;
         situacao=e&&e.status===401?'desconhecido':'ausente';
         ultimaFalha={status:e?.status||0,mensagem:e?.message||''};provedores=null;assinaturaVerificada=c.assinatura;
-      }).then(function(){return atual()&&(situacao!==antes||assinaturaAnterior!==assinaturaVerificada);});
+      }).then(function(){return atual()&&(situacao!==antes||assinaturaAnterior!==assinaturaVerificada);}).finally(function(){if(verificacaoEmCurso===pendente)verificacaoEmCurso=null;});
+    return pendente.promessa;
   }
 
   /* Para o vendedor, assistente ausente é ausente e pronto: nada aparece, e
@@ -235,9 +239,8 @@
     }
     const f = ultimaFalha || {};
     if (f.status === 503) {
-      return { situacao: 'ausente', titulo: 'Publicada, sem a chave da IA',
-        texto: 'A função está no ar, mas falta o segredo IA_CHAVE. ' +
-          'Edge Functions → assistente → Secrets. Ver nuvem/IA.md.' };
+      return { situacao: 'ausente', titulo: 'Configuração da IA da empresa indisponível',
+        texto: f.mensagem || 'Não foi possível confirmar a configuração da IA própria desta empresa. Confira a conexão da empresa, sem utilizar outra chave.' };
     }
     if (!f.status) {
       return { situacao: 'ausente', titulo: 'O navegador não chegou na função',
@@ -566,7 +569,7 @@
     });
   }
 
-  function classificarSegmentos(empresas, avisar, continuar) {
+  async function classificarSegmentos(empresas, avisar, continuar) {
     const Store = global.IADStore;
     const P = global.IADPlaybook;
     const escopo=function(){const c=Store.contexto?Store.contexto():null;return c?JSON.stringify([c.usuario&&c.usuario.id,c.tenantId,c.filtros&&c.filtros.tenant,c.filtros&&c.filtros.usuario]):'';};
@@ -595,10 +598,22 @@
         'Sua empresa ainda não tem segmentos cadastrados — por isso tudo veio como "Outros". ' +
         'Cadastre em Cadastros → Segmentos e importe de novo.' });
     }
-    if (!disponivel()) {
-      return Promise.resolve({ mapa: {}, motivo:
-        'O assistente está desligado ou não respondeu ao teste — o segmento não foi classificado. ' +
-        'Escolha à mão abaixo.' });
+    // A sonda inicial pode estar pendente ou ter falhado transitoriamente.
+    // Revalida uma vez no contexto atual, sem chamada ao modelo e sem outra chave.
+    try {
+      checarEscopo();
+      const assinaturaInicial=contextoIA().assinatura;
+      if(!disponivel()&&Nuvem&&Nuvem.conectado()&&contextoIA().tenant){
+        if(typeof avisar==='function')avisar('Verificando a IA da empresa selecionada…');
+        await verificar();
+      }
+      checarEscopo();
+      if(contextoIA().assinatura!==assinaturaInicial)throw Error('Sessão, empresa ou carteira mudou durante a análise. Busque novamente.');
+    }catch(e){return {mapa:{},motivo:e?.message||'Verificação de IA interrompida.'};}
+    if(!disponivel()){
+      const d=diagnostico(),f=ultimaFalha||{};
+      const motivo=f.status===429?'O assistente retornou HTTP 429 (limitação de requisições).':d.titulo+'. '+d.texto;
+      return {mapa:{},motivo:'Segmento não classificado. '+motivo+' Escolha à mão ou repita a revisão da importação.'};
     }
 
     /* A conversa vai junto. Sem ela o modelo tinha só o nome da empresa para
