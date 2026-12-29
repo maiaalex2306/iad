@@ -30,3 +30,6 @@ jobs:
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_fixture.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_catalogo.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_catalogo.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_oportunidades_fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_oportunidades.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_oportunidades.sql
