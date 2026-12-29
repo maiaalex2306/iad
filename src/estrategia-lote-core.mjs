@@ -362,7 +362,7 @@ export function estadoCentralUnificada(rows,meta={}){
  const m=indicadoresLote(rows),o=painelOperacional(rows,meta),elegiveis=m.A+m.B+m.C;
  const plano=o.base&&o.completos===o.base&&o.auditados===o.base?planoQualidadeAutomatica(rows,meta.amostra?.ids||[]):[];
  const apto=o.base>0&&o.completos===o.base&&o.auditados===o.base&&o.aptos===o.base&&!plano.length;
- const proxima=!rows.length?'importar':!meta.importacao&&!rows.some(r=>r.classificacao)?'conferir':m.semClassificacao?'classificar':!elegiveis?'sem_publico':m.base<elegiveis?'publico':!o.amostra?(assinaturaAmostra(rows,meta.amostra?.ids)?'aprovar_amostra':'amostra'):o.faltam?'preparar':!apto?'qualidade':!o.aptosLiberados?'liberar':o.aprovados!==o.aptosLiberados||!meta.producao||!o.globalOK?'aprovar':'exportar';
+ const proxima=!rows.length?'importar':!meta.importacao&&!rows.some(r=>r.classificacao)?'conferir':!elegiveis?(m.semClassificacao?'classificar':'sem_publico'):m.base<elegiveis?'publico':!o.amostra?(assinaturaAmostra(rows,meta.amostra?.ids)?'aprovar_amostra':'amostra'):o.faltam?'preparar':!apto?'qualidade':!o.aptosLiberados?'liberar':o.aprovados!==o.aptosLiberados||!meta.producao||!o.globalOK?'aprovar':'exportar';
  return {m,o,plano,apto,proxima,elegiveis,pendentesLiberacao:rows.filter(r=>liberacaoOperacional(r)==='PENDENTE').length};
 }
 export function qualidadeRevisada(q,revisao){return !q.repeticoes.length&&!q.templates.length||!!(revisao?.motivo?.trim()&&revisao.assinatura===q.assinatura);}
