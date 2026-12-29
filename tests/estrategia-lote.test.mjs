@@ -84,7 +84,7 @@ test('reclassificação preserva decisão legada, retoma somente não aprovados 
  const politica=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Reduzir custos',oferta:'Projeto',personas:{A:'Diretoria',B:'Gestão',C:'Analistas'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
  const itens=rows.map((r,i)=>construirDecisaoMupac({id:r.id,q:i?'Q1':'Q2',p:i?'P0':'P4',ec:i?[]:['c1'],ep:i?[]:['p1'],s:i?'NAO':'SIM',f:'MEDIA',x:'',xt:'',j:'Qualificar contexto comercial',h:'',l:'Responsabilidade não comprovada'},entradaLead(r,'classificar_lote',x.header),politica).item);
  const novos=aplicarLote('classificar_lote',rows,{itens},x.header,politica);assert.ok(novos.every(classificacaoAtual));assert.equal(novos[0].classificacaoAnterior.classe,'PENDENTE');assert.equal(rows[0].classificacao.classe,'PENDENTE');
- const m=indicadoresLote(novos);assert.equal(m.semClassificacao,0);assert.equal(m.D,1);assert.equal(m.E,1);
+ const m=indicadoresLote(novos);assert.equal(m.semClassificacao,0);assert.equal(m.D,2);assert.equal(m.E,0); // Q1 sem dados permanece D, não E.
  const csv=exportarLote({header:x.header,campanhaId:'C01',briefingId:'b',revisao:1},novos,'af');assert.match(csv,/IAD_FIT_CONTA/);assert.match(csv,/IAD_PROXIMA_ACAO/);assert.equal(csv.trim().split('\r\n').length,3);
  assert.ok(classificacaoAtual({...rows[0],baseAprovada:true,classificacao:{classe:'A',justificativa:'Aprovada antes'}}));
 });
@@ -164,9 +164,9 @@ test('recuperação: base 2498, salva respostas independentes e repete apenas ID
 
 test('MUPAC: matriz completa Q/P e ausência não é exclusão',async()=>{
  const {NIVEIS_CONTA,NIVEIS_PERSONA,classeMupac}=await import('../src/estrategia-core.mjs');
- const esperada=['ABCDE F'.replaceAll(' ',''),'ABCDEF','DDDDEF','DDDEEF','EEEEEF','FFFFFF'];
+ const esperada=['ABCDEF','ABCDEF','ABCDDF','DDDDDF','EEEEEF','FFFFFF'];
  for(let i=0;i<6;i++)for(let j=0;j<6;j++)assert.equal(classeMupac(NIVEIS_CONTA[i],NIVEIS_PERSONA[j],true),esperada[i][j]);
- assert.equal(classeMupac('Q1','P1',false),'E');assert.equal(classeMupac('Q1','P2',false),'E');assert.equal(classeMupac('Q1','P3',false),'E');assert.equal(classeMupac('Q2','P0',true),'E');
+ assert.equal(classeMupac('Q1','P1',false),'D');assert.equal(classeMupac('Q1','P2',false),'D');assert.equal(classeMupac('Q1','P3',false),'D');assert.equal(classeMupac('Q2','P0',true),'D');
  assert.equal(classeMupac('Q4','P1',true),'A');assert.equal(classeMupac('Q3','P1',true),'A');assert.equal(classeMupac('Q3','P2',true),'B');assert.equal(classeMupac('Q3','P3',true),'C');assert.equal(classeMupac('Q4','P99',true),null);
 });
 test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evidências e ação não são arbitrárias',async()=>{
@@ -184,8 +184,8 @@ test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evi
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c1']},l,p).motivo,'EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA');
  const cliente={...l,dados_conta:'setor: Educação\nrelacionamento: Cliente atual'};
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c3']},cliente,p).item.classe,'F');
- assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'E');
- assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'E');
+ assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'D');
+ assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'D');
 });
 test('MUPAC: agrupamento conservador, dimensões independentes, retorno parcial e reaproveitamento',async()=>{
  const {compilarPoliticaMupac,prepararQualificacaoCompacta,prepararGruposMupac,recuperarMupacAgrupado,reaproveitarDecisaoMupac}=await import('../src/estrategia-core.mjs');
@@ -401,3 +401,39 @@ test('memória editorial usa somente briefing, plano e revisão corretos; anteri
  assert.match(fontesHistoriasEditorial({url:'https://example.org/fato',publicacao:'2020-01-01',resumo:'capacidade prevista',titulo:'História'}),/Evidência a conferir: capacidade prevista/);
  assert.match(PROMPT_HISTORIAS_ACR,/históricas/);assert.match(PROMPT_HISTORIAS_ACR,/capacidade de projeto/);
 });
+
+test('MUPAC 2: contexto enriquecido, prioridade condicional, liberação independente',async()=>{
+ const {classeMupac,compilarPoliticaMupac,construirDecisaoMupac,prepararQualificacaoCompacta}=await import('../src/estrategia-core.mjs');
+ const {entradaLead,liberacaoOperacional,registrarLiberacaoOperacional,prontoParaProducao}=await import('../src/estrategia-lote-core.mjs');
+ const h=['profile_url','full_name','current_company','current_company_position','C01_SEGMENTO_INDUSTRIAL','ERP_MAPA_STATUS_EVIDENCIA','C01_PERSONA','C01_CLASSIFICACAO_POTENCIAL','C01_PENDENCIAS'];
+ const v=['https://www.linkedin.com/in/teste-qa/','Pessoa QA','Indústria QA','Diretora financeira','Indústria química','Hipótese de perfil','Direção financeira','A','Confirmar compatibilidade'];
+ const r={id:'1',nome:v[1],empresa:v[2],cargo:v[3],originais:v};
+ const l=entradaLead({...r,campanhaId:'C01'},'classificar_lote',h);assert.ok(l.dados_conta.includes('Indústria química'));assert.ok(l.dados_conta.includes('Hipótese de perfil'));assert.ok(l.dados_profissional.includes('Direção financeira'));assert.ok(!l.dados_profissional.includes('CLASSIFICACAO_POTENCIAL'));assert.deepEqual(r.originais,v);
+ assert.equal(classeMupac('Q2','P1',true),'A');assert.equal(classeMupac('Q2','P1',false),'D');assert.equal(classeMupac('Q1','P1',false),'D');assert.equal(classeMupac('QX','P1',false),'F');
+ const politica=compilarPoliticaMupac({icp:'Indústrias; validar compatibilidade',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora financeira',B:'Gerente',C:'Analista'}});
+ const refs=prepararQualificacaoCompacta([l])[0].refs;
+ const i={id:'1',q:'Q2',p:'P1',ec:[refs.find(x=>x.texto==='Indústria química').id],ep:['p1'],s:'SIM',f:'BAIXA',x:'',xt:'',j:'Potencial financeiro',h:'Investigar custos',l:'Validar compatibilidade'};
+ const item=construirDecisaoMupac(i,l,politica).item;assert.equal(item.classe,'A');assert.equal(item.liberacao,'PENDENTE');assert.equal(construirDecisaoMupac({...i,ec:['c1']},l,politica).item.classe,'D');
+ const row={...r,classificacao:{...item,versao:item.motor},baseAprovada:true};assert.equal(liberacaoOperacional(row),'PENDENTE');assert.equal(prontoParaProducao(row),false);assert.throws(()=>registrarLiberacaoOperacional(row,{autor:'g',evidencia:''}));
+ const lib=registrarLiberacaoOperacional(row,{autor:'g',evidencia:'Fonte, data e requisitos verificados'});assert.equal(liberacaoOperacional(lib),'LIBERADA');assert.equal(liberacaoOperacional({...lib,classificacao:{...lib.classificacao,justificativa:'Nova decisão'}}),'PENDENTE');assert.equal(liberacaoOperacional(registrarLiberacaoOperacional(lib,{autor:'g',evidencia:'Requisito revogado',liberar:false})),'PENDENTE');
+});
+
+test('MUPAC 2: potencial pendente é rascunho; exportação LH inclui somente liberado',async()=>{
+ const {exportarCamposLH,exportarRascunhosABC,aptoEditorial,prontoParaProducao,registrarLiberacaoOperacional}=await import('../src/estrategia-lote-core.mjs');
+ const {MSG_IDS,VERSAO_MUPAC}=await import('../src/estrategia-core.mjs');
+ const a={id:'1',nome:'Ana QA',empresa:'Indústria QA',cargo:'Diretora financeira',perfil:'https://www.linkedin.com/in/qa-ana/',originais:['qa'],classificacao:{classe:'A',motor:VERSAO_MUPAC,versao:VERSAO_MUPAC,politica_id:'b',justificativa:'Aderência funcional',score:''},baseAprovada:true,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Ana,\n\nPodemos avaliar um indicador relevante?',condicao:'Condição de uso conforme etapa.'})),auditoria:{estado:'apto',problemas:[]},aprovacao:{autor:'qa'}};
+ const b={...a,id:'2',perfil:'https://www.linkedin.com/in/qa-pendente/',originais:['pending']};const lib={...registrarLiberacaoOperacional(a,{autor:'qa',evidencia:'Requisitos confirmados'}),aprovacao:{autor:'qa'}};
+ assert.ok(aptoEditorial(b));assert.equal(prontoParaProducao(b),false);assert.ok(prontoParaProducao(lib));
+ const csv=exportarCamposLH([lib,b]);assert.ok(csv.includes(lib.perfil));assert.ok(!csv.includes(b.perfil));assert.ok(exportarRascunhosABC({header:['id']},[lib,b]).includes('RASCUNHO - NAO ENVIAR'));
+});
+
+test('Ficha mestre é derivada da classificação e preserva histórico de material sem IA',async()=>{
+ const {fichaMestreLote,historicoMateriaisLote,entradaLead}=await import('../src/estrategia-lote-core.mjs');
+ const h=['profile_url','full_name','current_company','current_company_position'];
+ const r={id:'2',perfil:'https://www.linkedin.com/in/qa/',nome:'Ana QA',primeiro_nome:'Ana',empresa:'Indústria QA',cargo:'Controller industrial',contexto:'',interacao:'',originais:['https://www.linkedin.com/in/qa/','Ana QA','Indústria QA','Controller industrial'],classificacao:{classe:'A',motor:'MUPAC-2',versao:'MUPAC-2',justificativa:'Responsabilidade pertinente',evidencias:['Controller industrial'],hipotese_abordagem:'Investigar margem',limites:'Confirmar tecnologia'},mensagens:[{id:'MSG-01',texto:'Histórico'}]};
+ const escopo={tenant_id:'t',briefing_id:'b',campanha_id:'C01',revisao:1};
+ const f=fichaMestreLote(r,h,escopo,{retornos:[{data:'2026-01-01',resultados:[{id:'2',perfil:r.perfil,campos:[{campo:'replied_message_1_text',valor:'Não quero contato'}]}],revisaoRespostas:{'2':{classe:'negativa'}}}]});
+ assert.ok(f);assert.equal(f.historico.resposta,'negativa');assert.equal(f.decisao.liberacao,'PENDENTE');assert.equal(f.evidencias[0].campo,'cargo');assert.equal(entradaLead({...r,fichaMestre:f},'mensagens_lote',h).ficha_mestre.escopo.briefing_id,'b');assert.equal(historicoMateriaisLote(r)[0].mensagens[0].texto,'Histórico');
+});
+
+test('Campos enriquecidos pertencem à campanha ativa, sem reutilizar persona ou pendência de outra tese',()=>{const csv='profile_url;nome;empresa;cargo;C01_PERSONA;C01_PENDENCIAS;C02_PERSONA;C02_PENDENCIAS;ERP_MAPA_STATUS_EVIDENCIA;C02_CLASSIFICACAO_POTENCIAL\nhttps://www.linkedin.com/in/qa/;Ana QA;Indústria QA;Controller;Persona C01;Pendência C01;Persona C02;Pendência C02;ERP documentado;A';const x=importarLote(csv,'C02'),r=x.leads[0],l=entradaLead(r,'classificar_lote',x.header);assert.match(l.dados_profissional,/Persona C02/);assert.doesNotMatch(l.dados_profissional,/Persona C01|CLASSIFICACAO/);assert.match(l.dados_conta,/Pendência C02/);assert.doesNotMatch(l.dados_conta,/Pendência C01/);assert.match(l.dados_conta,/ERP documentado/);assert.equal(r.originais[4],'Persona C01');const sem=entradaLead({...r,campanhaId:''},'classificar_lote',x.header);assert.doesNotMatch(sem.dados_profissional,/Persona C0/);assert.match(sem.dados_conta,/ERP documentado/);});

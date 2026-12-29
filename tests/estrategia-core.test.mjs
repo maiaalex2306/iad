@@ -469,3 +469,45 @@ test('prospecção vincula empresas à pesquisa e não inventa fontes ou título
 });
 
 test('buscas de prospecção preservam todos os cargos e não ultrapassam 15 operadores por consulta',()=>{const termos=Array.from({length:35},(_,i)=>'Cargo '+(i+1)),r=expressoesProspeccao(termos);assert.equal(r.length,3);assert.deepEqual(r.map(x=>x.split(' OR ').length),[16,16,3]);assert.deepEqual(r.flatMap(x=>x.split(' OR ').map(y=>y.slice(1,-1))),termos);});
+
+test('ACR V2: avaliação ponderada e pauta com fonte e ponte, sem duplicar posts ou histórias',async()=>{const {scoreHistoriaEditorial,normalizarHistoriaEditorial,normalizarPautasEditoriais,normalizarPlanoEditorial}=await import('../src/estrategia-core.mjs');const notas={curiosidade:10,relevancia:8,evidencia:10,compartilhamento:6,ponte:8,reframe:8,conversao:6};assert.equal(scoreHistoriaEditorial(notas),81);assert.equal(scoreHistoriaEditorial({...notas,ponte:11}),null);const historia={url:'https://example.org/fato-qa',titulo:'História sintética',publicacao:'2026-01-01',evento:'2025',resumo:'Evidência sintética',oportunidade:'Ponte legítima para diagnóstico',acao:'Aprendizado e CTA',notas};assert.equal(normalizarHistoriaEditorial(historia).score,81);assert.equal(normalizarHistoriaEditorial({...historia,oportunidade:''}),null);assert.equal(normalizarHistoriaEditorial({...historia,notas:{...notas,evidencia:0}}),null);const pauta={post_id:'POST-01',historia};assert.equal(normalizarPautasEditoriais([pauta]).length,1);assert.equal(normalizarPautasEditoriais([pauta,{...pauta,post_id:'POST-02'}]),null);assert.equal(normalizarPautasEditoriais([pauta,pauta]),null);const base={caracteres:2500,hashtags:5,largura:1600,altura:2000,formato:'png',imagem_obrigatoria:true,regras:'Padrão ACR',fontes:''};assert.deepEqual(normalizarPlanoEditorial(base),base);assert.equal(normalizarPlanoEditorial({...base,pautas:[pauta]}).pautas[0].historia.score,81);});
+
+test('Ficha mestre: escopo, identidade, história pertinente e consumo observado',async()=>{
+ const {normalizarFichaMestre,fichaConfereLead,referenciaFichaMestre,escolherHistoriaFicha,acumularConsumoIA}=await import('../src/estrategia-core.mjs');
+ const escopo={tenant_id:'qa-t',briefing_id:'qa-b',campanha_id:'C01',revisao:1};
+ const f=normalizarFichaMestre({versao:1,escopo,conta:{empresa:'Indústria QA'},profissional:{id:'2',perfil:'https://www.linkedin.com/in/qa/',nome:'Ana QA',primeiro_nome:'Ana',cargo:'Controller industrial'},decisao:{classe:'A',liberacao:'PENDENTE',justificativa:'Responsabilidade pertinente',hipotese:'Rentabilidade e margem industrial'},evidencias:[{dimensao:'profissional',campo:'cargo',texto:'Controller industrial'}],historico:{resposta:'negativa'}});
+ assert.ok(f);assert.match(f.historico.restricao,/Pausar/);assert.equal(normalizarFichaMestre(f,{...escopo,tenant_id:'outro'}),null);assert.equal(normalizarFichaMestre(f,{...escopo,briefing_id:'outro'}),null);
+ assert.ok(fichaConfereLead(f,{id:'2',nome:'Ana QA',empresa:'Indústria QA',cargo:'Controller industrial',classe:'A',justificativa:'Responsabilidade pertinente'},escopo));assert.equal(referenciaFichaMestre(f).perfil,'https://www.linkedin.com/in/qa/');
+ const hist=i=>({url:'https://example.org/qa-'+i,titulo:'História '+i,publicacao:'2026-01-01',resumo:'Dado sintético',oportunidade:i===0?'Margem e rentabilidade industrial':'Matrículas e atendimento',acao:'Pergunta de diagnóstico',personas:i===0?'Controller industrial':'Direção de ensino'});
+ const plano={caracteres:2500,hashtags:5,largura:1600,altura:2000,formato:'png',imagem_obrigatoria:true,regras:'Padrão',fontes:'',pautas:Array.from({length:5},(_,i)=>({post_id:'POST-0'+(i+1),historia:hist(i)}))};
+ assert.equal(escolherHistoriaFicha(plano,f).post_id,'POST-01');assert.equal(escolherHistoriaFicha({...plano,pautas:[]},f),null);
+ const x=acumularConsumoIA([], [{provedor:'anthropic',modelo:'qa',entrada:10,saida:3,cache_leitura:0},{provedor:'anthropic',modelo:'qa',entrada:null,saida:2}]);assert.equal(x[0].entrada,10);assert.equal(x[0].saida,5);assert.equal(x[0].ausentes.entrada,1);assert.equal(x[0].ausentes.cache_leitura,1);assert.equal(x[0].chamadas,2);
+});
+
+test('Auditoria independente: corrige exclusivamente trechos únicos, preserva conflitos e invalida edição posterior',async()=>{
+ const {normalizarAuditoriaMaterial,corrigirTrechosMaterial,auditoriaMaterialVigente}=await import('../src/estrategia-core.mjs');
+ const texto='Abertura válida. Resultado garantido. Final válido. rep rep.';
+ const problema={criterio:'evidencia',motivo:'Garantia sem fonte',trecho:'Resultado garantido.',substituicao:'Resultado a investigar.'};
+ const amb={criterio:'linguagem',motivo:'Ambíguo',trecho:'rep',substituicao:'novo'};
+ const r=corrigirTrechosMaterial(texto,{problemas:[problema,amb]});
+ assert.equal(r.texto,'Abertura válida. Resultado a investigar. Final válido. rep rep.');assert.equal(r.aplicadas.length,1);assert.equal(r.pendentes.length,1);
+ assert.equal(normalizarAuditoriaMaterial({problemas:[{...problema,criterio:'inventado'}]},texto),null);
+ const conflito=corrigirTrechosMaterial(texto,{problemas:[problema,{...problema,trecho:'garantido.',substituicao:'a verificar.'}]});assert.equal(conflito.texto,texto);assert.equal(conflito.pendentes.length,2);
+ assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto),true);assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto+' edição'),false);
+});
+
+test('Consumo empresarial observado: ignora aprovações, não duplica ids e separa ausência de zero',async()=>{
+ const {consolidarConsumoMateriais}=await import('../src/estrategia-core.mjs');
+ const a={id:'1',estado:'rascunho',consumo_ia:[{provedor:'anthropic',modelo:'qa',entrada:10,saida:3}]};
+ const r=consolidarConsumoMateriais([a,a,{...a,id:'2',estado:'aprovado'},{id:'3',estado:'rascunho',conteudo:{consumo_ia:[{provedor:'anthropic',modelo:'qa',entrada:0,saida:null}]}},{id:'4',estado:'rascunho'}]);
+ assert.equal(r.materiais,2);assert.equal(r.registros,3);assert.equal(r.consumo[0].entrada,10);assert.equal(r.consumo[0].saida,3);assert.equal(r.consumo[0].ausentes.saida,1);assert.equal(r.consumo[0].chamadas,2);
+});
+
+test('Histórico compartilhado: somente perfil exato e empresa, sem copiar classe nem presumir envio',async()=>{
+ const {normalizarFichaMestre,referenciaFichaMestre,historicoMateriaisPerfil}=await import('../src/estrategia-core.mjs');
+ const escopo={tenant_id:'t',briefing_id:'b',campanha_id:'C01',revisao:1};
+ const f=normalizarFichaMestre({versao:1,escopo,conta:{empresa:'QA'},profissional:{id:'2',perfil:'https://www.linkedin.com/in/qa/',nome:'Ana QA',primeiro_nome:'Ana',cargo:'Controller'},decisao:{classe:'A',liberacao:'PENDENTE',justificativa:'Fit'},evidencias:[],historico:{resposta:'negativa'}});
+ const a={id:'1',tenant_id:'t',estado:'rascunho',revisao:1,criado_em:'2026-01-01',ficha_ref:referenciaFichaMestre(f),ficha_mestre:f,roteiro_canal:'email'};
+ const x=historicoMateriaisPerfil([a,a,{...a,id:'2',tenant_id:'outro'},{...a,id:'3',ficha_ref:{...a.ficha_ref,perfil:'https://www.linkedin.com/in/outro/'}},{...a,id:'4',ficha_ref:{...a.ficha_ref,briefing_id:'b2',campanha_id:'C02'}}],f);
+ assert.equal(x.length,2);assert.equal(x[0].resposta_declarada,'negativa');assert.equal(x[1].campanha_id,'C02');assert.equal(x[1].resposta_declarada,'sem_registro');assert.equal('classe' in x[0],false);assert.match(x[0].limite,/não comprova envio/);
+});

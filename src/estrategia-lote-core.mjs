@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial,prepararQualificacaoCompacta,normalizarFichaMestre} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -87,21 +87,34 @@ export function ordenarPrioridadeMupac(rows){const q={Q4:0,Q3:1,Q2:2,Q1:3,Q0:4,Q
 // Classificação legada aprovada continua válida; decisões legadas não aprovadas serão reavaliadas.
 export const classificacaoAtual=r=>CLASSES_LOTE.includes(r.classificacao?.classe)&&(r.baseAprovada===true||r.classificacao?.origem==='humana'||r.classificacao?.versao===VERSAO_MUPAC&&r.classificacao?.motor===VERSAO_MUPAC);
 const camposConta=/^(?:originalcurrentcompany|currentcompanycustom|industry|setor|segmento|companyindustry|currentcompanyindustry|staffcount|staffcountrangestart|staffcountrangeend|employees|headcount|companysize|porte|tamanhodaempresa|currentcompanystaffcount|currentcompanysize|companydescription|descricaoempresa|descricaodaempresa|currentcompanydescription|companywebsite|currentcompanywebsite|companyurl|currentcompanyurl|companylinkedinurl|currentcompanylinkedinurl|website|site|companytype|currentcompanytype|companylocation|currentcompanylocation|companyheadquarters|erp|tecnologia|technology|organizacao|account)$/;
+// Seleção por significado de campos enriquecidos, sem copiar letras, scores ou mensagens anteriores.
+function campoEnriquecido(k,dim,campanhaId=''){
+ const m=/^(?:c|campanha)(\d{2,4})(.+)$/.exec(k),s=m?m[2]:k;
+ // Um campo de campanha anterior pode conter uma hipótese de outra tese. Sem escopo explícito, não o reutilize como evidência da atual.
+ if(m&&/^(?:c|campanha)(\d{2,4})$/.exec(normalizeHeader(campanhaId))?.[1]!==m[1])return false;
+ if(dim==='c'){
+  if(/^(?:erpmapa|tecnologiamapa)(?:empresa|chaveconta|segmentobase|localizacoesdosleads|perfilporte|sitebase|erpdocumentadooumencionado|statusevidencia|erpprioritariopesquisa|outroserpsoualternativas|motivoindividual|confianca|fonteespecifica|fonteadicional|dataevidencia|referenciamercado|coberturapesquisa|proximaacao)$/.test(k))return true;
+  if(m&&/^(?:segmento|evidencia|fonte|confianca|status|localizacao|pendencias|requisitos|compatibilidade|operacao|porte|infraestrutura|tecnologia|erp)(?!.*(?:mensagem|classificacao|score|persona|leadscore))/.test(s))return true;
+  return /^(?:conta|empresa|account|company)(?:segmento|atividade|operacao|operation|industry|evidencia|evidence|fonte|source|dataevidencia|porte|headcount|localizacao|location|unidade|tecnologia|technology|erp|infraestrutura|compatibilidade|requisitos|pendencias|confianca)/.test(k);
+ }
+ return !!m&&/^(?:persona|papeldecisorio|responsabilidadepotencial|responsabilidades|funcao|cargo|departamento|resumoprofissional)$/.test(s)||/^(?:lead|profissional|person)(?:persona|papeldecisorio|responsabilidades|responsabilidadepotencial|role|responsibilities|department|funcao|resumo|summary)$/.test(k);
+}
 const camposPessoa=/^(?:originalcurrentcompanyposition|currentcompanycustomposition|cargo|funcao|jobtitle|position|headline|role|currentcompanyposition|currentcompanyjobtitle|currentcompanypositiondescription|positiondescription|jobfunction|function|departamento|department|responsabilidades|responsibilities|resumoperfil|resumo|sumario|sumarioprofissional|about|summary|experiencia|experience|experiencias|competencias|skills|observacoesprofissionais|evidencia|evidencias|contexto|locationname|localizacao|location|city|cidade|state|estado|country|pais)$/;
-function dadosQualificacao(header,cells,rx,basicos){
+function dadosQualificacao(header,cells,rx,basicos,dim,campanhaId=''){
  const linhas=Object.entries(basicos).filter(([,v])=>String(v||'').trim()).map(([k,v])=>k+': '+val(v,240));
- const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>rx.test(x.k)&&String(x.v||'').trim());
+ const itens=header.map((h,j)=>({h,k:normalizeHeader(h),v:cells[j]})).filter(x=>(rx.test(x.k)||campoEnriquecido(x.k,dim,campanhaId))&&String(x.v||'').trim());
  // Campos objetivos primeiro, independentemente da ordem original do CSV.
  const longo=/description|descricao|about|summary|resumo|sumario|experienc|contexto|observacoes/;
- itens.sort((a,b)=>Number(longo.test(a.k))-Number(longo.test(b.k)));
- for(const x of itens){const linha=x.h+': '+val(x.v,longo.test(x.k)?1000:400);if(!linhas.includes(linha)&&linhas.join('\n').length+linha.length+1<=3000)linhas.push(linha);}
+ const prioridade=x=>/segmento|industry|statusevidencia|erpdocumentado|erpprioritario|responsabilidade|persona|papeldecisorio|pendencias|dataevidencia|fonteespecifica|motivoindividual/.test(x.k)?0:campoEnriquecido(x.k,dim,campanhaId)?1:longo.test(x.k)?3:2;
+ itens.sort((a,b)=>prioridade(a)-prioridade(b));
+ for(const x of itens){const linha=x.h+': '+val(x.v,longo.test(x.k)?1000:400).replace(/\r?\n/g,' ').replace(/\r/g,' ');if(!linhas.includes(linha)&&linhas.join('\n').length+linha.length+1<=3000)linhas.push(linha);}
  return val(linhas.join('\n'),3000);
 }
-function contextoQualificacao(r,header=[]){
+function contextoQualificacao(r,header=[],campanhaId=r.campanhaId||''){
  const cells=r.originais||[];
- return {dados_conta:header.length?dadosQualificacao(header,cells,camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}):r.dados_conta||dadosQualificacao([],[],camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}),dados_profissional:header.length?dadosQualificacao(header,cells,camposPessoa,{cargo:r.cargo,localizacao:r.localizacao}):r.dados_profissional||dadosQualificacao([],[],camposPessoa,{cargo:r.cargo,localizacao:r.localizacao})};
+ return {dados_conta:header.length?dadosQualificacao(header,cells,camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte},'c',campanhaId):r.dados_conta||dadosQualificacao([],[],camposConta,{empresa:r.empresa,setor:r.setor,porte:r.porte}),dados_profissional:header.length?dadosQualificacao(header,cells,camposPessoa,{cargo:r.cargo,localizacao:r.localizacao},'p',campanhaId):r.dados_profissional||dadosQualificacao([],[],camposPessoa,{cargo:r.cargo,localizacao:r.localizacao})};
 }
-export function importarLote(texto){
+export function importarLote(texto,campanhaId=''){
  const {rows,separator}=parseCsvTable(texto,{maxRows:MAX_LOTE_ROWS});
  if(rows.length<2)throw Error('Inclua cabeçalho e linhas de dados.');
  const header=rows[0].map(s=>String(s).trim());if(header.some(x=>!x)||new Set(header.map(normalizeHeader)).size!==header.length)throw Error('Cabeçalhos vazios ou duplicados. Revise o CSV.');
@@ -127,13 +140,30 @@ export function importarLote(texto){
   const primeiro_nome=field(['customfirstname','originalfirstname','firstname','primeironome'],80)||nome.split(/\s+/)[0]||'';
   const contexto=val(contextoCols.filter(j=>String(cells[j]??'').trim()).map(j=>header[j]+': '+val(cells[j],/^(resumoperfil|resumo|sumario|sumarioprofissional|about|summary|descricao|descricaodaempresa|companydescription)$/.test(normalizados[j])?1800:600)).join('\n'),3500);
   const localizacao=field(['locationname','localizacao','location','cidade','city'],240),setor=field(['industry','setor','segmento'],240),porte=field(['staffcount','employees','companysize','porte','headcount'],120);
-  const lead={linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'};leads.push({...lead,...contextoQualificacao(lead,header)});
+  const lead={linha,id:String(linha),perfil:found.profile,nome,primeiro_nome,empresa,cargo,localizacao,setor,porte,...(campanhaId?{campanhaId}:{}),contexto,interacao:interacaoIndex>=0?val(cells[interacaoIndex],1800):'',originais:cells,estado:'pendente'};leads.push({...lead,...contextoQualificacao(lead,header)});
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
+}
+
+export function fichaMestreLote(r,header,escopo,meta={}){
+ const c=r?.classificacao;if(!c||!CLASSES_LOTE.includes(c.classe)||!c.justificativa||!r.perfil||!r.nome||!r.empresa||!r.cargo||!escopo)return null;
+ const lead={id:r.id,nome:r.nome,primeiro_nome:primeiroNomeLead(r),empresa:r.empresa,cargo:r.cargo,...contextoQualificacao(r,header,escopo.campanha_id)};
+ const refs=prepararQualificacaoCompacta([lead])[0].refs,selecionadas=new Set([...(c.avaliacao?.ec||[]),...(c.avaliacao?.ep||[])]),trechos=new Set(c.evidencias||[]);
+ const evidencias=refs.filter(x=>selecionadas.has(x.id)&&trechos.has(x.texto)||!selecionadas.size&&trechos.has(x.texto)).slice(0,6).map(x=>({dimensao:x.id.startsWith('c')?'conta':x.id.startsWith('p')?'profissional':'declarada',campo:x.campo.slice(0,240),texto:x.texto}));
+ const retornos=Array.isArray(meta.retornos)?meta.retornos:meta.retorno?[meta.retorno]:[];
+ let resposta='sem_registro',data='';
+ for(const z of retornos.slice().reverse()){const hit=(z.resultados||[]).find(x=>x.perfil===r.perfil&&x.campos?.some(y=>/^repliedmessage\d+text$/.test(normalizeHeader(y.campo))&&String(y.valor||'').trim()));if(hit){const cls=z.revisaoRespostas?.[hit.id]?.classe;resposta=['positiva','neutra','negativa'].includes(cls)?cls:'recebida';data=String(z.data||'').slice(0,40);break;}}
+ return normalizarFichaMestre({versao:1,escopo,conta:{empresa:r.empresa},profissional:{id:r.id,perfil:r.perfil,nome:r.nome,primeiro_nome:primeiroNomeLead(r),cargo:r.cargo},decisao:{classe:c.classe,motor:c.motor||c.versao||'',politica_id:c.politica_id||'',qualificacao_conta:c.qualificacao_conta||'',qualificacao_persona:c.qualificacao_persona||'',persona:c.persona||'',confianca:c.confianca||'',justificativa:c.justificativa,hipotese:c.hipotese_abordagem||'',limites:c.limites||'',proxima_acao:c.proxima_acao||'',interpretacao:c.interpretacao||'',liberacao:liberacaoOperacional(r)},evidencias,historico:{resposta,data,interacao:r.interacao||''}});
+}
+export function historicoMateriaisLote(r){
+ const h=Array.isArray(r.historicoMateriais)?[...r.historicoMateriais]:[];
+ if(r.mensagens||r.auditoria||r.aprovacao||r.validacaoOperacional){const antigo={classificacao:r.classificacao||null,mensagens:r.mensagens||null,auditoria:r.auditoria||null,aprovacao:r.aprovacao||null,validacaoOperacional:r.validacaoOperacional||null};if(!h.some(x=>JSON.stringify(x)===JSON.stringify(antigo)))h.push(antigo);}
+ return h;
 }
 export function entradaLead(r,acao,header=[]){
  const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:acao==='classificar_lote'&&(header.length||r.dados_conta&&r.dados_profissional)?'':r.contexto,interacao:acao==='classificar_lote'?'':r.interacao,...contextoQualificacao(r,header),...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
  if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...([PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(c.versao)?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,qualificacao_conta:c.qualificacao_conta,qualificacao_persona:c.qualificacao_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao,interpretacao:c.interpretacao}),2000)}:{})});}
+ if(acao!=='classificar_lote'&&r.fichaMestre){const f=normalizarFichaMestre(r.fichaMestre);if(f&&f.profissional.id===r.id&&f.decisao.classe===r.classificacao?.classe&&f.decisao.justificativa===r.classificacao?.justificativa)item.ficha_mestre=f;}
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
 }
@@ -162,7 +192,7 @@ export function aplicarLote(acao,rows,result,header=[],politica=null){
  if(!normalizarEntradaLote(acao,inputs)||!validos)throw Error('Resposta não cobre exatamente os leads solicitados ou a decisão MUPAC diverge.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,validacaoOperacional:null,fichaMestre:null,historicoMateriais:historicoMateriaisLote(r),baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });
@@ -171,9 +201,24 @@ export function aprovarClassificacao(r){
  if(!elegivel(r)||!r.classificacao.justificativa?.trim()||!r.empresa||!r.cargo)throw Error('Lead sem evidência suficiente para aprovação.');
  return {...r,baseAprovada:true};
 }
-export function prontoParaProducao(r){
+// A/B/C autoriza preparar rascunho, não contato. Legado aprovado permanece válido.
+export function liberacaoOperacional(r){
+ if(!elegivel(r))return r.classificacao?.classe==='F'?'BLOQUEADA':'NAO_PRIORITARIA';
+ const c=r.classificacao||{};
+ if(c.motor!==VERSAO_MUPAC&&c.versao!==VERSAO_MUPAC)return 'LEGADO';
+ const v=r.validacaoOperacional;
+ return v?.estado==='LIBERADA'&&v.autor&&v.data&&v.evidencia?.trim()&&v.classe===c.classe&&v.politica_id===(c.politica_id||'')&&v.justificativa===c.justificativa?'LIBERADA':'PENDENTE';
+}
+export function registrarLiberacaoOperacional(r,{autor,evidencia,data=new Date().toISOString(),liberar=true}={}){
+ if(!elegivel(r)||!classificacaoAtual(r)||!autor||typeof evidencia!=='string'||!evidencia.trim()||evidencia.length>2000||!Number.isFinite(Date.parse(data)))throw Error('Informe evidência de validação, autor e decisão A/B/C vigente.');
+ const c=r.classificacao;
+ const v={estado:liberar?'LIBERADA':'PENDENTE',autor,data,evidencia:evidencia.trim(),classe:c.classe,politica_id:c.politica_id||'',justificativa:c.justificativa};
+ return {...r,validacaoOperacional:v,historicoLiberacoes:[...(r.historicoLiberacoes||[]),v],aprovacao:null};
+}
+export function aptoEditorial(r){
  return !!(r.baseAprovada&&elegivel(r)&&mensagensLoteValidas(r.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&m.estado==='nao_aplicavel')&&r.auditoria?.estado==='apto');
 }
+export function prontoParaProducao(r){return aptoEditorial(r)&&['LEGADO','LIBERADA'].includes(liberacaoOperacional(r));}
 // A seleção de um perfil ou uma sequência incompleta não equivale a texto gerado.
 export function sequenciaCompleta(r){
  return mensagensLoteValidas(r?.mensagens,true)&&r.mensagens.every(m=>m.estado==='rascunho'||m.id==='MSG-LIKE'&&!String(r.interacao||'').trim()&&['pendente','nao_aplicavel'].includes(m.estado));
@@ -188,10 +233,13 @@ export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
- const incluirMupac=rows.some(r=>r.classificacao?.motor===VERSAO_MUPAC&&(tipo==='af'||r.baseAprovada&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r))));
+ const noEscopo=r=>tipo==='af'||r.baseAprovada&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r));
+ const incluirMupac=rows.some(r=>['MUPAC-1',VERSAO_MUPAC].includes(r.classificacao?.motor)&&noEscopo(r));
+ const incluirLiberacao=rows.some(r=>[r.classificacao?.motor,r.classificacao?.versao].includes(VERSAO_MUPAC)&&noEscopo(r));
  if(incluirMupac)intelCampos.push('qualificacao_conta','qualificacao_persona','interpretacao','criterio_exclusao','politica_id','motor');
+ if(incluirLiberacao)intelCampos.push('liberacao_operacional','evidencia_liberacao');
  // Preserve byte-for-byte the format of already approved historical exports.
- const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&[PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(r.classificacao?.versao)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&[PROMPT_QUALIFICACAO_VERSAO,'MUPAC-1',VERSAO_MUPAC].includes(r.classificacao?.versao)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
  const intelHeaders=incluirIntel?intelCampos.map(k=>'IAD_'+k.toUpperCase()):[];
  const extras=tipo==='producao'?[...baseHeaders,...intelHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:[...baseHeaders,...intelHeaders];
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
@@ -205,11 +253,22 @@ export function exportarLote(meta,rows,tipo){
  const lines=[[...origHeader,...names].map(csvCell).join(',')];
  for(const r of selecionados){
   const vals=[r.perfil,meta.campanhaId,meta.briefingId,meta.revisao,r.classificacao.classe,r.classificacao.score,r.classificacao.justificativa];
-  if(incluirIntel){for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):r.classificacao[k]||'');}
+  if(incluirIntel){for(const k of intelCampos)vals.push(k==='evidencias'?(r.classificacao.evidencias||[]).join(' | '):k==='liberacao_operacional'?liberacaoOperacional(r):k==='evidencia_liberacao'?r.validacaoOperacional?.evidencia||'':r.classificacao[k]||'');}
   if(tipo==='producao'){for(const id of MSG_IDS){const m=r.mensagens.find(x=>x.id===id);vals.push(m.texto,m.condicao,m.estado);}for(const id of MSG_IDS.filter(id=>/^MSG-0[1-5]$/.test(id)))vals.push(r.mensagens.find(m=>m.id===id).texto);}
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
  return '\ufeff'+lines.join('\r\n')+'\r\n';
+}
+// Rascunhos em arquivo de conferência separado, inclusive pendências; nunca exportar variáveis LH.
+export function exportarRascunhosABC(meta,rows){
+ const selecionados=rows.filter(r=>r.baseAprovada&&elegivel(r));
+ if(!selecionados.length)throw Error('Nenhum público A/B/C selecionado.');
+ const usados=new Set(meta.header.map(normalizeHeader));
+ const extras=['IAD_FINALIDADE','IAD_CLASSE_POTENCIAL','IAD_LIBERACAO_OPERACIONAL','IAD_JUSTIFICATIVA','IAD_PENDENCIAS',...MSG_IDS.flatMap(id=>[id+'_RASCUNHO',id+'_CONDICAO',id+'_ESTADO'])];
+ const nomes=extras.map(n=>{let h=n,i=1;while(usados.has(normalizeHeader(h)))h=n+'_'+(++i);usados.add(normalizeHeader(h));return h;});
+ const linhas=[[...meta.header,...nomes].map(csvCell).join(',')];
+ for(const r of selecionados){const dados=['RASCUNHO - NAO ENVIAR',r.classificacao.classe,liberacaoOperacional(r),r.classificacao.justificativa,r.classificacao.limites||'',...MSG_IDS.flatMap(id=>{const m=r.mensagens?.find(x=>x.id===id);return [m?.texto||'',m?.condicao||'',m?.estado||'pendente'];})];linhas.push([...r.originais,...dados].map(csvCell).join(','));}
+ return '\ufeff'+linhas.join('\r\n')+'\r\n';
 }
 // Amostra de revisão: não concede aprovação nem produz variáveis de envio do LH.
 export function exportarAmostraLote(meta,rows){
@@ -303,8 +362,8 @@ export function estadoCentralUnificada(rows,meta={}){
  const m=indicadoresLote(rows),o=painelOperacional(rows,meta),elegiveis=m.A+m.B+m.C;
  const plano=o.base&&o.completos===o.base&&o.auditados===o.base?planoQualidadeAutomatica(rows,meta.amostra?.ids||[]):[];
  const apto=o.base>0&&o.completos===o.base&&o.auditados===o.base&&o.aptos===o.base&&!plano.length;
- const proxima=!rows.length?'importar':!meta.importacao&&!rows.some(r=>r.classificacao)?'conferir':m.semClassificacao?'classificar':!elegiveis?'sem_publico':m.base<elegiveis?'publico':!o.amostra?(assinaturaAmostra(rows,meta.amostra?.ids)?'aprovar_amostra':'amostra'):o.faltam?'preparar':!apto?'qualidade':o.aprovados!==o.base||!meta.producao||!o.globalOK?'aprovar':'exportar';
- return {m,o,plano,apto,proxima,elegiveis};
+ const proxima=!rows.length?'importar':!meta.importacao&&!rows.some(r=>r.classificacao)?'conferir':m.semClassificacao?'classificar':!elegiveis?'sem_publico':m.base<elegiveis?'publico':!o.amostra?(assinaturaAmostra(rows,meta.amostra?.ids)?'aprovar_amostra':'amostra'):o.faltam?'preparar':!apto?'qualidade':!o.aptosLiberados?'liberar':o.aprovados!==o.aptosLiberados||!meta.producao||!o.globalOK?'aprovar':'exportar';
+ return {m,o,plano,apto,proxima,elegiveis,pendentesLiberacao:rows.filter(r=>liberacaoOperacional(r)==='PENDENTE').length};
 }
 export function qualidadeRevisada(q,revisao){return !q.repeticoes.length&&!q.templates.length||!!(revisao?.motivo?.trim()&&revisao.assinatura===q.assinatura);}
 export function coorteExportada(meta,rows,tipo,hash,autor,data=new Date().toISOString()){
@@ -384,12 +443,12 @@ export function exemplosParaGeracao(rows,amostra,alvos){
 }
 // Estado operacional da campanha; nunca confundir a base original com o público aprovado.
 export function painelOperacional(rows,meta={}){
- const base=rows.filter(r=>r.baseAprovada&&elegivel(r)),completos=base.filter(sequenciaCompleta),auditados=completos.filter(r=>r.auditoria),aptos=completos.filter(prontoParaProducao),aprovados=aptos.filter(r=>r.aprovacao);
+ const base=rows.filter(r=>r.baseAprovada&&elegivel(r)),completos=base.filter(sequenciaCompleta),auditados=completos.filter(r=>r.auditoria),aptos=completos.filter(aptoEditorial),aptosLiberados=aptos.filter(prontoParaProducao),aprovados=aptosLiberados.filter(r=>r.aprovacao);
  const amostra=amostraAprovada(rows,meta.amostra),assinatura=assinaturaAmostra(rows,meta.amostra?.ids);
  const revisar=auditados.filter(r=>r.auditoria.estado==='revisar'),faltam=base.length-completos.length;
  const qualidade=qualidadeGlobal(rows),globalOK=qualidadeRevisada(qualidade,meta.qualidade);
- const proxima=!base.length?'classificar':!amostra?(assinatura?'aprovar_amostra':'gerar_amostra'):faltam?'gerar_restantes':(auditados.length<completos.length||completos.some(r=>!r.interacao&&r.mensagens.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente')))?'auditar':!globalOK?'repeticoes':revisar.length?'corrigir':aprovados.length<aptos.length?'aprovar_mensagens':'exportar';
- return {base:base.length,completos:completos.length,auditados:auditados.length,aptos:aptos.length,aprovados:aprovados.length,revisar:revisar.length,faltam,amostra,proxima,globalOK,qualidade};
+ const proxima=!base.length?'classificar':!amostra?(assinatura?'aprovar_amostra':'gerar_amostra'):faltam?'gerar_restantes':(auditados.length<completos.length||completos.some(r=>!r.interacao&&r.mensagens.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente')))?'auditar':!globalOK?'repeticoes':revisar.length?'corrigir':!aptosLiberados.length&&aptos.length?'liberar':aprovados.length<aptosLiberados.length?'aprovar_mensagens':'exportar';
+ return {base:base.length,completos:completos.length,auditados:auditados.length,aptos:aptos.length,aptosLiberados:aptosLiberados.length,aprovados:aprovados.length,revisar:revisar.length,faltam,amostra,proxima,globalOK,qualidade};
 }
 export function leadsParaEtapa(rows,etapa,meta={}){
  if(etapa==='auditoria')return rows.filter(r=>r.baseAprovada&&elegivel(r)&&sequenciaCompleta(r));
