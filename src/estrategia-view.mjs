@@ -424,6 +424,7 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  }
  function actionView(a){
  const c=card((a.conteudo?.titulo||a.tipo)+' · '+(a.estado==='aprovado'?'Aprovado':a.conteudo?.proposta?'Proposta a revisar':'Rascunho'));if(a.conteudo?.origem){const o=a.conteudo.origem;const p=e('p','Origem: '+o.titulo+(o.publicacao?' · '+o.publicacao:''),'small muted');const u=urlPublica(o.url);if(u){const l=e('a','Consultar fonte');ajuda(l,'Consultar fonte','Abre a fonte pública da oportunidade em outra aba.');l.href=u;l.target='_blank';l.rel='noopener noreferrer';p.append(document.createTextNode(' · '),l);}c.append(p);}
+ if(a.conteudo?.historico_materiais?.length){const h=e('details','','es-block');h.append(e('summary','Histórico de materiais deste perfil na empresa · '+a.conteudo.historico_materiais.length),e('p','Materiais registrados não comprovam envio ou autorização.'));for(const x of a.conteudo.historico_materiais)h.append(e('p',x.campanha_id+' · '+x.canal+' · '+x.estado+' · '+(x.criado_em||'data não informada')+(x.resposta_declarada==='negativa'?' · resposta negativa declarada: revisar antes de abordar':'')));c.append(h);}
  if(a.conteudo?.briefing_id)c.append(e('p','Campanha: '+a.conteudo.campanha_id+' · revisão '+a.revisao+' · canal '+tituloCanal(a.conteudo.roteiro_canal)+' · etapa '+a.conteudo.roteiro_etapa+' · briefing '+a.conteudo.briefing_id,'small muted'));
  if(Array.isArray(a.conteudo?.noticias)){
  const grid=e('div','','es-radar-grid'),campanhas=listarCampanhas(state.oficial?.conteudo);

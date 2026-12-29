@@ -1977,6 +1977,24 @@ export function consolidarConsumoMateriais(registros){
  return {materiais,registros:ids.size,consumo};
 }
 
+
+/** Históricos de materiais da própria empresa: referência editorial, jamais comprovação de envio. */
+export function historicoMateriaisPerfil(registros,ficha){
+ const f=normalizarFichaMestre(ficha);if(!f||!Array.isArray(registros))return [];
+ const ids=new Set(),out=[];
+ for(const r of registros){if(!r||r.tenant_id!==f.escopo.tenant_id||typeof r.id!=='string'||!r.id||ids.has(r.id)||!['rascunho','aprovado'].includes(r.estado))continue;
+  const c=r.conteudo||r,ref=c.ficha_ref;
+  if(!ref||ref.perfil!==f.profissional.perfil||!ref.briefing_id||!ref.campanha_id||!Number.isSafeInteger(Number(r.revisao)))continue;
+  if(!['linkedin','email','telefone','whatsapp','reuniao','consulta','multicanal'].includes(c.roteiro_canal))continue;
+  const data=typeof r.criado_em==='string'&&Number.isFinite(Date.parse(r.criado_em))?r.criado_em:'';
+  const fAnterior=normalizarFichaMestre(c.ficha_mestre);
+  const resposta=fAnterior&&fAnterior.escopo.tenant_id===f.escopo.tenant_id&&fAnterior.profissional.perfil===f.profissional.perfil&&fAnterior.escopo.briefing_id===ref.briefing_id?fAnterior.historico.resposta:'sem_registro';
+  ids.add(r.id);out.push({registro_id:r.id,briefing_id:ref.briefing_id,campanha_id:ref.campanha_id,revisao:Number(r.revisao),canal:c.roteiro_canal,estado:r.estado,criado_em:data,resposta_declarada:resposta,limite:'Registro de material, não comprova envio, consentimento ou contato. A classe anterior não é reutilizada.'});
+  if(out.length===12)break;
+ }
+ return out;
+}
+
 export function compactarLeadEditorial(l){
  const out={...l,primeiro_nome:nomeEditorial(l)};
  const ja=new Set([out.dados_conta,out.dados_profissional].flatMap(x=>String(x||'').split('\n')).map(x=>x.trim()).filter(Boolean));

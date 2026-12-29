@@ -502,3 +502,12 @@ test('Consumo empresarial observado: ignora aprovações, não duplica ids e sep
  const r=consolidarConsumoMateriais([a,a,{...a,id:'2',estado:'aprovado'},{id:'3',estado:'rascunho',conteudo:{consumo_ia:[{provedor:'anthropic',modelo:'qa',entrada:0,saida:null}]}},{id:'4',estado:'rascunho'}]);
  assert.equal(r.materiais,2);assert.equal(r.registros,3);assert.equal(r.consumo[0].entrada,10);assert.equal(r.consumo[0].saida,3);assert.equal(r.consumo[0].ausentes.saida,1);assert.equal(r.consumo[0].chamadas,2);
 });
+
+test('Histórico compartilhado: somente perfil exato e empresa, sem copiar classe nem presumir envio',async()=>{
+ const {normalizarFichaMestre,referenciaFichaMestre,historicoMateriaisPerfil}=await import('../src/estrategia-core.mjs');
+ const escopo={tenant_id:'t',briefing_id:'b',campanha_id:'C01',revisao:1};
+ const f=normalizarFichaMestre({versao:1,escopo,conta:{empresa:'QA'},profissional:{id:'2',perfil:'https://www.linkedin.com/in/qa/',nome:'Ana QA',primeiro_nome:'Ana',cargo:'Controller'},decisao:{classe:'A',liberacao:'PENDENTE',justificativa:'Fit'},evidencias:[],historico:{resposta:'negativa'}});
+ const a={id:'1',tenant_id:'t',estado:'rascunho',revisao:1,criado_em:'2026-01-01',ficha_ref:referenciaFichaMestre(f),ficha_mestre:f,roteiro_canal:'email'};
+ const x=historicoMateriaisPerfil([a,a,{...a,id:'2',tenant_id:'outro'},{...a,id:'3',ficha_ref:{...a.ficha_ref,perfil:'https://www.linkedin.com/in/outro/'}},{...a,id:'4',ficha_ref:{...a.ficha_ref,briefing_id:'b2',campanha_id:'C02'}}],f);
+ assert.equal(x.length,2);assert.equal(x[0].resposta_declarada,'negativa');assert.equal(x[1].campanha_id,'C02');assert.equal(x[1].resposta_declarada,'sem_registro');assert.equal('classe' in x[0],false);assert.match(x[0].limite,/não comprova envio/);
+});
