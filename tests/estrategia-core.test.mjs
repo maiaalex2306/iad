@@ -483,3 +483,15 @@ test('Ficha mestre: escopo, identidade, história pertinente e consumo observado
  assert.equal(escolherHistoriaFicha(plano,f).post_id,'POST-01');assert.equal(escolherHistoriaFicha({...plano,pautas:[]},f),null);
  const x=acumularConsumoIA([], [{provedor:'anthropic',modelo:'qa',entrada:10,saida:3,cache_leitura:0},{provedor:'anthropic',modelo:'qa',entrada:null,saida:2}]);assert.equal(x[0].entrada,10);assert.equal(x[0].saida,5);assert.equal(x[0].ausentes.entrada,1);assert.equal(x[0].ausentes.cache_leitura,1);assert.equal(x[0].chamadas,2);
 });
+
+test('Auditoria independente: corrige exclusivamente trechos únicos, preserva conflitos e invalida edição posterior',async()=>{
+ const {normalizarAuditoriaMaterial,corrigirTrechosMaterial,auditoriaMaterialVigente}=await import('../src/estrategia-core.mjs');
+ const texto='Abertura válida. Resultado garantido. Final válido. rep rep.';
+ const problema={criterio:'evidencia',motivo:'Garantia sem fonte',trecho:'Resultado garantido.',substituicao:'Resultado a investigar.'};
+ const amb={criterio:'linguagem',motivo:'Ambíguo',trecho:'rep',substituicao:'novo'};
+ const r=corrigirTrechosMaterial(texto,{problemas:[problema,amb]});
+ assert.equal(r.texto,'Abertura válida. Resultado a investigar. Final válido. rep rep.');assert.equal(r.aplicadas.length,1);assert.equal(r.pendentes.length,1);
+ assert.equal(normalizarAuditoriaMaterial({problemas:[{...problema,criterio:'inventado'}]},texto),null);
+ const conflito=corrigirTrechosMaterial(texto,{problemas:[problema,{...problema,trecho:'garantido.',substituicao:'a verificar.'}]});assert.equal(conflito.texto,texto);assert.equal(conflito.pendentes.length,2);
+ assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto),true);assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto+' edição'),false);
+});

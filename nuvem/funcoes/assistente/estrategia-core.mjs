@@ -1940,6 +1940,34 @@ export function acumularConsumoIA(anterior,uso){
  return saida;
 }
 
+
+/** Auditoria de texto: o modelo aponta trechos literais e o código aplica somente substituições inequívocas. */
+export function normalizarAuditoriaMaterial(x,texto){
+ if(typeof texto!=='string'||!texto.trim()||texto.length>40000||!x||!Array.isArray(x.problemas)||x.problemas.length>20)return null;
+ const criterios=['identidade','evidencia','personalizacao','estrategia','canal','historico','linguagem','repeticao','formato'];
+ const problemas=[];
+ for(const p of x.problemas){
+  if(!p||!criterios.includes(p.criterio)||typeof p.motivo!=='string'||!p.motivo.trim()||p.motivo.length>600||typeof p.trecho!=='string'||p.trecho.length>4000||!(p.substituicao===null||typeof p.substituicao==='string'&&p.substituicao.length<=4000))return null;
+  problemas.push({criterio:p.criterio,motivo:p.motivo,trecho:p.trecho,substituicao:p.substituicao});
+ }
+ return {problemas};
+}
+export function corrigirTrechosMaterial(texto,auditoria){
+ const a=normalizarAuditoriaMaterial(auditoria,texto);if(!a)return null;
+ const pendentes=[],edicoes=[];
+ for(const p of a.problemas){const i=p.trecho?texto.indexOf(p.trecho):-1;
+  if(i<0||texto.indexOf(p.trecho,i+1)!==-1||p.substituicao===null||p.substituicao===p.trecho){pendentes.push(p);continue;}
+  edicoes.push({i,fim:i+p.trecho.length,p});
+ }
+ const validas=edicoes.filter((x,i)=>{if(edicoes.some((y,j)=>i!==j&&x.i<y.fim&&y.i<x.fim)){pendentes.push(x.p);return false;}return true;}).sort((a,b)=>b.i-a.i);
+ let corrigido=texto;for(const x of validas)corrigido=corrigido.slice(0,x.i)+x.p.substituicao+corrigido.slice(x.fim);
+ if(!corrigido.trim()||corrigido.length>40000)return {texto,aplicadas:[],pendentes:a.problemas};
+ return {texto:corrigido,aplicadas:validas.map(x=>x.p),pendentes};
+}
+export function auditoriaMaterialVigente(a,texto){
+ return !!a&&a.versao===1&&a.estado==='apto'&&a.texto===texto&&Array.isArray(a.pendentes)&&a.pendentes.length===0;
+}
+
 export function compactarLeadEditorial(l){
  const out={...l,primeiro_nome:nomeEditorial(l)};
  const ja=new Set([out.dados_conta,out.dados_profissional].flatMap(x=>String(x||'').split('\n')).map(x=>x.trim()).filter(Boolean));
