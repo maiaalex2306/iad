@@ -495,3 +495,10 @@ test('Auditoria independente: corrige exclusivamente trechos únicos, preserva c
  const conflito=corrigirTrechosMaterial(texto,{problemas:[problema,{...problema,trecho:'garantido.',substituicao:'a verificar.'}]});assert.equal(conflito.texto,texto);assert.equal(conflito.pendentes.length,2);
  assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto),true);assert.equal(auditoriaMaterialVigente({versao:1,estado:'apto',texto:r.texto,pendentes:[]},r.texto+' edição'),false);
 });
+
+test('Consumo empresarial observado: ignora aprovações, não duplica ids e separa ausência de zero',async()=>{
+ const {consolidarConsumoMateriais}=await import('../src/estrategia-core.mjs');
+ const a={id:'1',estado:'rascunho',consumo_ia:[{provedor:'anthropic',modelo:'qa',entrada:10,saida:3}]};
+ const r=consolidarConsumoMateriais([a,a,{...a,id:'2',estado:'aprovado'},{id:'3',estado:'rascunho',conteudo:{consumo_ia:[{provedor:'anthropic',modelo:'qa',entrada:0,saida:null}]}},{id:'4',estado:'rascunho'}]);
+ assert.equal(r.materiais,2);assert.equal(r.registros,3);assert.equal(r.consumo[0].entrada,10);assert.equal(r.consumo[0].saida,3);assert.equal(r.consumo[0].ausentes.saida,1);assert.equal(r.consumo[0].chamadas,2);
+});

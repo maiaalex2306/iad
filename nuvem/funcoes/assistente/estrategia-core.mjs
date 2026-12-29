@@ -1968,6 +1968,15 @@ export function auditoriaMaterialVigente(a,texto){
  return !!a&&a.versao===1&&a.estado==='apto'&&a.texto===texto&&Array.isArray(a.pendentes)&&a.pendentes.length===0;
 }
 
+
+/** Consolida uso observado em rascunhos imutáveis, sem duplicar aprovação ou revisão recuperada. */
+export function consolidarConsumoMateriais(registros){
+ const ids=new Set();let consumo=[],materiais=0;
+ for(const a of Array.isArray(registros)?registros:[]){if(!a||a.estado!=='rascunho'||typeof a.id!=='string'||ids.has(a.id))continue;ids.add(a.id);
+  const uso=normalizarConsumoIA(a.consumo_ia??a.conteudo?.consumo_ia);if(!uso.length)continue;materiais++;consumo=acumularConsumoIA(consumo,uso);}
+ return {materiais,registros:ids.size,consumo};
+}
+
 export function compactarLeadEditorial(l){
  const out={...l,primeiro_nome:nomeEditorial(l)};
  const ja=new Set([out.dados_conta,out.dados_profissional].flatMap(x=>String(x||'').split('\n')).map(x=>x.trim()).filter(Boolean));
