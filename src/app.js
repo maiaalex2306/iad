@@ -11012,6 +11012,7 @@
       '</div>' +
       '<div class="rodape">' +
         '<button class="btn" type="button" data-fechar>Fechar</button>' +
+        (C.podeConsultarEstrategia?.() ? '<button class="btn ghost" type="button" data-consultar-estrategia>Consultar estratégia com IA</button>' : '') +
         '<button class="btn primario" type="button" data-perguntar>Perguntar</button>' +
       '</div>';
 
@@ -11125,6 +11126,8 @@
       const pedido = ++sequencia;
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
          a rede, e aí sim a tela avisa que está esperando. */
+      const definicao = C.conhecimento?.(texto);
+      if (definicao) { pintar(definicao); return; }
       const aqui = C.entenderAqui(texto, ultimo);
       if (aqui) { responderA(aqui); return; }
       pensando();
@@ -11144,6 +11147,28 @@
         return;
       }
 
+      const consultar = ev.target.closest('[data-consultar-estrategia]');
+      if (consultar) {
+        if (consultar.disabled) return;
+        const pergunta = String(campo.value || '').trim();
+        if (!pergunta) { campo.focus(); return; }
+        if (!registrarPergunta(pergunta)) return;
+        campo.value = '';
+        const pedido = ++sequencia;
+        // Só anexa oportunidade selecionada na tela atual, não uma lembrança
+        // silenciosa de outra pergunta. O serviço valida o tenant novamente.
+        const hash = String(global.location.hash || '');
+        const alvo = Store.dados().oportunidades.find(o=>!o.desfecho&&hash==='#/op/'+o.id);
+        consultar.disabled = true;
+        area.textContent = 'Consultando a estratégia aprovada com a IA desta empresa…';
+        Promise.resolve(C.consultarEstrategia(pergunta,alvo?.id)).then(function(r){
+          if(!valido()||pedido!==sequencia)return;
+          if(r?.erro){area.textContent=r.erro;return;}
+          pintar(r);
+        }).catch(function(){if(valido()&&pedido===sequencia)area.textContent='Não foi possível concluir a consulta estratégica.';})
+          .finally(function(){if(consultar.isConnected)consultar.disabled=false;});
+        return;
+      }
       const aprofundar = ev.target.closest('[data-aprofundar]');
       if (aprofundar) {
         if (aprofundar.disabled) return;
