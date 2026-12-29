@@ -11004,6 +11004,7 @@
         dica +
         '<p class="small muted" data-contexto-iad></p>' +
         '<div class="iad-historico" data-historico aria-label="Histórico desta conversa"></div>' +
+        (global.IADNuvem?.memoriaEscopo?.() ? '<details data-memoria-iad><summary>Consultas salvas</summary><p class="small muted">Somente perguntas salvas por você nesta empresa. As respostas são recalculadas.</p><button type="button" class="btn ghost mini" data-salvar-consulta disabled>Salvar última pergunta</button><p class="small muted" data-memoria-status role="status"></p><div data-memoria-lista></div></details>' : '') +
         /* A caixa de texto vem ANTES da resposta, e não depois: resposta longa
            no celular empurraria o campo para fora da tela, e a segunda
            pergunta é justamente o que faz disto uma conversa. */
@@ -11030,6 +11031,7 @@
        adivinhar mais. */
     let ultimo = '';
     let sequencia = 0;
+    let ultimaPergunta = '';
     const historico = dlg.querySelector('[data-historico]');
     const contexto = dlg.querySelector('[data-contexto-iad]');
     function assinatura() {
@@ -11055,6 +11057,9 @@
     }
     function registrarPergunta(texto) {
       if (!valido()) return false;
+      ultimaPergunta=String(texto).trim();
+      const salvar=dlg.querySelector('[data-salvar-consulta]');
+      if(salvar)salvar.disabled=!ultimaPergunta||ultimaPergunta.length>1000;
       if (area.textContent.trim()) {
         const anterior = document.createElement('div');
         anterior.className = 'iad-turno-anterior';
@@ -11076,7 +11081,7 @@
     function pintar(r) {
       if (!r || !valido()) return;
       if (r.alvo) ultimo = r.alvo;
-      if (r.escolher || r.precisa) ultimo = '';
+      if (r.escolher || r.precisa || r.limparContexto) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
       if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
@@ -11129,6 +11134,43 @@
         pintar(r);
       }).catch(function(){if(valido()&&pedido===sequencia)area.textContent='Não foi possível consultar o radar.';});
     }
+    const memoria=dlg.querySelector('[data-memoria-iad]');
+    const memoriaStatus=dlg.querySelector('[data-memoria-status]');
+    const memoriaLista=dlg.querySelector('[data-memoria-lista]');
+    let memoriaSeq=0,memoriaOcupada=false;
+    function pintarMemoria(registros){
+      memoriaLista.replaceChildren();
+      registros.forEach(r=>{
+        const linha=document.createElement('div');linha.className='iad-turno-anterior';
+        const usar=document.createElement('button');usar.type='button';usar.className='btn ghost mini';
+        usar.textContent=r.pergunta;usar.addEventListener('click',()=>{if(valido()){campo.value=r.pergunta;campo.focus();}});
+        const remover=document.createElement('button');remover.type='button';remover.className='btn ghost mini';
+        remover.textContent='Remover';remover.setAttribute('aria-label','Remover consulta salva');
+        remover.addEventListener('click',()=>operarMemoria('remover',{id:r.id}));
+        linha.append(usar,remover);memoriaLista.appendChild(linha);
+      });
+      if(!registros.length)memoriaLista.textContent='Nenhuma consulta salva.';
+    }
+    async function operarMemoria(acao,dados){
+      if(!memoria||!valido()||memoriaOcupada)return;
+      memoriaOcupada=true;
+      const pedido=++memoriaSeq;
+      memoriaStatus.textContent=acao==='listar'?'Carregando consultas…':'Confirmando com o servidor…';
+      try{
+        const N=global.IADNuvem;
+        let r=await N.memoriaConsulta(acao,dados);
+        if(!valido()||pedido!==memoriaSeq)return;
+        if(acao!=='listar'){
+          memoriaStatus.textContent=acao==='salvar'?'Consulta salva.':'Consulta removida.';
+          // Não afirmar que a gravação falhou se apenas a releitura falhar.
+          try{r=await N.memoriaConsulta('listar');}
+          catch(e){if(valido()&&pedido===memoriaSeq)memoriaStatus.textContent+=' Não foi possível atualizar a lista; reabra o painel.';return;}
+        }else memoriaStatus.textContent='';
+        if(valido()&&pedido===memoriaSeq)pintarMemoria(r);
+      }catch(e){if(valido()&&pedido===memoriaSeq)memoriaStatus.textContent='Memória indisponível: '+String(e?.message||'não foi possível confirmar a operação.').slice(0,250);}
+      finally{memoriaOcupada=false;}
+    }
+    memoria?.addEventListener('toggle',()=>{if(memoria.open)operarMemoria('listar');});
     function perguntar() {
       const texto = String(campo.value || '').trim();
       if (!texto) { campo.focus(); return; }
@@ -11137,6 +11179,14 @@
       const pedido = ++sequencia;
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
          a rede, e aí sim a tela avisa que está esperando. */
+      if(C.partesCombinadas?.(texto).length){
+        pensando();
+        const endereco=new URL('src/ri/opportunity-radar.mjs',document.baseURI).href;
+        C.consultarCombinado(texto,ultimo,()=>import(endereco)).then(r=>{
+          if(!valido()||pedido!==sequencia)return;
+          if(r?.erro)area.textContent=r.erro;else pintar(r);
+        }).catch(()=>{if(valido()&&pedido===sequencia)area.textContent='Não foi possível concluir a consulta composta.';});return;
+      }
       const definicao = C.conhecimento?.(texto);
       if (definicao) { pintar(definicao); return; }
       const radar=C.intencaoRadar?.(texto);
@@ -11160,6 +11210,7 @@
         return;
       }
 
+      if(ev.target.closest('[data-salvar-consulta]')){if(ultimaPergunta)operarMemoria('salvar',{pergunta:ultimaPergunta});return;}
       const radar = ev.target.closest('[data-radar-iad]');
       if(radar){if(registrarPergunta(radar.textContent.trim())){campo.value='';lerRadar(radar.getAttribute('data-radar-iad'),++sequencia);}return;}
       const consultar = ev.target.closest('[data-consultar-estrategia]');
