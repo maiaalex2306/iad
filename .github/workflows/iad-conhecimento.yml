@@ -1,0 +1,30 @@
+name: IaD — conhecimento comercial e consulta cognitiva
+on:
+  pull_request:
+    paths:
+      - 'src/conversa.js'
+      - 'src/app.js'
+      - 'src/store.js'
+      - 'src/engine.js'
+      - 'src/playbook.js'
+      - 'tests/iad-conhecimento.test.cjs'
+      - '.github/workflows/iad-conhecimento.yml'
+  push:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/conversa.js'
+      - 'src/app.js'
+      - 'tests/iad-conhecimento.test.cjs'
+      - '.github/workflows/iad-conhecimento.yml'
+permissions:
+  contents: read
+jobs:
+  conhecimento:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check src/conversa.js && node --check src/app.js
+      - run: node --test tests/iad-conhecimento.test.cjs
