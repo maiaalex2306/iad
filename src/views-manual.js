@@ -22,16 +22,7 @@
      entra. As duas coisas agora dividem a mesma tela, com um índice no alto —
      porque manual sem índice é manual que ninguém volta a abrir. */
 
-  /* O índice do manual com resumo ao passar o mouse.
-
-     Vinte e cinco títulos numa lista são vinte e cinco apostas: a pessoa lê
-     "Como o IAD anda" e tem de adivinhar se aquilo é a teoria do índice ou o
-     passo a passo de dar nota. Com o resumo no balão ela decide antes de
-     clicar — que é a única coisa que um índice precisa fazer.
-
-     O terceiro campo é o resumo, e ele tem uma regra: diz o que a pessoa vai
-     ENCONTRAR ali, não o que a seção é. "Os quatro modos de registrar" serve;
-     "fala sobre registro" não serve para nada. */
+  /* Índice com resumos dos capítulos. */
   const SECOES_DO_MANUAL = [
     ['m-implantacao','Capítulo 01 — Implantação e configuração operacional','18 etapas, roteiro por perfil e aceite persistente por empresa.'],
     ['m-estrategia','Estratégia comercial — MLV e Challenger','Atas privadas, validação do gestor, radar, campanhas e histórico.'],
@@ -164,6 +155,7 @@
     /* Seis capitulos de revisao mais dez guias recentes; restante preservado.
        Details nativo atende mouse, teclado e toque sem carregador adicional. */
     const recentes=SECOES_DO_MANUAL.slice(0,25),fundamentos=SECOES_DO_MANUAL.slice(25);
+    if(global.IADManualMultipipeline)recentes.unshift(global.IADManualMultipipeline.indice);
     return '<div class="card indice-manual"><h2 style="margin-top:0">Neste manual</h2>' +
       '<p class="tiny muted" style="margin:-6px 0 10px">Selecione um capítulo para abrir as instruções. Use os grupos para localizar o tema; no computador, passe o mouse para ver o resumo.</p>' +
       '<details open><summary><strong>Funcionalidades atuais e solução de problemas (' + recentes.length + ')</strong></summary>' +
@@ -2666,6 +2658,7 @@
       '</div>' +
       indiceDoManual() +
       manualDaNovaMetodologia() +
+      (global.IADManualMultipipeline?.html||'') +
       '<div class="card" id="m-regra"><h2>A regra</h2>' +
       '<p>O estágio mostra onde a oportunidade está. As decisões mostram se ela realmente avançou.</p>' +
       '<p class="small">Só o cliente move o índice. O que <strong>nós</strong> fazemos — apresentar, ' +

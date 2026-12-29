@@ -467,3 +467,132 @@ Ao cadastrar uma nova empresa, o banco gera a ponte corporativa e um par de cred
 
 ### Primeiro acesso do gestor — instalação do LinkedHelper
 A ponte corporativa é criada com a empresa. Na ativação de um novo gestor o servidor cria sua ponte pessoal compartilhada pelas SDRs, sem substituir chaves existentes. Abra Configuração → Acessos e conexões, selecione a ponte de gestor e use Copiar webhook. No LinkedHelper, abra a campanha, adicione Send person to webhook ao Workflow, cole em Webhook URL, configure histórico e use Send test data. Para enviar apenas respostas, configure Send replied to webhook na ação de mensagens. Confira o recebimento na carteira correta; não converta dados de demonstração em oportunidades reais. Manual oficial: https://support.linkedhelper.com/hc/en-us/articles/360016687659-Send-person-to-webhook. A geração não comprova comunicação externa.
+
+
+## MultiPipeline — criação, configuração e operação de múltiplos pipelines
+
+Cada empresa tem seu próprio catálogo de processos comerciais. O Pipeline Padrão IaD nasce automaticamente com a empresa e permanece protegido. O gestor pode criar pipelines adicionais, com nomes, cores, ordem e colunas próprias, sem solicitar alterações de programação ou criar outra base de clientes.
+
+### 1. Conceito e organização
+
+Pipeline é o processo comercial de uma oportunidade. Conta é o cadastro da organização compradora; contato é a pessoa; oportunidade é uma negociação específica. A mesma conta pode ter várias oportunidades legítimas em pipelines diferentes. Não cadastre novamente a conta ou o contato para movimentar um negócio.
+
+O Pipeline Padrão IaD possui oito etapas: Prospecção, Conexão, Diagnóstico, Benefícios, Proposta, Validação, Fechamento e Venda. O Kanban padrão mostra as sete etapas abertas; a venda é um desfecho. Os pipelines adicionais possuem de 2 a 100 etapas, incluindo a última, que representa venda.
+
+Cada oportunidade tem um único pipeline e uma única etapa por vez. Os nomes das colunas são configuráveis; os identificadores internos permanecem estáveis. Empresas, catálogos, campanhas e oportunidades não se misturam entre tenants.
+
+### 2. Quem pode acessar e configurar
+
+Gestor: configura pipelines e rotas apenas da própria empresa. Administrador geral: seleciona uma empresa no filtro de contexto antes de configurar ou operar seu catálogo; não configura todos os tenants simultaneamente. Vendedor: acessa os pipelines ativos da empresa e as oportunidades autorizadas pelas permissões existentes, mas não cria, edita ou arquiva o catálogo.
+
+Para operar, entre com sessão válida e conexão ao servidor. Para apenas consultar este manual, o conteúdo está disponível no cache PWA depois de instalado. Não é necessário contratar uma API de IA, alterar chaves ou criar webhooks para configurar pipelines.
+
+### 3. Planejar o pipeline antes de criar
+
+Escolha um processo com finalidade clara, como projetos, parceiros, renovações ou expansão. Defina a sequência real de trabalho, evitando criar um pipeline para cada vendedor ou campanha quando todos executam o mesmo processo.
+
+Para cada coluna defina: nome visível, função comercial do IaD, cor e posição. A função comercial descreve a finalidade, não necessariamente o nome. Duas colunas podem usar a mesma função comercial. Somente a última deve ter a função Venda; as demais são etapas abertas.
+
+Exemplo genérico de um pipeline de projetos (não é uma configuração obrigatória): Abordagem → Prospecção; Contato realizado → Conexão; Visita técnica → Diagnóstico; Levantamento → Diagnóstico; Estudo de viabilidade → Benefícios; Orçamento → Proposta; Homologação → Validação; Negociação → Fechamento; Contrato assinado → Venda.
+
+### 4. Criar e ativar — passo a passo
+
+1. Acesse Configuração → Administração → Pipelines comerciais. Como administrador geral, selecione primeiro a empresa correta no filtro. Confirme que o Pipeline Padrão IaD aparece.
+
+2. Clique em + Novo pipeline. Informe um nome único e compreensível no campo Nome do pipeline. O formulário começa com Prospecção e Venda.
+
+3. Clique em + Coluna para inserir as etapas necessárias. Digite o nome de cada coluna, selecione sua função comercial e escolha a cor. Use ↑ e ↓ para reordenar. Use Retirar para remover uma linha ainda não necessária. Não repita nomes no mesmo pipeline.
+
+4. Confira o limite de 2 a 100 etapas, a ordem e a função Venda exclusivamente na última coluna. A etapa inicial é a primeira na ordem; a origem de uma oportunidade também pode determinar a função de entrada.
+
+5. Clique em Salvar pipeline. A aplicação grava a configuração e relê o catálogo do servidor. Confirme a mensagem Configuração confirmada no servidor. Se não houver confirmação, não repita a criação às cegas: use Atualizar e confira a lista.
+
+6. O pipeline novo nasce ativo após a gravação confirmada; não existe um segundo botão de ativação. Seu nome aparece automaticamente ao lado do menu Pipeline. Clique nesse nome para abrir o Kanban personalizado. Se um colega não visualizar o novo menu, peça que atualize o catálogo ou recarregue a página com sessão válida.
+
+7. Confira o nome, as colunas, a sequência, as cores e a empresa selecionada. Crie uma oportunidade real autorizada ou use uma oportunidade de teste em homologação. Confirme a persistência após recarregar. Não cadastre registros fictícios na carteira real.
+
+### 5. Operar o pipeline no dia a dia
+
+Abra o menu correspondente ao pipeline desejado. Use + Oportunidade ou o botão + de uma coluna aberta para criar uma negociação, selecionando a conta existente e a etapa. A conta deve pertencer à mesma empresa do pipeline. Se ainda não houver conta, cadastre-a pelo fluxo existente.
+
+Use Buscar para localizar oportunidade, conta, campanha ou responsável. O filtro Status permite Em andamento, Em nutrição, Encerradas e Todas. O Kanban personalizado mostra quantidade e valor dos negócios em cada coluna; use Mostrar mais quando houver cartões adicionais.
+
+Abra a oportunidade pelo título para consultar a ficha completa. Para movimentá-la dentro do mesmo pipeline, arraste o cartão entre colunas abertas ou use o seletor de destino do cartão. A ação Encerrar registra o desfecho; não arraste um cartão para a coluna terminal como substituto do encerramento.
+
+Quando a venda for ganha, use o encerramento comercial existente. Perda permanece no desfecho, não exige uma coluna extra de perda. Nutrição continua sendo um estado próprio; não a confunda com uma etapa comercial. A oportunidade não desaparece: consulte o filtro correspondente.
+
+### 6. Linked Helper, campanhas e importações
+
+As pontes, webhooks, chaves e conexões do Linked Helper existentes continuam válidos. Os recebimentos entram no fluxo normal de revisão, classificação e importação. Criar um pipeline não modifica a campanha externa, não envia mensagens e não transforma toda resposta em oportunidade.
+
+A rota é aplicada no momento da criação de uma nova oportunidade sem identificadores de pipeline e etapa explícitos. A regra considera a empresa, o nome recebido da campanha e a função comercial de entrada. O nome é normalizado removendo espaços nas extremidades e diferenças de maiúsculas/minúsculas; não se baseia no nome visual do pipeline nem em semelhança de texto.
+
+Sem rota correspondente, a oportunidade entra no Pipeline Padrão IaD, na função de entrada que o importador definiu. Uma resposta elegível normalmente entra em Conexão; a prospecção sem resposta elegível pode entrar em Prospecção, conforme as regras de revisão, qualificação e nutrição. Recusas e bloqueios continuam sujeitos às regras existentes.
+
+Contas e contatos permanecem no cadastro compartilhado. Se o importador identificar uma oportunidade existente, ela não é transferida automaticamente por uma rota nova. O histórico é complementado conforme as regras da integração. A eventual atualização da função comercial exige uma coluna de destino inequívoca no pipeline; se houver ambiguidade, escolha a coluna manualmente.
+
+Campanhas com nomes idênticos dentro da mesma empresa compartilham a rota da mesma função comercial, mesmo se vierem de conexões distintas. Para separar destinos, utilize nomes de campanha distintos na origem. Não renomeie campanhas existentes sem necessidade e sem atualizar a rota correspondente.
+
+### 7. Direcionar uma campanha — passo a passo
+
+1. Crie e salve o pipeline de destino antes de cadastrar a rota. Ele precisa estar ativo e possuir uma coluna com a função comercial de entrada.
+
+2. Na mesma tela Configuração → Administração → Pipelines comerciais, localize Direcionamento de campanhas.
+
+3. No campo Campanha, copie o nome efetivamente recebido do Linked Helper ou CSV. Não use apelidos, fragmentos ou nomes presumidos. Verifique a campanha no recebimento ou oportunidade de origem.
+
+4. Em Função comercial de entrada, selecione Prospecção, Conexão ou a função que o fluxo de criação realmente utiliza. Escolha Pipeline de destino e Coluna de destino. O sistema só oferece colunas compatíveis com a função selecionada.
+
+5. Clique em Salvar rota. Confira Rota salva. e a associação exibida na lista. Configure separadamente cada função de entrada usada pela mesma campanha; por exemplo, uma rota para Prospecção e outra para Conexão. Salvar uma rota para uma função não configura automaticamente as demais.
+
+6. Exemplo hipotético: campanha Projetos especializados, Prospecção → Projetos / Abordagem; a mesma campanha, Conexão → Projetos / Contato realizado. Em outra campanha sem rota, o padrão continua sendo utilizado.
+
+7. Na próxima importação elegível, abra o pipeline de destino após a sincronização e confira empresa, campanha, etapa, conta, responsável e histórico. Não reimporte um lote apenas para verificar a rota. Uma oportunidade já existente não é deslocada retroativamente.
+
+8. Para corrigir uma rota, salve novamente a combinação de campanha e função com o destino correto. Para voltar ao padrão, clique em Remover rota e confirme. A alteração vale para novas oportunidades; o histórico permanece onde estava.
+
+### 8. Transferir uma oportunidade entre pipelines
+
+1. Abra a ficha da oportunidade pelo título, no pipeline atual ou em outra tela que permita acessar a ficha.
+
+2. Clique em Transferir pipeline. Se estiver como administrador geral, selecione a empresa da oportunidade no filtro. Somente pipelines ativos da mesma empresa são oferecidos.
+
+3. Selecione Pipeline de destino e Etapa de destino. Confirme clicando em Transferir. Escolha a coluna que representa o estado real do negócio, não necessariamente a primeira.
+
+4. Abra o pipeline de destino e verifique que a oportunidade aparece na coluna selecionada e saiu da origem. Confirme a sincronização e, se necessário, recarregue para verificar a gravação no servidor.
+
+A transferência preserva o identificador, conta, contatos vinculados, responsável, valor, campanha, dados e histórico da oportunidade. Registra o movimento e atualiza a etapa e seu tempo. Não cria outra oportunidade, não transfere a conta inteira nem movimenta outros negócios da mesma conta.
+
+Uma oportunidade ganha só pode ser transferida para a etapa terminal de venda do destino. Uma oportunidade perdida mantém o desfecho; transferir não significa reabrir. Não é possível transferir oportunidades entre empresas diferentes.
+
+### 9. Editar, arquivar e reativar
+
+Em Pipelines comerciais, clique em Editar ao lado de um pipeline adicional ativo. Renomeie, altere cores, reordene ou acrescente colunas e clique em Salvar pipeline. As etapas existentes mantêm sua identidade; renomear não equivale a mover os negócios.
+
+Não é permitido retirar uma coluna que tenha oportunidades vinculadas ou trocar sua função comercial enquanto estiver ocupada. Transfira os negócios para destinos válidos antes de retirar a coluna. Ajuste ou remova rotas que apontem para um destino a desativar ou cuja função será alterada.
+
+Para retirar um pipeline de operação, transfira todas as oportunidades vinculadas, inclusive encerradas ou nutridas, e remova ou redirecione as rotas. Clique em Arquivar e confirme. O pipeline padrão é protegido; o arquivamento não apaga o histórico.
+
+Para recuperar um pipeline arquivado, clique em Reativar. Após a gravação, ele volta ao menu. Se o servidor informar que outro usuário alterou a configuração, clique em Atualizar e revise as diferenças antes de salvar novamente.
+
+### 10. Indicadores, metodologia e inteligência
+
+O Painel de decisão permite selecionar Todos os pipelines ou um pipeline comercial quando houver mais de um catálogo ativo no contexto. Use o recorte específico para analisar a carteira daquele processo e o consolidado para avaliar o total da empresa, respeitando os filtros de acesso e período.
+
+As funções comerciais canônicas mantêm compatibilidade com as regras do motor comercial, os indicadores por etapa e o contexto da IA. O nome personalizado não redefine a metodologia. No Kanban adicional, os valores e quantidades são agrupados por identificador da coluna.
+
+O IAD mede as oito decisões do comprador (0 a 32), e não o número de colunas percorridas. Mover uma oportunidade, trocar o nome de uma coluna ou cadastrar outra rota não comprova avanço do cliente. MLV e Challenger Sales continuam orientando o trabalho comercial; a IA recebe contexto do pipeline quando disponível e usa apenas a configuração autorizada da empresa.
+
+### 11. Diagnóstico e checklist de ativação
+
+Menu não aparece: confirme sessão, empresa selecionada, conexão e gravação confirmada; clique em Atualizar ou recarregue. Se for vendedor, peça ao gestor que valide o catálogo. A configuração não é feita offline.
+
+Campanha caiu no padrão: confirme se era uma nova oportunidade sem IDs de destino explícitos, o nome exato da campanha, a função de entrada e se existe rota ativa correspondente. Não transfira nem recrie automaticamente toda a carteira.
+
+Coluna não aparece na rota: ela deve estar ativa, em pipeline ativo da mesma empresa e ter exatamente a função comercial selecionada. Escolha a função correta.
+
+Não permite salvar, retirar ou arquivar: verifique nomes duplicados, quantidade de etapas, função Venda terminal, oportunidades vinculadas, rotas existentes e revisão concorrente. Não exclua registros para contornar a proteção.
+
+Movimentação pendente: consulte o estado de sincronização e as pendências CAS. Não limpe o armazenamento local nem reimporte os negócios para corrigir a fila. Confira a gravação e resolva eventual conflito pelo fluxo de persistência do IaD.
+
+Checklist do gestor: (a) empresa e permissões corretas; (b) padrão preservado; (c) nomes, ordem, cores e funções válidos; (d) menu ativo após salvar; (e) rotas confirmadas por função; (f) importação elegível conferida; (g) transferência e recarga confirmadas; (h) indicadores por pipeline e consolidados conferidos; (i) vendedor autorizado consegue operar sem configurar o catálogo.
