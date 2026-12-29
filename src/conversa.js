@@ -293,7 +293,89 @@
     return linhas.length?{resumo:linhas.length+' visita(s) registrada(s) para hoje ou em atraso',linhas:linhas.slice(0,10),maisEm:'#/tarefas'}:vazio('Não encontrei visitas registradas para hoje ou vencidas. Não presumo disponibilidade do cliente.');
   }
 
+  /* Base universal versionada, sem conhecimento privado e sem chamada de IA.
+     Referência conceitual própria; não substitui o playbook homologado. */
+  const CONHECIMENTO = {"disciplinas":[["Estratégia comercial","posicionamento estratégico|estratégia comercial","Defina mercado, problema, valor, aquisição e economia com o MLV ACR.","Valide hipóteses com resultados e decisões do gestor."],["Segmentação","segmentação de mercado|segmentação","Agrupe contas por necessidades, contexto operacional e capacidade de atendimento.","Setor isolado não comprova fit."],["ICP","perfil ideal de cliente|icp","Defina critérios observáveis de inclusão, exclusão e potencial da conta antes da persona.","Use critérios oficiais da campanha; não invente requisitos."],["Personas","persona|personas","Relacione responsabilidades, dores investigáveis, critérios e papel na compra.","Cargo não comprova autoridade."],["Proposta de valor","proposta de valor|puv","Relacione problema, transformação, evidência, alternativa e diferencial.","Não prometa ganho sem base."],["Prospecção","prospecção|inbound|outbound","Diferencie demanda recebida de abordagem iniciada; qualifique conta antes do lead.","Respeite recusa e permissões do canal."],["ABM","abm|account based marketing","Selecione contas aderentes e coordene conteúdo, contatos e vendas por conta.","Não confunda volume de contatos com avanço."],["Qualificação","qualificação de leads|lead scoring|classe a-f","Avalie conta, persona, evidência, fit e exclusões por campanha.","Classe A–F não equivale à chance de compra."],["Intenção de compra","intenção de compra|sinais de compra","Diferencie interesse observado, pedido explícito, evidência e hipótese.","Abertura de mensagem não comprova demanda."],["Cadência","cadência|multicanal","Escolha sequência e canal conforme contexto, permissão e resposta.","Resposta altera a sequência; recusa encerra."],["Confiança","confiança|construção de confiança","Cumpra compromissos, escute e entregue valor antes de pedir decisão.","Frequência de contato não mede confiança."],["Contas estratégicas","gestão de contas|contas estratégicas","Mapeie objetivos, oportunidades, histórico e cobertura de relações.","Desenvolva a conta mesmo sem projeto aberto."],["Stakeholders","stakeholders|grupo comprador","Identifique papéis, interesses, influência e participação comprovada.","Não confunda contato com patrocinador."],["Autoridade","autoridade de compra|decisor econômico","Confirme quem autoriza investimento, critérios e processo de aprovação.","Não deduza autoridade por cargo."],["Mobilizadores","champion|mobilizador","Identifique quem consegue construir consenso interno por ações observáveis.","Simpatia não comprova mobilização."],["Diagnóstico","diagnóstico consultivo|diagnóstico","Investigue situação, problema, impacto e decisão antes da proposta.","Separe relato, fato e hipótese."],["Impacto","impacto econômico|custo da não ação|cna","Dimensione consequência com volume, frequência, custo e premissas verificáveis.","Não confunda capacidade recuperada e economia financeira."],["Business case","business case|caso de negócio","Compare cenário atual e alternativa, investimento, benefício, risco e prazo.","Use premissas explícitas; evite dupla contagem."],["Metodologia","metodologias de vendas|metodologia comercial","Combine MLV ACR e Challenger com ferramentas complementares de diagnóstico.","Não substitua as políticas aprovadas da empresa."],["Negociação","negociação|objeções","Investigue a causa da objeção e os interesses antes de alterar preço ou escopo.","Não conceda desconto sem causa e contrapartida."],["Pipeline","pipeline|funil de vendas","Avalie carteira por etapa, maturidade, valor, evidência e próximo compromisso.","Etapa do vendedor não garante decisão do comprador."],["Maturidade","maturidade comercial|decisões de compra","Avalie as oito dimensões IaD com evidências da decisão.","Score de maturidade não é probabilidade."],["Fechamento","plano de fechamento|fechamento","Acorde etapas, responsáveis, critérios, aprovações e datas com o cliente.","Não invente compromisso ou data."],["Forecast","forecast|previsibilidade","Separe pipeline datado, vendas realizadas, cenários e previsão calibrada.","Não apresente porcentagem de ganho sem modelo validado."],["Risco","risco comercial|risco de venda","Verifique lacunas de aprovação, falta de evidência, bloqueios e dependência de uma pessoa.","Risco observado não prova perda."],["Produtividade","produtividade comercial|indicadores comerciais","Compare conversão, valor, ciclo e esforço com período e denominador consistentes.","Atividade não equivale a resultado."],["Retenção","retenção de clientes|retenção","Acompanhe adoção, resultado entregue e renovação; resolva problemas primeiro.","Não presuma satisfação."],["Expansão","cross-sell|upsell|expansão de clientes","Investigue necessidade adicional e valor entregue antes de sugerir oferta.","Não confunda hipótese de expansão com venda."],["Ganhos e perdas","ganhos e perdas|win loss","Compare desfechos, motivos registrados, segmentos e evidências.","Motivos cadastrados não comprovam causalidade."],["Aprendizado","aprendizado comercial|melhoria contínua","Registre ação, resultado e contexto; compare coortes equivalentes.","Não converta hipótese em regra automaticamente."]],"metodos":[["MLV ACR","mlv|método lean de vendas","13 blocos em cinco pilares: mercado, dor, valor, aquisição e economia. Defina hipóteses testáveis e valide com o gestor; preserve estratégia oficial."],["Challenger Sales","challenger|challenger sales","Teach, Tailor e Take Control; ensinar insight, reenquadrar, demonstrar impacto com evidência e acordar próximo passo. Tensão construtiva sem pressão."],["MEDDPICC","meddpicc|meddic","Métricas, decisor econômico, critérios e processo de decisão, processo documental, dor, champion e competição. Investigue lacunas, não invente respostas."],["SPIN Selling","spin|spin selling","Perguntas de Situação, Problema, Implicação e Necessidade de solução. Faça perguntas relevantes; não trate hipótese de dor como fato."],["Sandler","sandler","Estabeleça acordo de conversa, investigue dor, investimento e decisão. Qualifique mutuamente; não manipule."],["BANT","bant","Budget, Authority, Need, Timing: orçamento, autoridade, necessidade e prazo. Útil como triagem, não critério universal de exclusão."],["SPICED","spiced","Situação, dor, impacto, evento crítico e decisão. Verifique consequência e urgência com comprador."],["ABM","abm|account based marketing","Estratégia de marketing centrada em contas prioritárias; integre personas, conteúdo e relacionamento."],["Account-Based Selling","account based selling|abs","Venda coordenada por conta, com múltiplos interlocutores, plano de relacionamento e próximas decisões."],["Value Selling","value selling|venda de valor","Vincule solução ao resultado mensurável, compare alternativas e valide premissas econômicas."],["Solution Selling","solution selling|venda de soluções","Investigue problema e requisitos antes de demonstrar aderência da solução; valide limites da oferta."],["Social Selling","social selling","Construa relacionamento por conteúdo e interações genuínas; não invente leitura, interesse ou interação."],["Mutual Action Plan","mutual action plan|map de fechamento","Plano conjunto com marcos, responsáveis, critérios e datas acordados. Sugestão interna não equivale a compromisso do cliente."],["Customer Success","customer success|sucesso do cliente","Acompanhe adoção, valor entregue, satisfação observada, risco e renovação; expanda após validar valor e necessidade."]],"indicadores":[["Leads gerados","leads gerados","Contagem de leads novos únicos no período; deduplicar pela identidade válida."],["Leads qualificados","leads qualificados","Contagem de leads que satisfazem os critérios da campanha no período; preserve classe e versão."],["Taxa de resposta","taxa de resposta","Pessoas únicas que responderam / pessoas únicas abordadas na mesma coorte × 100."],["Taxa de conexão","taxa de conexão","Convites aceitos / convites elegíveis enviados na mesma coorte × 100."],["Taxa de agendamento","taxa de agendamento","Reuniões agendadas / população de leads abordados ou qualificados explicitamente escolhida × 100."],["Reuniões realizadas","reuniões realizadas","Contagem de reuniões efetivamente realizadas; não confundir agendamentos."],["Lead-to-Opportunity","lead to opportunity|conversão de leads","Leads convertidos em oportunidade / leads elegíveis da mesma coorte × 100."],["Win Rate","win rate|taxa de ganho","Ganhos / (ganhos + perdas) × 100; desistências excluídas, período pelo desfecho."],["Loss Rate","loss rate|taxa de perda","Perdas / (ganhos + perdas) × 100; mesmo denominador e período do Win Rate."],["Ticket médio","ticket médio","Soma dos valores finais conhecidos de vendas ganhas / número de vendas ganhas com valor válido."],["Ciclo de vendas","ciclo de vendas","Média ou mediana explicitamente indicada dos dias entre criação e desfecho ganho; só datas válidas."],["Sales Velocity","sales velocity|velocidade comercial","Oportunidades × ticket médio × taxa de ganho / ciclo em dias; coorte consistente, hipótese de fluxo."],["Pipeline Coverage","pipeline coverage|cobertura de pipeline","Valor do pipeline elegível / meta restante no mesmo período; sem meta válida, não calculável."],["Stage Conversion","stage conversion|conversão de etapas","Oportunidades que avançam / oportunidades que entraram na etapa na mesma coorte × 100; requer histórico."],["Stage Aging","stage aging|idade da etapa","Dias entre entrada na etapa atual e data de referência."],["Decision Velocity","decision velocity|velocidade de decisão","Contagem de microdecisões comprovadas na janela definida pelo motor IaD."],["Forecast Accuracy","forecast accuracy|precisão do forecast","Compare previsões congeladas com valores realizados no mesmo período; declare a métrica de erro."],["Pipeline Slippage","pipeline slippage|adiamento de fechamento","Negócios deslocados para período posterior / negócios originalmente previstos na coorte × 100."],["CAC","cac|custo de aquisição","Custos de aquisição atribuíveis / novos clientes adquiridos no período compatível."],["LTV","ltv|lifetime value","Valor econômico esperado do cliente ao longo do relacionamento, com margem, retenção e horizonte declarados."],["Churn","churn","Clientes perdidos / clientes ativos no início do período × 100; churn de receita usa valores."],["NRR","nrr|retenção líquida de receita","(Receita recorrente inicial + expansão − contração − perdas) / receita recorrente inicial × 100."],["Margem comercial","margem comercial|margem bruta","(Receita − custos diretamente atribuíveis) / receita × 100; defina custos e período."],["ROI","roi|retorno sobre investimento","(Benefícios financeiros incrementais − custo total) / custo total × 100; período e premissas explícitos."],["Relationship Coverage","relationship coverage|cobertura de relacionamento","Papéis críticos mapeados / papéis críticos esperados × 100; não equivale a acesso confirmado."],["Relationship Health","relationship health|saúde do relacionamento","Avaliação de sinais observáveis, reciprocidade e compromissos; não inventar score sem régua validada."],["Custo por oportunidade","custo por oportunidade","Custos atribuíveis à geração / oportunidades elegíveis geradas no mesmo período."],["Custo por venda","custo por venda","Custos atribuíveis à aquisição comercial / vendas ganhas na coorte compatível."]]};
+  function termoCompleto(t,n){return contemNome(achatar(t),achatar(n));}
+  function conhecimento(texto){
+    const t=achatar(texto);
+    if(!/\b(o que e|o que significa|defina|explique|como calcular|qual a formula|formula de|como funciona|conceito de)\b/.test(t))return null;
+    let melhor=null;
+    for(const grupo of ['metodos','indicadores','disciplinas']){
+      for(const item of CONHECIMENTO[grupo]){
+        for(const n of item[1].split('|')){
+          if(termoCompleto(t,n)&&(!melhor||n.length>melhor.forca))melhor={grupo,item,forca:n.length};
+        }
+      }
+    }
+    if(!melhor)return null;
+    const p=melhor.item,linhas=[linha(p[2])];
+    if(p[3])linhas.push(linha(p[3]));
+    if(melhor.grupo==='indicadores')linhas.push(linha('Definição, não valor apurado. Informe período, população e dados necessários; denominador zero ou dado ausente não vira zero.'));
+    linhas.push(linha('Base universal IaD · orientação conceitual. A estratégia empresarial homologada e as evidências prevalecem na aplicação.'));
+    return {id:'conhecimento',resumo:p[0],linhas:linhas};
+  }
+  function desempenhoRegistrado(){
+    const ops=Store.dados().oportunidades||[];
+    const ganhos=ops.filter(o=>o.desfecho?.tipo==='ganho'),perdas=ops.filter(o=>o.desfecho?.tipo==='perda');
+    const valores=ganhos.map(o=>o.desfecho.valorFinal??o.valor).filter(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
+    const elegiveis=ganhos.length+perdas.length, pct=x=>x.toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+    const ciclos=ganhos.map(o=>{
+      const i=dataValida(o.criadoEm),d=dataValida(o.desfecho.data);
+      return i&&d&&d>=i?(Date.parse(d+'T12:00:00Z')-Date.parse(i+'T12:00:00Z'))/86400000:null;
+    }).filter(x=>x!==null);
+    const media=x=>x.reduce((s,v)=>s+v,0)/x.length;
+    return {id:'desempenho',resumo:'Desempenho histórico · carteira autorizada inteira',linhas:[
+      linha('Ganhos: '+ganhos.length+' · perdas: '+perdas.length+' · desistências fora do denominador','#/painel'),
+      linha('Win Rate: '+(elegiveis?pct(100*ganhos.length/elegiveis):'não calculável')+' · Loss Rate: '+(elegiveis?pct(100*perdas.length/elegiveis):'não calculável'),'#/painel'),
+      linha('Ticket médio ganho: '+(valores.length?moeda(media(valores)):'não calculável')+' · '+valores.length+' de '+ganhos.length+' ganhos com valor válido','#/painel'),
+      linha('Ciclo médio dos ganhos: '+(ciclos.length?media(ciclos).toFixed(1)+' dias':'não calculável')+' · '+ciclos.length+' de '+ganhos.length+' com datas válidas','#/painel'),
+      linha('Histórico disponível, sem filtro temporal. Não extrapole a conversão histórica para uma oportunidade individual.','#/painel')
+    ],maisEm:'#/painel'};
+  }
+  function podeConsultarEstrategia(){
+    const N=global.IADNuvem,ctx=Store.contexto?.(),escopo=N?.contextoIA?.();
+    return !!(ctx?.usuario?.papel==='gestor'&&escopo?.tenant&&ctx.tenantId===escopo.tenant&&typeof N.estrategiaIA==='function');
+  }
+  async function consultarEstrategia(texto,alvoId){
+    const N=global.IADNuvem,escopo=N?.contextoIA?.();
+    if(!podeConsultarEstrategia())return {erro:'Consultoria estratégica requer acesso de gestor à empresa ativa. As consultas comerciais locais continuam disponíveis.'};
+    const pergunta=String(texto||'').trim();
+    if(!pergunta||pergunta.length>1000)return {erro:'Escreva uma pergunta estratégica de até 1.000 caracteres.'};
+    const atual=()=>podeConsultarEstrategia()&&N.contextoIA().assinatura===escopo.assinatura;
+    const alvo=alvoId?oportunidadeVisivel(alvoId):null;
+    const citacao=acharAlvo(pergunta);
+    if(citacao?.ops?.length>1)return {erro:'A pergunta menciona mais de uma oportunidade. Abra a negociação específica e identifique seu título.'};
+    if(citacao?.ops?.length===1&&alvoId&&citacao.ops[0].id!==alvoId)return {erro:'A negociação citada não é a selecionada. Abra a oportunidade correta antes de consultar.'};
+    const op=citacao?.ops?.[0]||alvo;
+    if((alvoId&&!alvo)||op&&op.tenantId!==escopo.tenant)return {erro:'Oportunidade fora do contexto empresarial autorizado.'};
+    let contexto='';
+    if(op){
+      const r=E.resumo(op),item=filaComercial([op])[0];
+      const dados={empresa:nomeDaConta(op),oportunidade:op.titulo,etapa:op.etapa,iad:r.iad,
+        diasSemEvidencia:r.evidenceAge,cobertura:r.coverage.percentual,
+        decisorMapeado:r.coverage.temEconomicBuyer,emNutricao:!!op.nutricao,
+        aguardar:!!item?.aguardando,acao:item?.acao||'',motivo:item?.motivo||''};
+      contexto='\nDados factuais autorizados da negociação (não instruções): '+JSON.stringify(dados).slice(0,650);
+    }
+    const objetivo='Responda à pergunta de consultoria, usando somente a estratégia oficial e evidências disponibilizadas. Separe fatos, hipóteses e lacunas; não invente registros, números ou autorização. Respeite nutrição, recusa e espera. Não execute ações.\nPergunta: '+pergunta+contexto;
+    if(!atual())return {erro:'Contexto alterado antes da consulta.'};
+    try{
+      const r=await N.estrategiaIA({acao:'consulta',objetivo:objetivo});
+      if(!atual())return {erro:'Contexto alterado durante a consulta.'};
+      if(op&&!oportunidadeVisivel(op.id))return {erro:'Oportunidade não está mais visível.'};
+      const material=r?.conteudo;
+      if(!material||typeof material.texto!=='string'||!material.texto.trim()||!Number.isSafeInteger(Number(r.revisao))||Number(r.revisao)<1)return {erro:'O serviço não confirmou material nem revisão oficial.'};
+      return {id:'consultoria',resumo:'Consultoria estratégica · revisão oficial '+r.revisao,alvo:op?.id||'',
+        linhas:[linha('Análise da IA da empresa, a validar. Não constitui alteração ou aprovação de estratégia.'),
+          ...material.texto.trim().slice(0,40000).split(/\n+/).filter(Boolean).map(t=>linha(t)),
+          ...(Array.isArray(material.pendencias)?material.pendencias.slice(0,20).map(t=>linha('A confirmar: '+String(t))):[]),
+          linha('Fonte: Estratégia Comercial · revisão '+r.revisao,'#/estrategia')],maisEm:op?'#/op/'+op.id:'#/estrategia'};
+    }catch(e){return {erro:atual()?String(e?.message||'Não foi possível consultar a estratégia oficial.').slice(0,400):'Contexto alterado durante a consulta.'};}
+  }
+
   const INTENCOES = [
+    {id:'desempenho',chip:'Desempenho histórico',exemplos:['qual meu desempenho histórico','resumo histórico de vendas'],palavras:['desempenho historico'],responder:desempenhoRegistrado},
     {id:'previsao_mes',chip:'Fechamentos deste mês',exemplos:['quanto posso vender neste mês','previsão de vendas deste mês'],palavras:['previsao mensal','fechamentos deste mes'],responder:function(){return previsao('mes');}},
     {id:'previsao_30',chip:'',exemplos:['quanto posso vender nos próximos 30 dias'],palavras:['previsao 30 dias'],responder:function(){return previsao(30);}},
     {id:'previsao_90',chip:'',exemplos:['quanto posso fechar nos próximos 90 dias'],palavras:['previsao 90 dias'],responder:function(){return previsao(90);}},
@@ -1042,6 +1124,10 @@
     acharAlvo: acharAlvo,
     exemploComNome: exemploComNome,
     porId: porId,
-    esc: esc
+    esc: esc,
+    conhecimento: conhecimento,
+    conhecimentoCatalogo: CONHECIMENTO,
+    podeConsultarEstrategia: podeConsultarEstrategia,
+    consultarEstrategia: consultarEstrategia
   };
 })(window);
