@@ -379,6 +379,77 @@
     }catch(e){return {erro:atual()?String(e?.message||'Não foi possível consultar a estratégia oficial.').slice(0,400):'Contexto alterado durante a consulta.'};}
   }
 
+  const RADAR_IAD=Object.freeze({
+    pistas:{titulo:'Pistas comerciais da carteira',chip:'Pistas comerciais',re:/^(quais |mostre |liste )?(pistas comerciais|sinais de compra|intencoes de compra|novas oportunidades de prospeccao)( temos| tenho| da carteira| hoje)?$/},
+    forgotten:{titulo:'Relacionamentos sem atividade recente documentada',chip:'Contas a desenvolver',re:/^(quais |mostre |liste )?(contas esquecidas|contas (a|para) desenvolver|retomar relacionamentos|clientes sem contato|clientes posso desenvolver|contas posso prospectar)( hoje)?$/},
+    upsell:{titulo:'Hipóteses de expansão de clientes',chip:'Expansão de clientes',re:/^(quais |mostre |liste )?(hipoteses de )?(upsell|ampliar contratos|expansao de clientes|clientes posso expandir)( temos| tenho)?$/},
+    crossSell:{titulo:'Hipóteses de vendas complementares',chip:'',re:/^(quais |mostre |liste )?(hipoteses de )?(cross sell|vendas complementares|venda cruzada)( temos| tenho)?$/}
+  });
+  function escopoRadar(){
+    const x=Store.contexto?.(),u=x?.usuario,f=x?.filtros||{};
+    if(!u||!['gestor','admin'].includes(u.papel)||global.IAD_RI_ENABLED!==true)return null;
+    if(u.papel==='gestor'&&!x.tenantId)return null;
+    if(u.papel==='admin'&&!x.admin)return null;
+    return {userId:u.id,role:u.papel,tenantId:x.tenantId,admin:x.admin,tenantFilter:f.tenant||'todas',ownerFilter:f.usuario||'todos',
+      token:JSON.stringify([u.id,u.papel,x.tenantId,f.tenant,f.usuario,Store.revisao()])};
+  }
+  function intencaoRadar(texto){
+    const t=achatar(texto).replace(/[^a-z0-9]+/g,' ').trim();
+    // Rotas explícitas de carteira inteira; frases com entidade adicional
+    // continuam no tratamento normal da conversa.
+    return Object.keys(RADAR_IAD).find(k=>RADAR_IAD[k].re.test(t))||'';
+  }
+  async function consultarRadar(id,carregar){
+    const regra=Object.hasOwn(RADAR_IAD,id)?RADAR_IAD[id]:null;
+    const escopo=escopoRadar();
+    if(!regra||!escopo)return {erro:'Consulta disponível na Inteligência Comercial para gestores e administradores autorizados.'};
+    const valida=()=>escopoRadar()?.token===escopo.token;
+    try{
+      const mod=await carregar();
+      if(!valida())return {erro:'Carteira alterada durante a consulta.'};
+      const d=Store.dados();
+      const radar=mod.buildCommercialOpportunityRadar({snapshot:d,scope:escopo,asOf:Store.hoje()});
+      if(!valida())return {erro:'Carteira alterada durante a consulta.'};
+      const chave=(t,id)=>JSON.stringify([t,id]);
+      const contas=new Map((d.contas||[]).map(a=>[chave(a.tenantId,a.id),a]));
+      const ops=new Map((d.oportunidades||[]).map(o=>[chave(o.tenantId,o.id),o]));
+      const pessoas=new Map((d.contatos||[]).map(p=>[chave(p.tenantId,p.id),p]));
+      const bloqueios=new Set(),hoje=Store.hoje();
+      for(const o of d.oportunidades||[]){
+        if(o.desfecho)continue;
+        const comp=E.compromisso(o);
+        if(o.nutricao||(comp&&comp.dono==='cliente'&&comp.data>=hoje))bloqueios.add(chave(o.tenantId,o.contaId));
+      }
+      for(const t of d.tarefas||[]){
+        if(t.status!=='aberta'||!dataValida(t.vencimento)||t.vencimento<hoje)continue;
+        const o=ops.get(chave(t.tenantId,t.oportunidadeId)),p=pessoas.get(chave(t.tenantId,t.contatoId));
+        const conta=t.contaId||o?.contaId||p?.contaId;
+        if(conta)bloqueios.add(chave(t.tenantId,conta));
+      }
+      const linhas=[],vistos=new Set();let emEspera=0;
+      for(const i of radar.groups[id]||[]){
+        const k=chave(i.tenantId,i.accountId),conta=contas.get(k);
+        if(!conta)continue;
+        const o=i.sourceOpportunityId?ops.get(chave(i.tenantId,i.sourceOpportunityId)):null;
+        if(i.sourceOpportunityId&&(!o||o.contaId!==conta.id))continue;
+        const itemKey=id==='pistas'?chave(k,i.sourceOpportunityId||i.headline):k;
+        if(vistos.has(itemKey))continue;vistos.add(itemKey);
+        if(bloqueios.has(k)){emEspera++;continue;}
+        const destino=o?'#/op/'+o.id:'#/conta/'+conta.id;
+        if(linhas.length<12)linhas.push(linha(conta.nome+' · '+i.headline+' — '+i.evidence+
+          (i.sourceLabel?' · Origem: '+i.sourceLabel:'')+(i.date?' · '+data(i.date):'')+
+          ' · Próximo passo a validar: '+i.action,destino));
+      }
+      if(!linhas.length)linhas.push(linha('Não há sugestões elegíveis nesta categoria nos registros analisados. Não significa ausência de demanda.','#/inteligencia'));
+      if(emEspera)linhas.push(linha(emEspera+' registro(s) não sugerido(s) para nova abordagem por compromisso futuro ou nutrição.','#/hoje'));
+      linhas.push(linha('Hipóteses do radar interno; confirme disponibilidade, elegibilidade, preferências e recusas antes de qualquer contato. Até 12 sugestões exibidas. Nenhuma mensagem será enviada.','#/inteligencia'));
+      return {id:'radar_'+id,resumo:regra.titulo,linhas:linhas,maisEm:'#/inteligencia'};
+    }catch(e){return {erro:valida()?'Não foi possível concluir a leitura do radar comercial. Nenhuma carteira foi alterada.':'Carteira alterada durante a consulta.'};}
+  }
+  function opcoesRadar(){
+    return escopoRadar()?Object.keys(RADAR_IAD).filter(k=>RADAR_IAD[k].chip).map(k=>({id:k,chip:RADAR_IAD[k].chip})):[];
+  }
+
   const INTENCOES = [
     {id:'desempenho',chip:'Desempenho histórico',exemplos:['qual meu desempenho histórico','resumo histórico de vendas'],palavras:['desempenho historico'],responder:desempenhoRegistrado},
     {id:'previsao_mes',chip:'Fechamentos deste mês',exemplos:['quanto posso vender neste mês','previsão de vendas deste mês'],palavras:['previsao mensal','fechamentos deste mes'],responder:function(){return previsao('mes');}},
@@ -1133,6 +1204,9 @@
     conhecimento: conhecimento,
     conhecimentoCatalogo: CONHECIMENTO,
     podeConsultarEstrategia: podeConsultarEstrategia,
-    consultarEstrategia: consultarEstrategia
+    consultarEstrategia: consultarEstrategia,
+    intencaoRadar: intencaoRadar,
+    consultarRadar: consultarRadar,
+    opcoesRadar: opcoesRadar
   };
 })(window);
