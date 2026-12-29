@@ -873,7 +873,10 @@
     const IA = global.IADIA;
     if (!IA || !IA.disponivel || !IA.disponivel()) return;
     const hoje = Store.hoje();
-    if (diaVarrido === hoje || IA.varrendoAgora()) return;
+    const escopo = global.IADNuvem?.contextoIA?.();
+    if (!escopo?.tenant) return;
+    const diaEscopo = JSON.stringify([hoje, escopo.assinatura]);
+    if (diaVarrido === diaEscopo || IA.varrendoAgora()) return;
 
     const est = Store.dados();
     if (!est.oportunidades || !est.oportunidades.length) return;
@@ -881,14 +884,19 @@
     if (!foco.itens.length) return;
     /* Marcado ANTES de começar: `render` roda a cada clique, e duas
        navegações rápidas dispariam duas varreduras da mesma fila. */
-    diaVarrido = hoje;
+    diaVarrido = diaEscopo;
 
     setTimeout(function () {
+      if (global.IADNuvem?.contextoIA?.().assinatura !== escopo.assinatura) {
+        if (diaVarrido === diaEscopo) diaVarrido = '';
+        return;
+      }
       IA.varrerOrientacoes(foco.itens, function (feitos, total, item) {
         /* PERF-01: só modifica a orientação do cartão visível, sem E.fila().
            O callback inclui o item original, que contém a mesma referência à
            oportunidade onde Store.guardarOrientacao acabou de gravar a IA. */
-        if (global.IADPerfHoje) global.IADPerfHoje.atualizarOrientacao(item);
+        if (global.IADNuvem?.contextoIA?.().assinatura === escopo.assinatura && global.IADPerfHoje)
+          global.IADPerfHoje.atualizarOrientacao(item);
       }).then(function () {
         /* Não é necessária uma repintura final: outras telas são calculadas
            normalmente quando abertas e os cartões visíveis já estão atuais. */
@@ -2804,6 +2812,7 @@
       if (!temIA) { panoramaEleitura(0); return; }
 
       IA.varrerOrientacoes(urgentes, function (feitos, total, item) {
+        if (token !== analisePendenciasToken || escopoDaAnalise() !== escopo) return;
         processadas = feitos;
         V.definirProgressoDaAnalise({ feitos: feitos, total: total,
           fase: 'Relendo os negócios urgentes…' });
