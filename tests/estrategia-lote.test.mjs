@@ -164,9 +164,9 @@ test('recuperação: base 2498, salva respostas independentes e repete apenas ID
 
 test('MUPAC: matriz completa Q/P e ausência não é exclusão',async()=>{
  const {NIVEIS_CONTA,NIVEIS_PERSONA,classeMupac}=await import('../src/estrategia-core.mjs');
- const esperada=['ABCDE F'.replaceAll(' ',''),'ABCDEF','DDDDEF','DDDEEF','EEEEEF','FFFFFF'];
+ const esperada=['ABCDEF','ABCDEF','ABCDDF','DDDDDF','EEEEEF','FFFFFF'];
  for(let i=0;i<6;i++)for(let j=0;j<6;j++)assert.equal(classeMupac(NIVEIS_CONTA[i],NIVEIS_PERSONA[j],true),esperada[i][j]);
- assert.equal(classeMupac('Q1','P1',false),'E');assert.equal(classeMupac('Q1','P2',false),'E');assert.equal(classeMupac('Q1','P3',false),'E');assert.equal(classeMupac('Q2','P0',true),'E');
+ assert.equal(classeMupac('Q1','P1',false),'D');assert.equal(classeMupac('Q1','P2',false),'D');assert.equal(classeMupac('Q1','P3',false),'D');assert.equal(classeMupac('Q2','P0',true),'D');
  assert.equal(classeMupac('Q4','P1',true),'A');assert.equal(classeMupac('Q3','P1',true),'A');assert.equal(classeMupac('Q3','P2',true),'B');assert.equal(classeMupac('Q3','P3',true),'C');assert.equal(classeMupac('Q4','P99',true),null);
 });
 test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evidências e ação não são arbitrárias',async()=>{
@@ -184,8 +184,8 @@ test('MUPAC: mesma função recebe prioridades diferentes conforme campanha; evi
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c1']},l,p).motivo,'EXCLUSAO_SEM_EVIDENCIA_ESPECIFICA');
  const cliente={...l,dados_conta:'setor: Educação\nrelacionamento: Cliente atual'};
  assert.equal(construirDecisaoMupac({...i,q:'QX',s:'NAO',x:'X',xt:'Clientes atuais não prospectar',ec:['c3']},cliente,p).item.classe,'F');
- assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'E');
- assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'E');
+ assert.equal(construirDecisaoMupac({...i,q:'Q1',s:'NAO',ec:[]},l,p).item.classe,'D');
+ assert.equal(decisaoSemDadosMupac({id:'2',nome:'Pessoa QA',empresa:'',cargo:'',dados_conta:'',dados_profissional:'',contexto:''},p).classe,'D');
 });
 test('MUPAC: agrupamento conservador, dimensões independentes, retorno parcial e reaproveitamento',async()=>{
  const {compilarPoliticaMupac,prepararQualificacaoCompacta,prepararGruposMupac,recuperarMupacAgrupado,reaproveitarDecisaoMupac}=await import('../src/estrategia-core.mjs');
@@ -400,4 +400,20 @@ test('memória editorial usa somente briefing, plano e revisão corretos; anteri
  assert.equal(fontesHistoriasEditorial({url:'https://example.org',publicacao:'2026-02-30',resumo:'fato'}),'');
  assert.match(fontesHistoriasEditorial({url:'https://example.org/fato',publicacao:'2020-01-01',resumo:'capacidade prevista',titulo:'História'}),/Evidência a conferir: capacidade prevista/);
  assert.match(PROMPT_HISTORIAS_ACR,/históricas/);assert.match(PROMPT_HISTORIAS_ACR,/capacidade de projeto/);
+});
+
+test('MUPAC 2: contexto enriquecido, prioridade condicional, liberação independente',async()=>{
+ const {classeMupac,compilarPoliticaMupac,construirDecisaoMupac,prepararQualificacaoCompacta}=await import('../src/estrategia-core.mjs');
+ const {entradaLead,liberacaoOperacional,registrarLiberacaoOperacional,prontoParaProducao}=await import('../src/estrategia-lote-core.mjs');
+ const h=['profile_url','full_name','current_company','current_company_position','C01_SEGMENTO_INDUSTRIAL','ERP_MAPA_STATUS_EVIDENCIA','C01_PERSONA','C01_CLASSIFICACAO_POTENCIAL','C01_PENDENCIAS'];
+ const v=['https://www.linkedin.com/in/teste-qa/','Pessoa QA','Indústria QA','Diretora financeira','Indústria química','Hipótese de perfil','Direção financeira','A','Confirmar compatibilidade'];
+ const r={id:'1',nome:v[1],empresa:v[2],cargo:v[3],originais:v};
+ const l=entradaLead(r,'classificar_lote',h);assert.ok(l.dados_conta.includes('Indústria química'));assert.ok(l.dados_conta.includes('Hipótese de perfil'));assert.ok(l.dados_profissional.includes('Direção financeira'));assert.ok(!l.dados_profissional.includes('CLASSIFICACAO_POTENCIAL'));assert.deepEqual(r.originais,v);
+ assert.equal(classeMupac('Q2','P1',true),'A');assert.equal(classeMupac('Q2','P1',false),'D');assert.equal(classeMupac('Q1','P1',false),'D');assert.equal(classeMupac('QX','P1',false),'F');
+ const politica=compilarPoliticaMupac({icp:'Indústrias; validar compatibilidade',exclusoes:'Clientes atuais',objetivo:'Custos',oferta:'Projeto',personas:{A:'Diretora financeira',B:'Gerente',C:'Analista'}});
+ const refs=prepararQualificacaoCompacta([l])[0].refs;
+ const i={id:'1',q:'Q2',p:'P1',ec:[refs.find(x=>x.texto==='Indústria química').id],ep:['p1'],s:'SIM',f:'BAIXA',x:'',xt:'',j:'Potencial financeiro',h:'Investigar custos',l:'Validar compatibilidade'};
+ const item=construirDecisaoMupac(i,l,politica).item;assert.equal(item.classe,'A');assert.equal(item.liberacao,'PENDENTE');assert.equal(construirDecisaoMupac({...i,ec:['c1']},l,politica).item.classe,'D');
+ const row={...r,classificacao:{...item,versao:item.motor},baseAprovada:true};assert.equal(liberacaoOperacional(row),'PENDENTE');assert.equal(prontoParaProducao(row),false);assert.throws(()=>registrarLiberacaoOperacional(row,{autor:'g',evidencia:''}));
+ const lib=registrarLiberacaoOperacional(row,{autor:'g',evidencia:'Fonte, data e requisitos verificados'});assert.equal(liberacaoOperacional(lib),'LIBERADA');assert.equal(liberacaoOperacional({...lib,classificacao:{...lib.classificacao,justificativa:'Nova decisão'}}),'PENDENTE');assert.equal(liberacaoOperacional(registrarLiberacaoOperacional(lib,{autor:'g',evidencia:'Requisito revogado',liberar:false})),'PENDENTE');
 });
