@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial,prepararQualificacaoCompacta,normalizarFichaMestre} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -142,9 +142,26 @@ export function importarLote(texto){
  }
  return {header,separator,leads,problemas,total:rows.length-1,invalidos,duplicados};
 }
+
+export function fichaMestreLote(r,header,escopo,meta={}){
+ const c=r?.classificacao;if(!c||!CLASSES_LOTE.includes(c.classe)||!c.justificativa||!r.perfil||!r.nome||!r.empresa||!r.cargo||!escopo)return null;
+ const lead={id:r.id,nome:r.nome,primeiro_nome:primeiroNomeLead(r),empresa:r.empresa,cargo:r.cargo,...contextoQualificacao(r,header)};
+ const refs=prepararQualificacaoCompacta([lead])[0].refs,selecionadas=new Set([...(c.avaliacao?.ec||[]),...(c.avaliacao?.ep||[])]),trechos=new Set(c.evidencias||[]);
+ const evidencias=refs.filter(x=>selecionadas.has(x.id)&&trechos.has(x.texto)||!selecionadas.size&&trechos.has(x.texto)).slice(0,6).map(x=>({dimensao:x.id.startsWith('c')?'conta':x.id.startsWith('p')?'profissional':'declarada',campo:x.campo.slice(0,240),texto:x.texto}));
+ const retornos=Array.isArray(meta.retornos)?meta.retornos:meta.retorno?[meta.retorno]:[];
+ let resposta='sem_registro',data='';
+ for(const z of retornos.slice().reverse()){const hit=(z.resultados||[]).find(x=>x.perfil===r.perfil&&x.campos?.some(y=>/^repliedmessage\d+text$/.test(normalizeHeader(y.campo))&&String(y.valor||'').trim()));if(hit){const cls=z.revisaoRespostas?.[hit.id]?.classe;resposta=['positiva','neutra','negativa'].includes(cls)?cls:'recebida';data=String(z.data||'').slice(0,40);break;}}
+ return normalizarFichaMestre({versao:1,escopo,conta:{empresa:r.empresa},profissional:{id:r.id,perfil:r.perfil,nome:r.nome,primeiro_nome:primeiroNomeLead(r),cargo:r.cargo},decisao:{classe:c.classe,motor:c.motor||c.versao||'',politica_id:c.politica_id||'',qualificacao_conta:c.qualificacao_conta||'',qualificacao_persona:c.qualificacao_persona||'',persona:c.persona||'',confianca:c.confianca||'',justificativa:c.justificativa,hipotese:c.hipotese_abordagem||'',limites:c.limites||'',proxima_acao:c.proxima_acao||'',interpretacao:c.interpretacao||'',liberacao:liberacaoOperacional(r)},evidencias,historico:{resposta,data,interacao:r.interacao||''}});
+}
+export function historicoMateriaisLote(r){
+ const h=Array.isArray(r.historicoMateriais)?[...r.historicoMateriais]:[];
+ if(r.mensagens||r.auditoria||r.aprovacao||r.validacaoOperacional){const antigo={classificacao:r.classificacao||null,mensagens:r.mensagens||null,auditoria:r.auditoria||null,aprovacao:r.aprovacao||null,validacaoOperacional:r.validacaoOperacional||null};if(!h.some(x=>JSON.stringify(x)===JSON.stringify(antigo)))h.push(antigo);}
+ return h;
+}
 export function entradaLead(r,acao,header=[]){
  const item={id:r.id,nome:r.nome,empresa:r.empresa,cargo:r.cargo,contexto:acao==='classificar_lote'&&(header.length||r.dados_conta&&r.dados_profissional)?'':r.contexto,interacao:acao==='classificar_lote'?'':r.interacao,...contextoQualificacao(r,header),...(primeiroNomeLead(r)?{primeiro_nome:primeiroNomeLead(r)}:{})};
  if(acao!=='classificar_lote'){const c=r.classificacao||{};Object.assign(item,{classe:c.classe,justificativa:c.justificativa,...([PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(c.versao)?{inteligencia:val(JSON.stringify({fit_conta:c.fit_conta,fit_persona:c.fit_persona,qualificacao_conta:c.qualificacao_conta,qualificacao_persona:c.qualificacao_persona,persona:c.persona,confianca:c.confianca,hipotese_abordagem:c.hipotese_abordagem,limites:c.limites,proxima_acao:c.proxima_acao,interpretacao:c.interpretacao}),2000)}:{})});}
+ if(acao!=='classificar_lote'&&r.fichaMestre){const f=normalizarFichaMestre(r.fichaMestre);if(f&&f.profissional.id===r.id&&f.decisao.classe===r.classificacao?.classe&&f.decisao.justificativa===r.classificacao?.justificativa)item.ficha_mestre=f;}
  if(acao==='auditar_lote')item.mensagens=r.mensagens;
  return item;
 }
@@ -173,7 +190,7 @@ export function aplicarLote(acao,rows,result,header=[],politica=null){
  if(!normalizarEntradaLote(acao,inputs)||!validos)throw Error('Resposta não cobre exatamente os leads solicitados ou a decisão MUPAC diverge.');
  const byId=new Map(result.itens.map(i=>[i.id,i]));
  return rows.map(r=>{const a=byId.get(r.id);
-  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,validacaoOperacional:null,baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
+  if(acao==='classificar_lote')return {...r,...(r.classificacao&&!r.classificacaoAnterior?{classificacaoAnterior:r.classificacao}:{}),...(r.classificacao?{historicoClassificacoes:historicoClassificacao(r)}:{}),classificacao:{...a,versao:politica?VERSAO_MUPAC:PROMPT_QUALIFICACAO_VERSAO},classificacaoReutilizadaDe:null,validacaoOperacional:null,fichaMestre:null,historicoMateriais:historicoMateriaisLote(r),baseAprovada:false,mensagens:null,auditoria:null,aprovacao:null};
   if(acao==='mensagens_lote')return {...r,mensagens:a.mensagens,auditoria:null,aprovacao:null};
   return {...r,auditoria:a,aprovacao:null};
  });

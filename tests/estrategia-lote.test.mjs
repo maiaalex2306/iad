@@ -426,3 +426,12 @@ test('MUPAC 2: potencial pendente é rascunho; exportação LH inclui somente li
  assert.ok(aptoEditorial(b));assert.equal(prontoParaProducao(b),false);assert.ok(prontoParaProducao(lib));
  const csv=exportarCamposLH([lib,b]);assert.ok(csv.includes(lib.perfil));assert.ok(!csv.includes(b.perfil));assert.ok(exportarRascunhosABC({header:['id']},[lib,b]).includes('RASCUNHO - NAO ENVIAR'));
 });
+
+test('Ficha mestre é derivada da classificação e preserva histórico de material sem IA',async()=>{
+ const {fichaMestreLote,historicoMateriaisLote,entradaLead}=await import('../src/estrategia-lote-core.mjs');
+ const h=['profile_url','full_name','current_company','current_company_position'];
+ const r={id:'2',perfil:'https://www.linkedin.com/in/qa/',nome:'Ana QA',primeiro_nome:'Ana',empresa:'Indústria QA',cargo:'Controller industrial',contexto:'',interacao:'',originais:['https://www.linkedin.com/in/qa/','Ana QA','Indústria QA','Controller industrial'],classificacao:{classe:'A',motor:'MUPAC-2',versao:'MUPAC-2',justificativa:'Responsabilidade pertinente',evidencias:['Controller industrial'],hipotese_abordagem:'Investigar margem',limites:'Confirmar tecnologia'},mensagens:[{id:'MSG-01',texto:'Histórico'}]};
+ const escopo={tenant_id:'t',briefing_id:'b',campanha_id:'C01',revisao:1};
+ const f=fichaMestreLote(r,h,escopo,{retornos:[{data:'2026-01-01',resultados:[{id:'2',perfil:r.perfil,campos:[{campo:'replied_message_1_text',valor:'Não quero contato'}]}],revisaoRespostas:{'2':{classe:'negativa'}}}]});
+ assert.ok(f);assert.equal(f.historico.resposta,'negativa');assert.equal(f.decisao.liberacao,'PENDENTE');assert.equal(f.evidencias[0].campo,'cargo');assert.equal(entradaLead({...r,fichaMestre:f},'mensagens_lote',h).ficha_mestre.escopo.briefing_id,'b');assert.equal(historicoMateriaisLote(r)[0].mensagens[0].texto,'Histórico');
+});
