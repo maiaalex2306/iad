@@ -8,7 +8,7 @@ on:
     paths: ['src/multipipeline-core.mjs','src/multipipeline-view.mjs','src/app.js','src/views.js','src/store.js','src/nuvem.js','src/ia.js','src/config.js','tests/multipipeline-core.test.mjs','tests/multipipeline-view.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
@@ -42,7 +42,7 @@ jobs:
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_gestao.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_gestao.sql
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
