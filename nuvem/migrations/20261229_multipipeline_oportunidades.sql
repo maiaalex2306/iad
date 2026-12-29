@@ -22,7 +22,8 @@ begin
  end if;
  if v_explicito then
   if new.pipeline_id is null or new.etapa_id is null then raise exception 'Informe pipeline e etapa juntos' using errcode='23514'; end if;
-  perform 1 from public.pipelines where tenant_id=new.tenant_id and id=new.pipeline_id and ativo for share;
+  perform pg_advisory_xact_lock_shared(hashtextextended('iad-multipipeline:'||new.pipeline_id::text,0));
+  perform 1 from public.pipelines where tenant_id=new.tenant_id and id=new.pipeline_id and ativo;
   if not found then raise exception 'Pipeline indisponível' using errcode='23514'; end if;
   select e.funcao_comercial into v_funcao from public.pipeline_etapas e join public.pipelines p on p.tenant_id=e.tenant_id and p.id=e.pipeline_id
   where e.tenant_id=new.tenant_id and e.pipeline_id=new.pipeline_id and e.id=new.etapa_id and e.ativo and p.ativo;
@@ -31,7 +32,9 @@ begin
  else
   if tg_op='INSERT' then select id into v_pipeline from public.pipelines where tenant_id=new.tenant_id and padrao and ativo;
   else v_pipeline:=old.pipeline_id; end if;
-  perform 1 from public.pipelines where tenant_id=new.tenant_id and id=v_pipeline and ativo for share;
+  if v_pipeline is null then raise exception 'Pipeline indisponível' using errcode='23514'; end if;
+  perform pg_advisory_xact_lock_shared(hashtextextended('iad-multipipeline:'||v_pipeline::text,0));
+  perform 1 from public.pipelines where tenant_id=new.tenant_id and id=v_pipeline and ativo;
   if not found then raise exception 'Pipeline indisponível' using errcode='23514'; end if;
   select count(*) into v_count from public.pipeline_etapas e join public.pipelines p on p.id=e.pipeline_id and p.tenant_id=e.tenant_id
    where e.tenant_id=new.tenant_id and e.pipeline_id=v_pipeline and e.funcao_comercial=new.etapa and e.ativo and p.ativo;

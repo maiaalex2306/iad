@@ -24,6 +24,7 @@ declare v_pipeline public.pipelines%rowtype; v_item jsonb; v_etapa public.pipeli
  v_ids uuid[]:='{}'; v_id uuid; v_nome text; v_funcao text; v_cor text; v_total integer; v_ordem integer:=0;
 begin
  perform iad_multipipeline_interno.autorizar(p_tenant);
+ perform pg_advisory_xact_lock(hashtextextended('iad-multipipeline:'||p_pipeline::text,0));
  select * into v_pipeline from public.pipelines where tenant_id=p_tenant and id=p_pipeline for update;
  if not found or v_pipeline.padrao or not v_pipeline.ativo then raise exception 'Pipeline indisponível para edição' using errcode='42501'; end if;
  if v_pipeline.revisao is distinct from p_revisao then raise exception 'Configuração alterada por outro usuário. Recarregue.' using errcode='40001'; end if;
@@ -83,6 +84,7 @@ language plpgsql security definer set search_path=pg_catalog as $$
 declare v public.pipelines%rowtype;
 begin
  perform iad_multipipeline_interno.autorizar(p_tenant);
+ perform pg_advisory_xact_lock(hashtextextended('iad-multipipeline:'||p_pipeline::text,0));
  select * into v from public.pipelines where tenant_id=p_tenant and id=p_pipeline for update;
  if not found or v.padrao then raise exception 'Pipeline indisponível para arquivamento' using errcode='42501'; end if;
  if v.revisao is distinct from p_revisao then raise exception 'Configuração alterada por outro usuário. Recarregue.' using errcode='40001'; end if;
