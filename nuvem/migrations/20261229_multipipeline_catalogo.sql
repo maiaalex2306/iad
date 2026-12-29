@@ -35,7 +35,7 @@ create unique index pipeline_etapas_venda_unica on public.pipeline_etapas(pipeli
 alter table public.pipelines enable row level security;
 alter table public.pipeline_etapas enable row level security;
 revoke all on public.pipelines, public.pipeline_etapas from public, anon, authenticated;
-grant select on public.pipelines, public.pipeline_etapas to authenticated;
+grant select on public.pipelines, public.pipeline_etapas to authenticated,service_role;
 create policy pipelines_leitura on public.pipelines for select to authenticated using (
  exists(select 1 from public.perfis p join public.tenants t on t.id=pipelines.tenant_id
  where p.id=(select auth.uid()) and p.ativo is true and t.ativo is true
