@@ -962,7 +962,7 @@
     const pedido = pedirAoAssistente({
       tipo: 'plano',
       texto: retratoDaOportunidade(op, r),
-      contexto: { hoje: global.IADStore.hoje(), etapaNova: etapaNova || '' }
+      contexto: { hoje: global.IADStore.hoje(), etapaNova: etapaNova || '', ...(global.IADMultiPipeline?.contexto(op)?{pipeline:global.IADMultiPipeline.contexto(op)}:{}) }
     });
     const prazo = new Promise(function (resolve) {
       setTimeout(function () { resolve(null); }, PRAZO_REUNIAO);
@@ -1232,6 +1232,8 @@
     ctx.etapas = global.IADPlaybook.ETAPAS;
     if (op) {
       ctx.etapaAtual = op.etapa;
+      const pipeline=global.IADMultiPipeline?.contexto(op);
+      if(pipeline)ctx.pipeline=pipeline;
       ctx.valorAtual = op.valor || 0;
     }
     return ctx;

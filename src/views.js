@@ -2328,7 +2328,7 @@
       (global.IADPipelinePerf
         ? global.IADPipelinePerf.resumos(est)
         : est.oportunidades.map(E.resumo))
-        .filter(function (r) { return passaNoFiltroPipeline(r, f); })
+        .filter(function (r) { return (!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(r.op))&&passaNoFiltroPipeline(r, f); })
         /* "Todos" não inclui nutrição, de propósito. Nutrição é o que saiu da
            previsão: deixá-la no total faria o contador e a soma em reais
            prometerem receita que ninguém está perseguindo — que é exatamente
@@ -2573,12 +2573,12 @@
        Status da barra que decide isso, e a pill continua ali como atalho:
        clicar nela é o mesmo que escolher "Todas" no status. */
     if (filtroGrupo === 'fechados') {
-      return cabecalhoPipeline(filtros) + listaFechados(est);
+      return cabecalhoPipeline(filtros) + listaFechados(global.IADMultiPipeline?{...est,oportunidades:est.oportunidades.filter(global.IADMultiPipeline.defaultFilter)}:est);
     }
 
     const resumos = resumosDoPipeline(est);
     const total = est.oportunidades.filter(function (o) {
-      return pipelineFiltro.status !== 'abertas' || !o.desfecho;
+      return (!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(o))&&(pipelineFiltro.status !== 'abertas' || !o.desfecho);
     }).length;
 
     /* Lista: paginação global. Kanban: cada etapa tem paginação própria.
@@ -2631,7 +2631,7 @@
         (m === 'lista' ? '☰ Lista' : '▦ Kanban') + '</button>';
     }).join(' ');
 
-    return '<div class="row"><h1>Pipeline</h1><span class="espaco"></span>' + alternar +
+    return '<div class="row"><h1>'+(global.IADMultiPipeline?.ready()?'Pipeline Padrão IaD':'Pipeline')+'</h1><span class="espaco"></span>' + alternar +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
@@ -3229,7 +3229,8 @@
   }
 
   function barraDeAcoes(op) {
-    return '<div class="row"><button class="btn ghost mini" onclick="App.ir(\'#/pipeline\')">← Pipeline</button>' +
+    return '<div class="row"><button class="btn ghost mini" onclick="App.ir(\''+esc(global.IADMultiPipeline?.route(op)||'#/pipeline')+'\')">← Pipeline</button>' +
+      (global.IADMultiPipeline?.ready()?'<button class="btn ghost mini" onclick="App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':'') +
       '<span class="espaco"></span>' +
       /* As pessoas da empresa, de dentro do negócio. Antes, para achar o
          telefone de alguém era preciso sair do cockpit, ir a Cadastros e
@@ -3295,7 +3296,7 @@
     const campos = [
       ['Conta', conta ? esc(conta.nome) : '—'],
       ['Valor total', valor],
-      ['Etapa CRM', esc(op.etapa) + ' <span class="muted">' + tempo + '</span>'],
+      ['Etapa CRM', esc(global.IADMultiPipeline?.label(op)||op.etapa) + ' <span class="muted">' + tempo + '</span>'],
       ['Tipo', esc(op.tipo || 'Novo negócio')],
       ['Previsão de fechamento',
         (op.fechamentoPrevisto ? U.data(op.fechamentoPrevisto) : '—') +
@@ -7048,7 +7049,7 @@
     ['lh', 'Linked Helper'],
     ['dados', 'Dados'],
     ['app', 'O aplicativo'],
-    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa'], ['whatsapp','WhatsApp']
+    ['perf', 'Desempenho'], ['inicio','Primeiros passos'], ['pessoas','Empresas e pessoas'], ['pipelines','Pipelines comerciais'], ['finders','Finders'], ['integracoes','Acessos e conexões'], ['iaEmpresa','IA por empresa'], ['whatsapp','WhatsApp']
   ];
 
   const AJUDA_CONFIG = {
@@ -7085,9 +7086,9 @@
   }
   function dados() {
     const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
-    const permitidas=ABAS_CONFIG.filter(x=>!['pessoas','finders','iaEmpresa'].includes(x[0])||gestor);
+    const permitidas=ABAS_CONFIG.filter(x=>(!['pessoas','finders','iaEmpresa','pipelines'].includes(x[0])||gestor)&&(x[0]!=='pipelines'||global.IAD_MULTIPIPELINE_ENABLED===true));
     if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
-    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
+    const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','pipelines','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
     const nav=grupos.map(([nome,ids])=>{const itens=ids.map(id=>permitidas.find(x=>x[0]===id)).filter(Boolean);return itens.length?'<div class="iad-config-group"><h3>'+esc(nome)+'</h3>'+itens.map(x=>'<button type="button" class="iad-config-link" aria-current="'+(abaConfig===x[0]?'page':'false')+'" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
     const atalho=(id,rotulo,desc)=>'<button type="button" class="iad-config-step" onclick="App.abaConfig(\''+id+'\')"><strong>'+esc(rotulo)+'</strong><span>'+esc(desc)+'</span><span class="iad-config-action">Abrir configuração ›</span></button>';
     const inicio=()=>'<div class="iad-config-intro"><h2>Prepare sua operação comercial</h2><p>Configure sua empresa, pessoas e canais. Uma credencial salva ainda não significa uma conexão validada.</p></div><div class="iad-config-steps">'+
@@ -7095,6 +7096,7 @@
       atalho('email','Minha caixa de e-mail','Configure e confira a sua caixa.')+atalho('whatsapp','WhatsApp','Consulte a configuração e a situação do canal.')+atalho('lh','LinkedHelper','Consulte a ponte existente, sem alterar campanhas legadas.')+'</div><div class="card"><strong>Precisa de orientação?</strong><p class="small">Siga o roteiro por perfil no Manual e no Treinamento de Vendas.</p><a class="btn mini" href="#/playbook">Abrir treinamento e manual</a></div>';
     const pendenteWhats=()=>'<div class="card"><h2>WhatsApp individual</h2><p>Cadastre o número e a conexão do titular. O executor individual ainda exige homologação de envio e recebimento; o cadastro não ativa a conexão por si só.</p>'+(gestor?'<button class="btn mini" onclick="App.abaConfig(\'integracoes\')">Administrar conexões</button>':'<p class="small muted">Solicite a configuração ao gestor da sua empresa até a liberação da integração individual.</p>')+'<p><a href="#/playbook" onclick="App.irNoManual(\'m-canais-individuais\');return false;">Consultar instruções</a></p></div>';
     const corpo={inicio,nuvem:configNuvem,email:configEmail,lh:configLinkedHelper,whatsapp:pendenteWhats,dados:configDados,app:configApp,perf: configDesempenho,
+      pipelines:()=>'<h2>Pipelines comerciais da empresa</h2><div id="iad-multipipeline-config" aria-live="polite">Carregando catálogo…</div>',
       pessoas:()=>'<h2>Empresas e pessoas</h2>'+(admin?listaUsuarios():'<p>Administre os vendedores da sua empresa. O administrador geral cadastra gestores e empresas.</p><div id="mega-admin" data-modo="equipe" aria-live="polite"></div>'),
       finders:()=>'<div class="row"><h2>Finders</h2><span class="espaco"></span><button class="btn alt mini" onclick="App.novoFinder()">+ Novo Finder</button></div><p class="small muted">Parceiros PF/PJ. O cadastro não concede acesso: reserve o acesso do representante abaixo.</p><div id="finders-nuvem" aria-live="polite"></div><h3>Acessos ao portal</h3><div id="mega-admin" data-modo="acessos" aria-live="polite"></div>',
       integracoes:()=>'<h2>Conexões comerciais</h2><p class="small muted">Configure seus canais autorizados. Credencial salva não comprova envio ou recebimento.</p><div id="mega-admin" data-modo="'+(gestor?'integracoes':'minhas')+'" aria-live="polite"></div>',

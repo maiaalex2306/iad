@@ -1096,6 +1096,16 @@
     });
   }
 
+  function listarPipelines(tenant) {
+    if(!/^[0-9a-f-]{36}$/i.test(String(tenant||'')))return Promise.reject(Error('Empresa inválida'));
+    const base='/rest/v1/pipelines?select=id,tenant_id,nome,padrao,ativo,revisao,pipeline_etapas(id,tenant_id,pipeline_id,nome,ordem,funcao_comercial,tipo,cor,ativo)&tenant_id=eq.'+encodeURIComponent(tenant)+'&order=id.asc';
+    const all=[];
+    function page(offset){return chamar(base+'&limit=100&offset='+offset).then(rows=>{
+      if(!Array.isArray(rows))throw Error('Catálogo não confirmado');all.push(...rows);
+      return rows.length===100?page(offset+100):all;
+    });}
+    return page(0);
+  }
   function gestaoRPC(nome,corpo){return chamar('/rest/v1/rpc/'+nome,{metodo:'POST',corpo});}
   function equipeComercial(tenant){return gestaoRPC('iad_equipe_comercial',{p_tenant:tenant});}
   function carteiraGestao(tenant,filtro,finder,dono,offset,busca){return gestaoRPC('iad_carteira_gestao',{p_tenant:tenant,p_filtro:filtro||'todos',p_finder:finder||null,p_dono:dono||null,p_offset:offset||0,p_busca:busca||''});}
@@ -2217,6 +2227,10 @@
                 mudancas[coluna]=registro[k]===undefined?null:registro[k];
               }
             }
+            if(Object.prototype.hasOwnProperty.call(mudancas,'pipeline_id')||Object.prototype.hasOwnProperty.call(mudancas,'etapa_id')){
+              if(!registro?.pipelineId||!registro?.etapaId)return Promise.reject(Error('Movimentação de pipeline incompleta.'));
+              mudancas.pipeline_id=registro.pipelineId;mudancas.etapa_id=registro.etapaId;
+            }
             if(!Object.keys(mudancas).length) return Promise.resolve([]);
             /* O pedido entra no journal persistente ANTES do transporte. Em
                falha de rede, a fila permanece; conflito não vira upsert. */
@@ -2952,7 +2966,7 @@
     __trocarChamar: function (fn) { substitutoDeTeste = fn || null; },
     perfisDaNuvem, empresasDaNuvem, souAdminNaNuvem, existeEmpresa,
     listarFinders, empresasParaFinders, salvarFinder,
-    equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, distribuirComTarefas, findersParaGestao, gestaoRPC, contasParaGestao,
+    listarPipelines, equipeComercial, carteiraGestao, atribuirFinder, distribuirOportunidade, distribuirComTarefas, findersParaGestao, gestaoRPC, contasParaGestao,
     definirEmpresaDoPerfil, definirPapelDoPerfil, salvarMeuNome,
     definirBloqueioDoPerfil, definirBloqueioDaEmpresa, definirPonteDaEmpresa,
     sincronizarNaEntrada, definirDadosDaEmpresa, definirDadosDoPerfil, minhaSituacao, comoOServidorMeVe, primeirasLinhas, ondeEstaoOsRegistros,

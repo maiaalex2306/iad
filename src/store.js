@@ -1227,12 +1227,18 @@
     const op = oportunidade(id);
     if (!op) return null;
 
-    if (mudancas.etapa && mudancas.etapa !== op.etapa) {
-      op.eventos.unshift({
-        id: uid('evt'), tipo: 'sistema', data: hoje(),
-        titulo: 'Etapa alterada de ' + op.etapa + ' para ' + mudancas.etapa
-      });
-      op.etapaDesde = hoje();
+    const MP=global.IADMultiPipeline;
+    if(MP?.ready()&&mudancas.etapa&&mudancas.etapa!==op.etapa&&!mudancas.etapaId){
+      const dest=MP.destino(op,mudancas.etapa);
+      if(dest)mudancas={...mudancas,...dest};
+      else if(MP.isCustom(op)){mudancas={...mudancas};delete mudancas.etapa;}
+    }
+    const mudouId=mudancas.etapaId&&(mudancas.etapaId!==op.etapaId||mudancas.pipelineId!==op.pipelineId);
+    if (mudouId || mudancas.etapa && mudancas.etapa !== op.etapa) {
+      const evento={id:uid('evt'),tipo:'sistema',data:hoje(),
+        titulo:'Etapa alterada de '+(MP?.label(op)||op.etapa)+' para '+(MP?.label({...op,...mudancas})||mudancas.etapa)};
+      if(mudouId)Object.assign(evento,{pipelineIdAnterior:op.pipelineId||null,etapaIdAnterior:op.etapaId||null,pipelineId:mudancas.pipelineId,etapaId:mudancas.etapaId,funcaoAnterior:op.etapa,funcao:mudancas.etapa});
+      op.eventos.unshift(evento);op.etapaDesde=hoje();
     }
 
     if (mudancas.fechamentoPrevisto && op.fechamentoPrevisto &&
@@ -2096,9 +2102,13 @@
       evidenceAgeFinal: dados.evidenceAgeFinal,
       diasEmAberto: dados.diasEmAberto
     };
-    if (dados.tipo === 'ganho') op.etapa = 'Venda';
     op.nutricao = null;   /* encerrar vence nutrição: são estados excludentes */
     op.proximoCompromisso = null;
+    if(dados.tipo==='ganho'&&global.IADMultiPipeline?.ready()){
+      const dest=global.IADMultiPipeline.destino(op,'Venda');
+      if(dest)return atualizarOportunidade(id,dest);
+    }
+    if (dados.tipo === 'ganho') op.etapa = 'Venda';
     salvar();
     return op;
   }

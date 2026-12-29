@@ -44,10 +44,13 @@ begin
  end if;
  if tg_op='UPDATE' and (new.etapa_id is distinct from old.etapa_id or new.pipeline_id is distinct from old.pipeline_id) then
   if v_explicito then
-   new.etapa_desde:=current_date;
+   if new.etapa_desde is not distinct from old.etapa_desde then new.etapa_desde:=current_date; end if;
+   if not exists(select 1 from jsonb_array_elements(case when jsonb_typeof(new.eventos)='array' then new.eventos else '[]'::jsonb end) ev
+    where ev->>'pipelineId'=new.pipeline_id::text and ev->>'etapaId'=new.etapa_id::text and ev->>'pipelineIdAnterior'=old.pipeline_id::text and ev->>'etapaIdAnterior'=old.etapa_id::text) then
    new.eventos:=jsonb_build_array(jsonb_build_object('id',gen_random_uuid()::text,'tipo','sistema','data',current_date::text,
     'titulo','Movimentação de pipeline/etapa','pipelineIdAnterior',old.pipeline_id,'etapaIdAnterior',old.etapa_id,
     'pipelineId',new.pipeline_id,'etapaId',new.etapa_id,'funcaoAnterior',old.etapa,'funcao',new.etapa)) || coalesce(new.eventos,'[]'::jsonb);
+   end if;
   end if;
  end if;
  return new;
