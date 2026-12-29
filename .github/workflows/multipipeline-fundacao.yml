@@ -1,0 +1,32 @@
+name: MultiPipeline — fundação isolada
+on:
+  push:
+    branches: ['feat/multipipeline-fundacao-20261229']
+    paths: ['src/multipipeline-core.mjs','tests/multipipeline-core.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths: ['src/multipipeline-core.mjs','tests/multipipeline-core.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable_ci
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/multipipeline-core.test.mjs
+      - name: SQL in disposable PostgreSQL
+        env:
+          PGPASSWORD: disposable_ci
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_catalogo.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_catalogo.sql
