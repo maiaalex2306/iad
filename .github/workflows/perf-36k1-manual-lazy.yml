@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/views.js'
       - 'src/views-manual.js'
+      - 'src/manual-multipipeline.js'
       - 'src/app.js'
       - 'src/config.js'
       - 'sw.js'
@@ -32,6 +33,7 @@ jobs:
         run: |
           node --check src/views.js
           node --check src/views-manual.js
+          node --check src/manual-multipipeline.js
           node --check src/app.js
           node --check sw.js
           node --test tests/perf36k1-manual-lazy.test.cjs tests/manual-v28697.test.cjs tests/treinamento24h.test.cjs tests/implantacao-treinamento.test.cjs

@@ -105,3 +105,19 @@ test('PERF-36K1: referências críticas não alteradas', () => {
   assert.match(app, /!A\.atual\(\)/);
   assert.match(app, /!global\.IADNuvem\.sessao\(\)/);
 });
+
+test('MultiPipeline: capítulo universal, índice e conteúdo integrado sem crescimento do shell',()=>{
+ const ctx=setup();
+ vm.runInNewContext(read('src/views.js'),ctx);
+ vm.runInNewContext(read('src/manual-multipipeline.js'),ctx);
+ vm.runInNewContext(read('src/views-manual.js'),ctx);
+ const html=ctx.IADViews.playbook(),chapter=ctx.IADManualMultipipeline.html;
+ assert.equal(html.split('id="m-multipipeline"').length-1,1);
+ assert.match(html,/App\.irNoManual\('m-multipipeline'\)/);
+ for(const phrase of ['+ Novo pipeline','+ Coluna','Salvar pipeline','Configuração confirmada no servidor','Direcionamento de campanhas','Salvar rota','Remover rota','Transferir pipeline','Arquivar','Reativar','Todos os pipelines','Prospecção','Conexão','Venda','Linked Helper','CAS','2 a 100','não é transferida automaticamente'])assert.ok(chapter.includes(phrase),phrase);
+ assert.ok(read('docs/MANUAL-COMPLETO-v28697.md').includes('MultiPipeline — criação, configuração e operação de múltiplos pipelines'));
+ assert.match(read('src/app.js'),/carregarOpcional\('IADManualMultipipeline','manual-multipipeline\.js'\)/);
+ assert.match(read('sw.js'),/'\.\/src\/manual-multipipeline\.js'/);
+ assert.doesNotMatch(read('index.html'),/<script[^>]*manual-multipipeline\.js/);
+ assert.ok(read('src/views-manual.js').length<290000);
+});

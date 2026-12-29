@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(() => !!window.IADViews && !!window.IADCarregarOpcional,
       {timeout:15000});
     const boot = await page.evaluate(() => ({
-      moduleLoaded: !!window.IADViewsManual,
+      moduleLoaded: !!window.IADViewsManual || !!window.IADManualMultipipeline,
       placeholder: window.IADViews.playbook().includes('iad-manual-loading'),
       scriptCount: performance.getEntriesByType('resource')
         .filter(x => /\/src\/[^/]+\.js$/.test(new URL(x.name).pathname)).length
@@ -77,7 +77,7 @@ const server = http.createServer((req, res) => {
     const guides=await page.evaluate(()=>{
       const selectors=['m-guia-v28697','m-radar-28697','m-mercado-operacional',
         'm-maquina-prospeccao','m-linkedin-operacao','m-nuvem-integridade',
-        'm-papeis-empresas','m-ia-servicos','m-operacao-rapida','m-tecnologia-perf'];
+        'm-papeis-empresas','m-ia-servicos','m-operacao-rapida','m-tecnologia-perf','m-multipipeline'];
       const sections=selectors.map(id=>document.querySelector('#'+id));
       const summaries=[...document.querySelectorAll('.indice-manual summary')].map(e=>e.textContent);
       const links=[...document.querySelectorAll('.indice-manual a')];
@@ -95,6 +95,9 @@ const server = http.createServer((req, res) => {
     assert.equal(guides.tocComplete,true,'Índice precisa conter links para todos os guias');
     assert.equal(guides.summaryCount,2,'Navegação agrupada para não sobrecarregar o índice');
     assert.equal(guides.oldSection,true,'Método anterior permanece preservado');
+    const mp=await page.evaluate(()=>({chapter:document.querySelector('#m-multipipeline')?.textContent,resources:performance.getEntriesByType('resource').filter(x=>new URL(x.name).pathname.endsWith('/src/manual-multipipeline.js')).length}));
+    assert.ok(mp.chapter.includes('Transferir pipeline')&&mp.chapter.includes('Salvar rota')&&mp.chapter.includes('Salvar pipeline'));
+    assert.equal(mp.resources,1,'capítulo carregado uma única vez sob demanda');
     const training=await page.evaluate(()=>{
       const store=window.IADStore,originalContext=store.contexto;
       const key='iad:treino24:v1:treino-browser-user:treino-browser-tenant';
@@ -181,7 +184,7 @@ const server = http.createServer((req, res) => {
       return {
         initial,
         rendered:window.IADViews.playbook().includes('Manual do IAD CRM'),
-        cached:!!window.IADViewsManual
+        cached:!!window.IADViewsManual && !!window.IADManualMultipipeline && window.IADViews.playbook().includes('id="m-multipipeline"')
       };
     });
     assert.equal(offline.initial,false,'Manual ainda não analisado antes da ação offline');
@@ -192,7 +195,7 @@ const server = http.createServer((req, res) => {
       scope:'chromium-local-anonymous-synthetic', bootScripts:boot.scriptCount,
       removedFromStartup:true, importedOnce:true, htmlParity:true,
       offlinePrecache:true, bytesOfManual:loaded.contentLength,
-      updatedGuides:10, responsive375:true, groupedIndex:true, training24h:true, manualProgressPersistence:true
+      updatedGuides:11, responsive375:true, groupedIndex:true, training24h:true, manualProgressPersistence:true
     }));
     await context.close();
   } finally {

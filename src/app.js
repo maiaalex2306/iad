@@ -17,7 +17,8 @@
     if (global[nome]) return Promise.resolve(global[nome]);
     if (!modulosOpcionais[nome]) {
       const url = new URL('src/' + arquivo, document.baseURI).href;
-      modulosOpcionais[nome] = import(url).then(function () {
+      const pronto=nome==='IADViewsManual'?carregarOpcional('IADManualMultipipeline','manual-multipipeline.js'):Promise.resolve();
+      modulosOpcionais[nome] = pronto.then(()=>import(url)).then(function () {
         if (!global[nome]) throw new Error('Módulo opcional não inicializado: ' + nome);
         return global[nome];
       }).catch(function (e) {
