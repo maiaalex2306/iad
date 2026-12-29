@@ -10965,6 +10965,7 @@
     }
     function contextoDaTela() {
       if (!valido()) return;
+      ++sequencia;
       const hash = String(global.location.hash || '');
       const op = Store.dados().oportunidades.find(function(o){return !o.desfecho && hash === '#/op/' + o.id;});
       if (op) ultimo = op.id;
@@ -10997,6 +10998,13 @@
       if (r.escolher || r.precisa) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
+      if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'btn ghost';
+        btn.textContent = 'Aprofundar com a IA da empresa';
+        btn.setAttribute('data-aprofundar',r.alvo);
+        area.appendChild(btn);
+      }
     }
 
     function mostrar(id, alvoId) {
@@ -11058,6 +11066,36 @@
         return;
       }
 
+      const aprofundar = ev.target.closest('[data-aprofundar]');
+      if (aprofundar) {
+        if (aprofundar.disabled) return;
+        const alvoId = aprofundar.getAttribute('data-aprofundar'), pedido = ++sequencia;
+        aprofundar.disabled = true;
+        const resultado = document.createElement('div');
+        resultado.className = 'resposta-iad';
+        resultado.setAttribute('aria-live','polite');
+        resultado.textContent = 'Consultando a análise desta oportunidade…';
+        area.appendChild(resultado);
+        Promise.resolve(C.aprofundar(alvoId)).then(function(r){
+          if (!valido() || pedido !== sequencia || !resultado.isConnected) return;
+          resultado.replaceChildren();
+          if (r.erro) { resultado.textContent = r.erro; return; }
+          const rotulo = document.createElement('p');
+          rotulo.className = 'small muted';
+          rotulo.textContent = r.origem + ' · ' + r.data + ' · Recomendações a validar';
+          resultado.appendChild(rotulo);
+          const adicionar = function(t) {
+            if (!t) return;
+            const p = document.createElement('p'); p.textContent = String(t); resultado.appendChild(p);
+          };
+          adicionar(r.leitura.leitura);
+          (Array.isArray(r.leitura.acelerar) ? r.leitura.acelerar : []).slice(0,3).forEach(function(t){adicionar('Próximo passo sugerido: '+t);});
+          (Array.isArray(r.leitura.risco) ? r.leitura.risco : []).slice(0,3).forEach(function(t){adicionar('Risco a verificar: '+t);});
+        }).catch(function(){
+          if (valido() && pedido === sequencia && resultado.isConnected) resultado.textContent = 'Não foi possível concluir a análise da IA da empresa.';
+        }).finally(function(){if (aprofundar.isConnected) aprofundar.disabled = false;});
+        return;
+      }
       const chip = ev.target.closest('[data-intencao]');
       if (chip) { ++sequencia; campo.value = ''; if (registrarPergunta(chip.textContent.trim())) mostrar(chip.getAttribute('data-intencao')); return; }
 
@@ -11083,7 +11121,14 @@
       if (ev.key === 'Enter') { ev.preventDefault(); perguntar(); }
     });
 
-    const vigia = global.setInterval(valido, 350);
+    const vigia = global.setInterval(function(){
+      if (!dlg.isConnected) {
+        global.clearInterval(vigia);
+        global.removeEventListener('hashchange', contextoDaTela);
+        return;
+      }
+      valido();
+    }, 350);
     global.addEventListener('hashchange', contextoDaTela);
     dlg.addEventListener('keydown', function(ev){if(ev.key==='Escape') dlg.close();});
     dlg.addEventListener('close', function () {
