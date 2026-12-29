@@ -417,3 +417,12 @@ test('MUPAC 2: contexto enriquecido, prioridade condicional, liberação indepen
  const row={...r,classificacao:{...item,versao:item.motor},baseAprovada:true};assert.equal(liberacaoOperacional(row),'PENDENTE');assert.equal(prontoParaProducao(row),false);assert.throws(()=>registrarLiberacaoOperacional(row,{autor:'g',evidencia:''}));
  const lib=registrarLiberacaoOperacional(row,{autor:'g',evidencia:'Fonte, data e requisitos verificados'});assert.equal(liberacaoOperacional(lib),'LIBERADA');assert.equal(liberacaoOperacional({...lib,classificacao:{...lib.classificacao,justificativa:'Nova decisão'}}),'PENDENTE');assert.equal(liberacaoOperacional(registrarLiberacaoOperacional(lib,{autor:'g',evidencia:'Requisito revogado',liberar:false})),'PENDENTE');
 });
+
+test('MUPAC 2: potencial pendente é rascunho; exportação LH inclui somente liberado',async()=>{
+ const {exportarCamposLH,exportarRascunhosABC,aptoEditorial,prontoParaProducao,registrarLiberacaoOperacional}=await import('../src/estrategia-lote-core.mjs');
+ const {MSG_IDS,VERSAO_MUPAC}=await import('../src/estrategia-core.mjs');
+ const a={id:'1',nome:'Ana QA',empresa:'Indústria QA',cargo:'Diretora financeira',perfil:'https://www.linkedin.com/in/qa-ana/',originais:['qa'],classificacao:{classe:'A',motor:VERSAO_MUPAC,versao:VERSAO_MUPAC,politica_id:'b',justificativa:'Aderência funcional',score:''},baseAprovada:true,mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Ana,\n\nPodemos avaliar um indicador relevante?',condicao:'Condição de uso conforme etapa.'})),auditoria:{estado:'apto',problemas:[]},aprovacao:{autor:'qa'}};
+ const b={...a,id:'2',perfil:'https://www.linkedin.com/in/qa-pendente/',originais:['pending']};const lib={...registrarLiberacaoOperacional(a,{autor:'qa',evidencia:'Requisitos confirmados'}),aprovacao:{autor:'qa'}};
+ assert.ok(aptoEditorial(b));assert.equal(prontoParaProducao(b),false);assert.ok(prontoParaProducao(lib));
+ const csv=exportarCamposLH([lib,b]);assert.ok(csv.includes(lib.perfil));assert.ok(!csv.includes(b.perfil));assert.ok(exportarRascunhosABC({header:['id']},[lib,b]).includes('RASCUNHO - NAO ENVIAR'));
+});

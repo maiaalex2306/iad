@@ -184,7 +184,7 @@ export function aprovarClassificacao(r){
 }
 // A/B/C autoriza preparar rascunho, não contato. Legado aprovado permanece válido.
 export function liberacaoOperacional(r){
- if(!elegivel(r))return 'NAO_PRIORITARIA';
+ if(!elegivel(r))return r.classificacao?.classe==='F'?'BLOQUEADA':'NAO_PRIORITARIA';
  const c=r.classificacao||{};
  if(c.motor!==VERSAO_MUPAC&&c.versao!==VERSAO_MUPAC)return 'LEGADO';
  const v=r.validacaoOperacional;
@@ -214,10 +214,13 @@ export function exportarLote(meta,rows,tipo){
  const baseHeaders=['IAD_PERFIL','IAD_CAMPANHA','IAD_BRIEFING','IAD_REVISAO','IAD_CLASSE','IAD_SCORE','IAD_JUSTIFICATIVA'];
  const msgHeaders=MSG_IDS.flatMap(id=>[id,id+'_CONDICAO',id+'_ESTADO']);
  const intelCampos=['fit_conta','fit_persona','persona','evidencias','confianca','hipotese_abordagem','limites','proxima_acao','versao'];
- const incluirMupac=rows.some(r=>r.classificacao?.motor===VERSAO_MUPAC&&(tipo==='af'||r.baseAprovada&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r))));
- if(incluirMupac)intelCampos.push('qualificacao_conta','qualificacao_persona','interpretacao','criterio_exclusao','politica_id','motor','liberacao_operacional','evidencia_liberacao');
+ const noEscopo=r=>tipo==='af'||r.baseAprovada&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r));
+ const incluirMupac=rows.some(r=>['MUPAC-1',VERSAO_MUPAC].includes(r.classificacao?.motor)&&noEscopo(r));
+ const incluirLiberacao=rows.some(r=>[r.classificacao?.motor,r.classificacao?.versao].includes(VERSAO_MUPAC)&&noEscopo(r));
+ if(incluirMupac)intelCampos.push('qualificacao_conta','qualificacao_persona','interpretacao','criterio_exclusao','politica_id','motor');
+ if(incluirLiberacao)intelCampos.push('liberacao_operacional','evidencia_liberacao');
  // Preserve byte-for-byte the format of already approved historical exports.
- const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&[PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC].includes(r.classificacao?.versao)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
+ const incluirIntel=tipo==='af'||rows.some(r=>r.baseAprovada&&[PROMPT_QUALIFICACAO_VERSAO,'MUPAC-1',VERSAO_MUPAC].includes(r.classificacao?.versao)&&(tipo!=='producao'||r.aprovacao&&prontoParaProducao(r)));
  const intelHeaders=incluirIntel?intelCampos.map(k=>'IAD_'+k.toUpperCase()):[];
  const extras=tipo==='producao'?[...baseHeaders,...intelHeaders,...msgHeaders,'M1','M2','M3','M4','M5']:[...baseHeaders,...intelHeaders];
  // Não sobrescreve colunas originais, inclusive cabeçalhos reservados.
@@ -236,6 +239,17 @@ export function exportarLote(meta,rows,tipo){
   lines.push([...r.originais,...vals].map(csvCell).join(','));
  }
  return '\ufeff'+lines.join('\r\n')+'\r\n';
+}
+// Rascunhos em arquivo de conferência separado, inclusive pendências; nunca exportar variáveis LH.
+export function exportarRascunhosABC(meta,rows){
+ const selecionados=rows.filter(r=>r.baseAprovada&&elegivel(r));
+ if(!selecionados.length)throw Error('Nenhum público A/B/C selecionado.');
+ const usados=new Set(meta.header.map(normalizeHeader));
+ const extras=['IAD_FINALIDADE','IAD_CLASSE_POTENCIAL','IAD_LIBERACAO_OPERACIONAL','IAD_JUSTIFICATIVA','IAD_PENDENCIAS',...MSG_IDS.flatMap(id=>[id+'_RASCUNHO',id+'_CONDICAO',id+'_ESTADO'])];
+ const nomes=extras.map(n=>{let h=n,i=1;while(usados.has(normalizeHeader(h)))h=n+'_'+(++i);usados.add(normalizeHeader(h));return h;});
+ const linhas=[[...meta.header,...nomes].map(csvCell).join(',')];
+ for(const r of selecionados){const dados=['RASCUNHO - NAO ENVIAR',r.classificacao.classe,liberacaoOperacional(r),r.classificacao.justificativa,r.classificacao.limites||'',...MSG_IDS.flatMap(id=>{const m=r.mensagens?.find(x=>x.id===id);return [m?.texto||'',m?.condicao||'',m?.estado||'pendente'];})];linhas.push([...r.originais,...dados].map(csvCell).join(','));}
+ return '\ufeff'+linhas.join('\r\n')+'\r\n';
 }
 // Amostra de revisão: não concede aprovação nem produz variáveis de envio do LH.
 export function exportarAmostraLote(meta,rows){
