@@ -428,7 +428,7 @@ export function painelOperacional(rows,meta={}){
  const amostra=amostraAprovada(rows,meta.amostra),assinatura=assinaturaAmostra(rows,meta.amostra?.ids);
  const revisar=auditados.filter(r=>r.auditoria.estado==='revisar'),faltam=base.length-completos.length;
  const qualidade=qualidadeGlobal(rows),globalOK=qualidadeRevisada(qualidade,meta.qualidade);
- const proxima=!base.length?'classificar':!amostra?(assinatura?'aprovar_amostra':'gerar_amostra'):faltam?'gerar_restantes':(auditados.length<completos.length||completos.some(r=>!r.interacao&&r.mensagens.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente')))?'auditar':!globalOK?'repeticoes':revisar.length?'corrigir':aprovados.length<aptos.length?'aprovar_mensagens':'exportar';
+ const proxima=!base.length?'classificar':!amostra?(assinatura?'aprovar_amostra':'gerar_amostra'):faltam?'gerar_restantes':(auditados.length<completos.length||completos.some(r=>!r.interacao&&r.mensagens.some(m=>m.id==='MSG-LIKE'&&m.estado==='pendente')))?'auditar':!globalOK?'repeticoes':revisar.length?'corrigir':!aptosLiberados.length&&aptos.length?'liberar':aprovados.length<aptosLiberados.length?'aprovar_mensagens':'exportar';
  return {base:base.length,completos:completos.length,auditados:auditados.length,aptos:aptos.length,aptosLiberados:aptosLiberados.length,aprovados:aprovados.length,revisar:revisar.length,faltam,amostra,proxima,globalOK,qualidade};
 }
 export function leadsParaEtapa(rows,etapa,meta={}){

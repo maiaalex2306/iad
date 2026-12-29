@@ -343,6 +343,9 @@ assert.equal(await p.evaluate(()=>qaLoteChamadas.filter(x=>x.acao==='mensagens_l
 await go('auditoria');
 await lote.getByRole('button',{name:'Auditar mensagens pendentes',exact:true}).click();await lote.getByText('6 de 6 registros gravados; resultados anteriores preservados.',{exact:true}).waitFor();
 const global=lote.getByText(/^Auditoria global ·/);if(!await global.locator('..').evaluate(el=>el.open))await global.click();const motivo=lote.getByLabel('Justificativa de repetição');if(await motivo.count()){await motivo.fill('Exemplos sintéticos revisados para QA');await lote.getByRole('button',{name:'Registrar revisão global',exact:true}).click();await lote.getByText('Revisão global registrada.',{exact:true}).first().waitFor();}
+const liberarQA=async(root)=>{const painel=root.locator('[data-iad-liberacao]');if(!await painel.evaluate(el=>el.open))await painel.locator('summary').click();const checks=painel.locator('input[type=checkbox]');assert.equal(await checks.count(),6);for(const ck of await checks.all())await ck.check();await painel.getByLabel('Evidências e critérios verificados',{exact:true}).fill('QA sintético: identidade, vínculo e critérios verificados na fixture.');await painel.getByRole('button',{name:'Liberar selecionados',exact:true}).click();await painel.getByText(/Liberação comercial · 6 liberados · 0 pendentes/).waitFor();};
+assert.equal(await lote.getByRole('button',{name:'Aprovar mensagens aptas',exact:true}).count(),0);
+await liberarQA(lote);
 await lote.getByRole('button',{name:'Aprovar mensagens aptas',exact:true}).click();await lote.getByText('Materiais aptos aprovados para exportação.',{exact:true}).waitFor();
 await go('producao');await lote.getByRole('heading',{name:'Prévia real dos primeiros 5 leads liberados',exact:true}).waitFor();assert.equal(await lote.getByRole('button',{name:'Baixar planilha final',exact:true}).isEnabled(),false);await lote.getByRole('button',{name:'Aprovar planilha final',exact:true}).click();await lote.getByText('Planilha final conferida e aprovada.',{exact:true}).waitFor();
 const downloadLote=p.waitForEvent('download');await lote.getByRole('button',{name:'Baixar planilha final',exact:true}).click();const finalCsv=await readFile(await (await downloadLote).path(),'utf8');assert.match(finalCsv,/Mensagem específica Ana MSG-05/);assert.match(finalCsv,/nao_aplicavel/);assert.match(finalCsv.split('\r\n')[0],/"M1","M2","M3","M4","M5"$/);
@@ -366,6 +369,9 @@ await go('download');await lote.getByText('qa.csv · 6 linhas · 6 perfis válid
  await uni.getByRole('button',{name:'Aprovar público A/B/C',exact:true}).click();
  await uni.getByRole('button',{name:'Gerar 5 exemplos',exact:true}).click();
  await uni.getByRole('button',{name:'Aprovar amostra e preparar campanha',exact:true}).click();
+ await uni.getByText(/Rascunhos auditados. Valide os requisitos comerciais/).waitFor({timeout:60000});
+ assert.equal(await uni.getByRole('button',{name:'Aprovar campanha e gerar arquivos',exact:true}).count(),0);
+ await liberarQA(uni);
  await uni.getByRole('button',{name:'Aprovar campanha e gerar arquivos',exact:true}).waitFor({timeout:60000});
  const reparos=await p.evaluate(()=>qaUnificadoChamadas.filter(x=>x.reparo.some(p=>p.erros.some(e=>e.startsWith('Auditoria comercial:')))));
  assert.equal(reparos.length,1);assert.deepEqual(reparos[0].reparo.map(x=>x.id),['MSG-03']);assert.equal(reparos[0].preservadas.filter(m=>m.estado==='rascunho').length,5);
