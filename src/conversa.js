@@ -456,7 +456,22 @@
     return escopoRadar()?Object.keys(RADAR_IAD).filter(k=>RADAR_IAD[k].chip).map(k=>({id:k,chip:RADAR_IAD[k].chip})):[];
   }
 
+  function aprendizadoHistorico(){
+    const ctx=Store.contexto(),f=ctx.filtros||{};
+    if(ctx.admin&&(!f.tenant||f.tenant==='todas'))return vazio('Selecione uma empresa específica para comparar seus resultados sem misturar carteiras.');
+    const x=E.aprendizado(Store.dados().oportunidades);
+    const pct=v=>v==null?'não calculável':(100*v).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
+    const linhas=[linha('Ganhos: '+x.ganhos+' · perdas: '+x.perdas+' · desistências: '+x.desistencias+' · taxa de ganho: '+pct(x.taxaGanho),'#/painel')];
+    if(!x.confiavel)linhas.push(linha('Amostra pequena para comparar padrões de decisão. Não há base para probabilidade individual nem para mudar automaticamente a metodologia.'));
+    for(const m of x.motivos.slice(0,6))linhas.push(linha((m.tipo==='perda'?'Perda':'Desistência')+' · '+m.motivo+' · '+m.quantidade+' registro(s)'));
+    for(const d of x.porDimensao.filter(d=>d.nGanhos>=5&&d.nPerdas>=5&&d.diferenca!=null).slice(0,3)){
+      linhas.push(linha(d.nome+' · média nos ganhos '+d.ganho.toFixed(1)+' (n='+d.nGanhos+') · perdas '+d.perdido.toFixed(1)+' (n='+d.nPerdas+')'));
+    }
+    linhas.push(linha('Desfechos e motivos cadastrados, sem filtro temporal. Diferenças são associações descritivas; investigue evidências antes de alterar a estratégia.','#/painel'));
+    return {resumo:'Aprendizado histórico da empresa',linhas,maisEm:'#/painel'};
+  }
   const INTENCOES = [
+    {id:'aprendizado_historico',chip:'Aprendizado de vendas',exemplos:['o que aprendemos com vendas ganhas e perdidas','o que aprendemos com os resultados comerciais'],palavras:['aprendizado historico','aprendizado de vendas','aprendemos com'],responder:aprendizadoHistorico},
     {id:'desempenho',chip:'Desempenho histórico',exemplos:['qual meu desempenho histórico','resumo histórico de vendas'],palavras:['desempenho historico'],responder:desempenhoRegistrado},
     {id:'previsao_mes',chip:'Fechamentos deste mês',exemplos:['quanto posso vender neste mês','previsão de vendas deste mês'],palavras:['previsao mensal','fechamentos deste mes'],responder:function(){return previsao('mes');}},
     {id:'previsao_30',chip:'',exemplos:['quanto posso vender nos próximos 30 dias'],palavras:['previsao 30 dias'],responder:function(){return previsao(30);}},

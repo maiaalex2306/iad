@@ -114,3 +114,22 @@ test('Memória na nuvem usa escopo autenticado, não recebe resposta de IA, vali
  N.__trocarChamar(()=>{active='10000000-0000-0000-0000-000000000002';return Promise.resolve([row]);});
  await assert.rejects(N.memoriaConsulta('listar'),/alterada/);
 });
+
+test('Aprendizado distingue desfechos atuais, legados, desistências e ausência de dados',()=>{
+ const {W,S,C,make}=fixture(),E=W.IADEngine,P=W.IADPlaybook,dim=P.DIMENSOES[0].id;
+ const d=(tipo,extra={})=>({desfecho:{tipo,...extra}});
+ const sample=[d('ganho',{iadFinal:12,dimsFinal:{[dim]:0},coverageFinal:25,diasEmAberto:10,valorFinal:100}),d('ganho',{dimsFinal:{[dim]:4}}),d('perda',{motivoId:'preco',dimsFinal:{[dim]:2}}),d('perdido_concorrente',{motivo:'concorrente'}),d('desistencia',{motivoId:'orcamento'}),d('perdido_inacao'),d('adiado'),{desfecho:''},{desfecho:{tipo:'invalido'}}];
+ const r=E.aprendizado(sample);
+ assert.equal(r.total,7);assert.equal(r.ganhos,2);assert.equal(r.perdas,2);assert.equal(r.desistencias,3);
+ assert.equal(r.taxaGanho,0.5);assert.equal(r.taxaDesistencia,3/7);
+ assert.equal(r.iadGanhos,12);assert.equal(r.iadPerdidos,null);assert.equal(r.coverageGanhos,25);
+ const p=r.porDimensao.find(x=>x.id===dim);
+ assert.equal(p.ganho,2);assert.equal(p.perdido,2);assert.equal(p.nGanhos,2);assert.equal(p.nPerdas,1);
+ assert.equal(r.confiavel,false);assert.equal(E.aprendizado([d('desistencia')]).taxaGanho,null);
+ assert.ok(r.motivos.some(x=>x.tipo==='perda'&&x.motivo==='preco'));
+ assert.ok(r.motivos.some(x=>x.tipo==='desistencia'&&x.motivo==='orcamento'));
+ const a=make('1','Conta A'),b=make('2','Outra','B');
+ S.fecharOportunidade(a.id,{tipo:'perda',motivo:'Preço'});S.fecharOportunidade(b.id,{tipo:'ganho',valorFinal:999999});
+ const ans=JSON.stringify(C.responder('aprendizado_historico'));
+ assert.match(ans,/Ganhos: 0 · perdas: 1/);assert.doesNotMatch(ans,/999999/);
+});

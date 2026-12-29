@@ -1976,21 +1976,21 @@
         '<td class="right">' + (d.diferenca == null ? '—' : (d.diferenca > 0 ? '+' : '') + num(d.diferenca)) + '</td></tr>';
     }).join('');
 
-    const top = a.porDimensao.filter(function (d) { return d.diferenca != null && d.diferenca > 0; })[0];
+    const top = a.porDimensao.filter(function (d) { return d.nGanhos>=5 && d.nPerdas>=5 && d.diferenca != null && d.diferenca > 0; })[0];
 
     return '<div class="sec-titulo"><h2>Ganhos contra perdas</h2><span class="tiny muted">' + a.total + ' negócio(s) encerrado(s)</span></div>' +
       '<div class="grid k4">' +
-        '<div class="kpi"><div class="rot">Taxa de ganho</div><div class="val">' + pct(a.taxaGanho) + '</div><div class="obs">' + a.ganhos + ' ganhos</div></div>' +
-        '<div class="kpi"><div class="rot">Perdas por inação</div><div class="val">' + pct(a.taxaInacao) + '</div><div class="obs">' + a.perdidosInacao + ' clientes não decidiram</div></div>' +
+        '<div class="kpi"><div class="rot">Taxa de ganho</div><div class="val">' + pct(a.taxaGanho) + '</div><div class="obs">' + a.ganhos + ' ganhos · ' + a.perdas + ' perdas (sem desistências)</div></div>' +
+        '<div class="kpi"><div class="rot">Desistências</div><div class="val">' + pct(a.taxaDesistencia) + '</div><div class="obs">' + a.desistencias + ' entre os negócios encerrados</div></div>' +
         '<div class="kpi"><div class="rot">IAD no fechamento</div><div class="val">' + num(a.iadGanhos) + '<span class="small muted"> × ' + num(a.iadPerdidos) + '</span></div><div class="obs">ganhos × perdidos</div></div>' +
         '<div class="kpi"><div class="rot">Coverage no fechamento</div><div class="val">' + (a.coverageGanhos == null ? '—' : Math.round(a.coverageGanhos) + '%') + '<span class="small muted"> × ' + (a.coveragePerdidos == null ? '—' : Math.round(a.coveragePerdidos) + '%') + '</span></div><div class="obs">ganhos × perdidos</div></div>' +
       '</div>' +
       '<div class="card" style="margin-top:12px"><h3>Quais decisões separaram ganho de perda</h3>' +
       (a.confiavel
         ? (top ? '<p class="small">Maior diferença até aqui: <strong>' + esc(top.nome) + '</strong>.</p>' : '')
-        : '<div class="aviso" style="margin-bottom:10px">Amostra pequena (' + a.ganhos + ' ganhos, ' + (a.perdidosConcorrente + a.perdidosInacao) + ' perdas). Leia como indício, não como conclusão — a partir de cerca de cinco de cada lado os números começam a significar algo.</div>') +
+        : '<div class="aviso" style="margin-bottom:10px">Amostra pequena (' + a.ganhos + ' ganhos, ' + a.perdas + ' perdas). Comparação descritiva; não permite concluir causa nem estimar probabilidade individual.</div>') +
       '<div class="tabela-rolagem"><table><thead><tr><th>Decisão</th><th class="right">Ganhos</th><th class="right">Perdidos</th><th class="right">Diferença</th></tr></thead><tbody>' + linhas + '</tbody></table></div>' +
-      '<p class="tiny muted" style="margin-top:8px">Nota média (0 a ' + P.NOTA_MAXIMA + ') de cada dimensão no dia em que o negócio foi encerrado.</p></div>';
+      '<p class="tiny muted" style="margin-top:8px">Nota média (0 a ' + P.NOTA_MAXIMA + ') entre os registros válidos de cada dimensão. Dados ausentes não são zero. Comparação descritiva, não causal.</p></div>';
   }
 
   /* ---------- A TELA DE PRIMEIRA VEZ SÓ VALE NA PRIMEIRA VEZ ----------
