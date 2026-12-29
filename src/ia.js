@@ -1289,8 +1289,19 @@
   /* A leitura de UM negócio. Devolve null quando não deu — e null aqui é
      normal: assistente desligado, rede fora, resposta fora de formato. Nada
      disso é motivo para avisar ninguém, porque nada na tela depende dela. */
+  // Uma fila antiga não pode usar o provedor da empresa selecionada depois.
+  function oportunidadeNoEscopo(op, escopo) {
+    const atual = contextoIA();
+    if (!op || !escopo || !escopo.tenant || op.tenantId !== escopo.tenant ||
+        atual.tenant !== escopo.tenant || atual.assinatura !== escopo.assinatura) return false;
+    const lista = global.IADStore.dados().oportunidades || [];
+    return lista.some(function(o) { return o.id === op.id && o.tenantId === escopo.tenant; });
+  }
+
   function leituraDaOportunidade(op, r, x) {
-    if (!disponivel()) return Promise.resolve(null);
+    const escopo = contextoIA();
+    if (!disponivel() || !oportunidadeNoEscopo(op, escopo) || !r || !r.op || r.op.id !== op.id ||
+        r.op.tenantId !== escopo.tenant) return Promise.resolve(null);
 
     const pedido = pedirAoAssistente({
       tipo: 'orientacao',
@@ -1306,7 +1317,7 @@
     });
 
     return Promise.race([pedido, prazo]).then(function (resp) {
-      if (!resp || resp.erro) return null;
+      if (!oportunidadeNoEscopo(op, escopo) || !resp || resp.erro) return null;
       const leitura = typeof resp.leitura === 'string' ? resp.leitura.trim() : '';
       const texto = function (lista) {
         return (Array.isArray(lista) ? lista : []).slice(0, 3)
@@ -1341,15 +1352,21 @@
        pulando quem já tem leitura do dia — ela roda sozinha e não pode gastar
        o que já foi gasto. */
     const o = opcoes || {};
+    const escopo = contextoIA();
+    const mesmoEscopo = function() {
+      const atual = contextoIA();
+      return !!escopo.tenant && atual.tenant === escopo.tenant && atual.assinatura === escopo.assinatura;
+    };
     const alvo = o.forcar ? (itens || []).slice() : O.semLeituraDeHoje(itens);
-    const pendentes = alvo.slice(0, o.teto || LIMITE_DA_VARREDURA);
+    const pendentes = alvo.filter(function(item) { return oportunidadeNoEscopo(item?.resumo?.op, escopo); })
+      .slice(0, o.teto || LIMITE_DA_VARREDURA);
     if (!pendentes.length) return Promise.resolve(0);
 
     varrendo = true;
     let feitas = 0;
 
     const proximo = function (n) {
-      if (n >= pendentes.length) return Promise.resolve(feitas);
+      if (n >= pendentes.length || !mesmoEscopo() || !disponivel()) return Promise.resolve(feitas);
       /* A varredura de 166 negócios leva minutos, e nesse meio-tempo a sessão
          pode acabar — por ociosidade, ou porque alguém saiu. Daí em diante
          cada leitura é uma chamada que o servidor recusa, um registro gravado
@@ -1363,8 +1380,10 @@
       if (A && A.atual && !A.atual()) return Promise.resolve(feitas);
       const item = pendentes[n];
       const op = item.resumo.op;
+      if (!oportunidadeNoEscopo(op, escopo)) return proximo(n + 1);
       return leituraDaOportunidade(op, item.resumo, O.explicar(item))
         .then(function (leitura) {
+          if (!mesmoEscopo() || !oportunidadeNoEscopo(op, escopo)) return;
           /* Grava TAMBÉM quando não veio nada. Sem isso, um negócio cujo
              retrato o modelo se recusa a ler voltaria para a fila de varredura
              a cada abertura de tela, para sempre, uma chamada por vez. A data
@@ -1388,7 +1407,7 @@
        que mais estiver pendente e não atropela uma repetição em curso. */
     const mandar = function () {
       const S = global.IADSincronia;
-      if (S && S.agendar) S.agendar();
+      if (mesmoEscopo() && S && S.agendar) S.agendar();
     };
 
     return proximo(0).then(function (n) {

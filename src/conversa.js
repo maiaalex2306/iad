@@ -1,6 +1,6 @@
 /* IAD — a conversa com o assistente.
    ------------------------------------------------------------------
-   A regra que sustenta este arquivo: **a IA não responde, ela só entende**.
+   O motor calcula as respostas factuais; a IA interpreta perguntas e, sob solicitação, complementa a orientação de uma oportunidade.
 
    Quem calcula a resposta é o motor, com os dados de verdade. A IA serve para
    mapear "quais minhas tarefas do dia" na intenção `tarefas_hoje`, e nada
@@ -37,6 +37,49 @@
 
   function abertas() {
     return Store.dados().oportunidades.filter(function (o) { return !o.desfecho; });
+  }
+
+  function oportunidadeVisivel(id) {
+    return abertas().find(function (op) { return op.id === id; }) || null;
+  }
+
+  function filaComercial(ops) {
+    return E.fila(ops || abertas(), Store.dados().tarefas || []).itens;
+  }
+
+  function contatoDaFila(i) {
+    const q = i.comQuem || {};
+    const pessoa = q.presente ? q.pessoa : q.porta;
+    return pessoa && pessoa.nome ? ' · contato indicado: ' + pessoa.nome : '';
+  }
+
+  /* A análise aprofundada reaproveita o assistente empresarial existente.
+     Nenhuma chave, novo endpoint, gravação ou execução comercial é necessária. */
+  async function aprofundar(alvoId) {
+    const op = oportunidadeVisivel(alvoId);
+    const IA = global.IADIA, N = global.IADNuvem, O = global.IADOrientacao;
+    const escopo = N?.contextoIA?.();
+    if (!op || !escopo?.tenant || op.tenantId !== escopo.tenant)
+      return { erro: 'Selecione a empresa da oportunidade para utilizar exclusivamente a IA dela.' };
+    const item = filaComercial([op])[0];
+    if (!item) return { erro: 'Oportunidade fora da fila comercial; revise a triagem ou nutrição antes de aprofundar.' };
+    const atual = () => N.contextoIA().assinatura === escopo.assinatura &&
+      !!oportunidadeVisivel(alvoId);
+    if (!IA || !O || typeof IA.leituraDaOportunidade !== 'function')
+      return { erro: 'Análise aprofundada indisponível; as recomendações calculadas continuam disponíveis.' };
+    const orientacao = O.explicar(item);
+    // Uma leitura válida do dia já registrada é preferível a pagar outra chamada.
+    if (orientacao.iaDeHoje && orientacao.ia) {
+      return atual() ? { leitura: orientacao.ia, origem: 'Leitura registrada de hoje', data: orientacao.iaEm } :
+        { erro: 'Contexto alterado durante a consulta.' };
+    }
+    if (!IA.disponivel()) return { erro: 'IA da empresa indisponível. Confira Configuração → Assistente de IA.' };
+    let leitura;
+    try { leitura = await IA.leituraDaOportunidade(op, item.resumo, orientacao); }
+    catch (_) { leitura = null; }
+    if (!atual()) return { erro: 'Contexto alterado durante a análise.' };
+    if (!leitura) return { erro: 'A IA da empresa não devolveu uma análise válida. Confira a configuração, disponibilidade e créditos. Nenhuma outra chave será usada.' };
+    return { leitura: leitura, origem: 'Análise da IA da empresa', data: Store.hoje() };
   }
 
   function tarefasAbertas() {
@@ -106,6 +149,10 @@
   /* Devolve as negociações abertas da empresa citada, e o nome que casou.
      Zero, uma, ou várias — e várias não vira escolha automática: perguntar
      qual é mais barato do que pendurar a resposta no negócio errado. */
+  function contemNome(t, n) {
+    return (' ' + t.replace(/[^a-z0-9]+/g, ' ') + ' ').includes(' ' + n.replace(/[^a-z0-9]+/g, ' ') + ' ');
+  }
+
   function acharAlvo(texto) {
     const t = achatar(texto);
     if (t.length < 3) return null;
@@ -115,7 +162,7 @@
       const conta = Store.conta(op.contaId);
       const nomes = apelidos(op.titulo).concat(conta ? apelidos(conta.nome) : []);
       nomes.forEach(function (n) {
-        if (t.indexOf(n) === -1) return;
+        if (!contemNome(t,n)) return;
         if (!melhor || n.length > melhor.forca) melhor = { forca: n.length, nome: n };
       });
     });
@@ -126,7 +173,7 @@
     const ops = abertas().filter(function (op) {
       const conta = Store.conta(op.contaId);
       const nomes = apelidos(op.titulo).concat(conta ? apelidos(conta.nome) : []);
-      return nomes.indexOf(melhor.nome) !== -1;
+      return nomes.some(function(n) { return n.length === melhor.forca && contemNome(t,n); });
     });
     return { ops: ops, nome: melhor.nome };
   }
@@ -154,6 +201,143 @@
      coisas: são os chips que aparecem na tela e são o que a IA recebe como
      lista fechada de opções. */
   const INTENCOES = [
+    {
+      id: 'ligacoes_hoje', chip: 'Para quem ligar hoje?',
+      exemplos: ['quais contas preciso ligar hoje', 'para quem devo ligar hoje', 'quem devo telefonar'],
+      palavras: ['ligar', 'telefonar', 'ligacoes'],
+      responder: function () {
+        const hoje = Store.hoje(), vistos = new Set(), linhas = [];
+        const dados = Store.dados();
+        const ops = abertas();
+        const fila = filaComercial(ops);
+        const porOp = new Map(fila.map(function(i){return [i.resumo.op.id,i];}));
+        const contatos = new Map((dados.contatos || []).map(function(p){return [p.id,p];}));
+        const contas = new Map((dados.contas || []).map(function(p){return [p.id,p];}));
+        const oportunidades = new Map(ops.map(function(o){return [o.id,o];}));
+        const telefone = function (s) { return /\b(telefone|telefonar|ligacao|ligar|telefonema)\b/.test(achatar(s)); };
+        const comTelefone = function(p) {
+          return !!p && [p.telefoneComercial,p.telefone].some(function(n){
+            return String(n || '').replace(/\D/g,'').length >= 8;
+          });
+        };
+        // Primeiro, obrigações já registradas; inclui tarefa ligada ao contato,
+        // mesmo quando ainda não existe oportunidade. Não presume que seja venda.
+        tarefasAbertas().filter(function(t){
+          return t.vencimento && t.vencimento <= hoje && telefone(t.tipo);
+        }).sort(function(a,b){
+          return (a.vencimento < hoje ? 0 : 1) - (b.vencimento < hoje ? 0 : 1) ||
+            ((porOp.get(b.oportunidadeId)?.pontos || 0) - (porOp.get(a.oportunidadeId)?.pontos || 0)) ||
+            String(a.vencimento).localeCompare(String(b.vencimento));
+        }).forEach(function(t){
+          const op = oportunidades.get(t.oportunidadeId), p = contatos.get(t.contatoId);
+          // Uma referência a negócio encerrado/inacessível não vira nova prospecção.
+          if (t.oportunidadeId && !op) return;
+          const conta = contas.get(op?.contaId || p?.contaId);
+          if (!conta || conta.tenantId !== t.tenantId) return;
+          const chave = conta.id;
+          if (vistos.has(chave)) return;
+          vistos.add(chave);
+          linhas.push(linha(conta.nome+' · Ligação registrada: '+t.titulo+
+            (p && p.tenantId === t.tenantId ? ' · com '+p.nome : '')+
+            (t.vencimento < hoje ? ' · vencida em '+data(t.vencimento) : ' · hoje')+
+            (op?.nutricao ? ' · confira o compromisso e a nutrição antes de ligar' : ''),
+            op ? '#/op/'+op.id : '#/tarefas'));
+        });
+        // Depois, recomendações baseadas na fila comercial. Telefone é uma
+        // alternativa quando o próximo passo pede conversa e o canal previsto
+        // não está disponível ou há preferência explícita por telefonema.
+        fila.forEach(function(i){
+          const op = i.resumo.op, conta = contas.get(op.contaId);
+          if (!conta || conta.tenantId !== op.tenantId || vistos.has(conta.id) ||
+              i.aguardando || op.nutricao ||
+              ['trava','avanco','resgate'].indexOf(i.tipo) === -1) return;
+          const q=i.comQuem || {}, p=q.presente ? q.pessoa : q.porta;
+          const visivel = p && contatos.get(p.id);
+          if (!visivel || visivel.tenantId !== op.tenantId ||
+              visivel.sentimento === 'resistente' || !comTelefone(visivel)) return;
+          const preferido = String(visivel.canalPreferido || '').trim();
+          if (preferido && !telefone(preferido)) return;
+          if (!telefone(preferido) && i.canal?.alcancavel === true && !telefone(i.canal.rotulo || i.canal.id)) return;
+          vistos.add(conta.id);
+          linhas.push(linha(conta.nome+' · Ligação sugerida: '+i.motivo+
+            ' · com '+visivel.nome+' · objetivo: '+i.acao+
+            ' · confirme a conveniência do canal.', '#/op/'+op.id));
+        });
+        if (!linhas.length) return { resumo: 'Não identifiquei ligações registradas para hoje ou sugestões justificadas.',
+          linhas: [linha('Consulte a agenda e as demais ações prioritárias; não presumo que todo contato deva ser por telefone.', '#/hoje')], maisEm: '#/hoje' };
+        return { resumo: linhas.length + ' conta(s) com ligação registrada ou sugerida',
+          linhas: linhas.slice(0,10), maisEm: '#/hoje' };
+      }
+    },
+    {
+      id: 'acelerar', comAlvo: true, chip: '',
+      exemplos: ['como acelerar', 'o que devo fazer para acelerar', 'como avançar no negócio', 'como fechar essa oportunidade'],
+      palavras: ['acelerar', 'avancar', 'fechamento', 'aceleracao'],
+      responder: function (op) {
+        const r = E.resumo(op), destino = '#/op/' + op.id;
+        const fila = filaComercial([op]), item = fila[0];
+        const linhas = [];
+        if (!item) {
+          linhas.push(linha('Não há ação prioritária na fila desta negociação. Revise o estado de nutrição ou triagem antes de abordar.', destino));
+        } else {
+          linhas.push(linha('Por quê: ' + item.motivo, destino));
+          linhas.push(linha('Próxima ação: ' + item.acao + contatoDaFila(item), destino));
+          if (item.canal && item.canal.alcancavel === true && !item.aguardando)
+            linhas.push(linha('Canal indicado pelo motor: ' + item.canal.rotulo, destino));
+        }
+        linhas.push(linha('Evidências: IAD ' + r.iad + '/' + P.IAD_MAXIMO + ' · ' +
+          r.evidenceAge + ' dia(s) sem evidência · cobertura do grupo comprador ' + r.coverage.percentual + '%', destino));
+        if (!r.coverage.temEconomicBuyer) linhas.push(linha('Decisor econômico ainda não mapeado: confirme quem aprova e procure uma apresentação quando for apropriado.', destino));
+        if (item && !item.aguardando) E.lacunas(op).slice(0,3).forEach(function (l) {
+          linhas.push(linha('Validar: ' + l.titulo + ' — ' + l.falta, destino));
+        });
+        return { resumo: 'Plano de avanço — ' + nomeDaConta(op) + ' · ' + op.titulo,
+          linhas: linhas, maisEm: destino };
+      }
+    },
+    {
+      id: 'relacionamentos', chip: 'Relacionamentos a fortalecer',
+      exemplos: ['quais relacionamentos preciso fortalecer', 'quais relacionamentos estão esfriando', 'com quem preciso me aproximar'],
+      palavras: ['relacionamentos', 'fortalecer', 'esfriando', 'aproximar'],
+      responder: function () {
+        const itens = filaComercial().filter(function (i) {
+          const r = i.resumo;
+          return !i.aguardando && (!r.coverage.temEconomicBuyer || r.coverage.mapeados <= 1 || r.evidenceAge > 14);
+        });
+        const vistos = new Set();
+        const lista = itens.filter(function(i) {
+          const id = i.resumo.op.contaId || i.resumo.op.id;
+          if (vistos.has(id)) return false;
+          vistos.add(id); return true;
+        });
+        if (!lista.length) return vazio('Não identifiquei lacunas prioritárias de relacionamento nas negociações abertas avaliadas.');
+        return { resumo: lista.length + ' conta(s) com lacunas de relacionamento nas negociações abertas',
+          linhas: lista.slice(0,8).map(function(i) {
+            const r=i.resumo, cob=r.coverage;
+            const motivos=[];
+            if (!cob.temEconomicBuyer) motivos.push('decisor econômico não mapeado');
+            if (cob.mapeados <= 1) motivos.push('até um participante mapeado');
+            if (r.evidenceAge > 14) motivos.push(r.evidenceAge+' dias sem evidência');
+            return linha(nomeDaConta(r.op)+' · '+motivos.join('; ')+' · Próximo passo: '+i.acao+contatoDaFila(i), '#/op/'+r.op.id);
+          }), maisEm:'#/pipeline' };
+      }
+    },
+    {
+      id: 'fechamentos', chip: 'Oportunidades para fechar',
+      exemplos: ['quais oportunidades podem virar vendas', 'quais oportunidades posso fechar', 'quais negocios posso fechar'],
+      palavras: ['vendas', 'fechamentos', 'conquistar'],
+      responder: function () {
+        const rs = abertas().filter(function(o){return !o.nutricao;}).map(E.resumo)
+          .sort(function(a,b){return b.iad-a.iad || a.evidenceAge-b.evidenceAge || b.coverage.percentual-a.coverage.percentual;});
+        if (!rs.length) return vazio('Não há negociações abertas fora de nutrição para avaliar.');
+        return { resumo: 'Oportunidades por maturidade registrada — não é probabilidade de venda',
+          linhas: rs.slice(0,8).map(function(r){
+            return daOportunidade(r, 'IAD '+r.iad+'/'+P.IAD_MAXIMO+' · '+r.classe.rotulo+
+              ' · '+r.evidenceAge+' dias sem evidência · cobertura '+r.coverage.percentual+'%'+
+              (r.coverage.temEconomicBuyer?'':' · decisor econômico não mapeado'));
+          }), maisEm:'#/pipeline' };
+      }
+    },
     {
       id: 'tarefas_hoje',
       chip: 'Minhas tarefas de hoje',
@@ -616,6 +800,11 @@
     if (t.length < 3) return null;
 
     const alvo = acharAlvo(texto);
+    const querAvancar = /\b(acelerar|avancar|destravar|fechar)\b/.test(t);
+    if (alvo && querAvancar) return { id: 'acelerar', alvo: alvo };
+    if (!alvo && /\b(ligar|telefonar|ligacoes)\b/.test(t) && /\b(hoje|quem|quais)\b/.test(t) && !/\b(na|no|da|do)\b/.test(t)) return { id: 'ligacoes_hoje', alvo: null };
+    if (!alvo && /\b(oportunidades|negocios)\b/.test(t) && /\b(vendas|fechar|conquistar)\b/.test(t) && /\b(quais|quantas)\b/.test(t)) return { id: 'fechamentos', alvo: null };
+    if (!alvo && /\brelacionamentos\b/.test(t) && /\b(fortalecer|esfriando|aproximar)\b/.test(t)) return { id: 'relacionamentos', alvo: null };
     if (alvo) {
       /* Citou a empresa e mais nada ("e a Pif Paf?"): a pergunta é como ela
          está, que é o que se quer saber quando se diz só o nome. */
@@ -636,7 +825,7 @@
     const citado = nomeNaoAchado(texto);
     if (citado) return { id: id, semAlvo: true, citado: citado };
     if (!ultimo) return { id: id, semAlvo: true };
-    const op = Store.oportunidade(ultimo);
+    const op = oportunidadeVisivel(ultimo);
     if (!op || op.desfecho) return { id: id, semAlvo: true };
     return { id: id, alvo: { ops: [op], nome: nomeDaConta(op) } };
   }
@@ -671,8 +860,10 @@
       const alvo = (citado && acharAlvo(citado)) || acharAlvo(texto);
       if (alvo) return { id: id, alvo: alvo };
 
+      const nomeExplicito = citado || nomeNaoAchado(texto);
+      if (nomeExplicito) return { id: id, semAlvo: true, citado: nomeExplicito };
       if (ultimo) {
-        const op = Store.oportunidade(ultimo);
+        const op = oportunidadeVisivel(ultimo);
         if (op && !op.desfecho) return { id: id, alvo: { ops: [op], nome: nomeDaConta(op) } };
       }
       return { id: id, semAlvo: true, citado: citado };
@@ -698,7 +889,7 @@
 
     if (!i.comAlvo) return Object.assign({ id: i.id, chip: i.chip }, i.responder());
 
-    const op = alvoId ? Store.oportunidade(alvoId) : null;
+    const op = alvoId ? oportunidadeVisivel(alvoId) : null;
     if (!op) {
       return {
         id: i.id, chip: i.chip, precisa: true,
@@ -713,6 +904,8 @@
      escolha entre as negociações abertas dela. */
   function responderAoAlvo(id, alvo) {
     if (!alvo || !alvo.ops.length) return responder(id, null);
+    alvo = { nome: alvo.nome, ops: alvo.ops.map(function(op){return oportunidadeVisivel(op.id);}).filter(Boolean) };
+    if (!alvo.ops.length) return responder(id, null);
     if (alvo.ops.length > 1) {
       return Object.assign({ id: id, chip: '', escolher: true }, precisaEscolher(alvo));
     }
@@ -725,6 +918,7 @@
     entenderAqui: entenderAqui,
     responder: responder,
     responderAoAlvo: responderAoAlvo,
+    aprofundar: aprofundar,
     acharAlvo: acharAlvo,
     exemploComNome: exemploComNome,
     porId: porId,
