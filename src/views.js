@@ -1271,6 +1271,7 @@
 
   /* ---------------- Painel executivo ---------------- */
   let filtroPeriodo = 'todos';
+  let filtroPipelinePainel = 'todos';
   let filtroSegmento = 'todos';
 
   /* ================= OS FUNIS, no topo do Painel =================
@@ -1620,8 +1621,13 @@
   }
 
   function painel() {
-    const est = Store.dados();
-    if (!est.oportunidades.length) return boasVindas();
+    const original = Store.dados(), M=global.IADMultiPipeline;
+    const pipelines=M?.ready()?M.listar().filter(p=>p.ativo):[];
+    const selecionado=pipelines.find(p=>p.id===filtroPipelinePainel);
+    if(!selecionado)filtroPipelinePainel='todos';
+    const est=selecionado?{...original,oportunidades:original.oportunidades.filter(o=>o.tenantId===selecionado.tenant_id&&(o.pipelineId===selecionado.id||selecionado.padrao&&!o.pipelineId))}:original;
+    const filtroMP=pipelines.length>1?'<label class="campo"><span>Pipeline comercial</span><select onchange="App.filtrarPipelinePainel(this.value)"><option value="todos">Todos os pipelines</option>'+pipelines.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===filtroPipelinePainel?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':'';
+    if (!est.oportunidades.length) return filtroMP+boasVindas();
 
     const G = global.IADGraficos;
     const abertas = est.oportunidades.filter(function (o) { return !o.desfecho; });
@@ -1688,7 +1694,7 @@
       '</div>';
 
     if (!resumos.length) {
-      return '<h1>Painel de decisão</h1>' + blocoDosFunis(est) + filtros +
+      return '<h1>Painel de decisão</h1>' + filtroMP + blocoDosFunis(est) + filtros +
         '<div class="card"><div class="vazio">Nenhuma oportunidade aberta neste recorte.</div></div>';
     }
 
@@ -1727,7 +1733,7 @@
          do painel (período e segmento) continuam valendo só para o que vem
          depois — misturar os dois conjuntos faria um recortar o outro sem
          ninguém entender por quê. */
-      blocoDosFunis(est) +
+      filtroMP + blocoDosFunis(est) +
       filtros +
 
       '<div class="grid k4">' +
@@ -8994,6 +9000,7 @@
     painelDaAbaCockpit: painelDaAbaCockpit,
     conteudoDetalheCockpit: conteudoDetalheCockpit,
     definirBuscaCadastro: function (b) { buscaCadastro = b; },
+    definirPipelinePainel: function(f) { filtroPipelinePainel=f; },
     definirPeriodo: function (f) { filtroPeriodo = f; },
     definirSegmento: function (f) { filtroSegmento = f; }
   };

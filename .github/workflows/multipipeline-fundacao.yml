@@ -41,3 +41,14 @@ jobs:
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_oportunidades.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_gestao.sql
           psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_gestao.sql
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/multipipeline-browser.mjs

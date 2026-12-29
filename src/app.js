@@ -672,7 +672,7 @@
       return global.IADMultiPipeline.ensure();
     }).then(mudou=>{
       pintarMultipipeline();
-      if(mudou&&(location.hash==='#/pipeline'||location.hash.startsWith('#/op/')))render();
+      if(mudou&&(location.hash==='#/pipeline'||location.hash==='#/painel'||location.hash.startsWith('#/op/')))render();
     }).catch(e=>{
       for(const id of ['iad-multipipeline-root','iad-multipipeline-config']){const root=document.getElementById(id);if(root)root.textContent='Catálogo indisponível: '+e.message;}
     }).finally(()=>{cargaMultipipeline=null;});
@@ -3395,6 +3395,7 @@
         render();
       });
     },
+    filtrarPipelinePainel: function (pipeline) { V.definirPipelinePainel(pipeline); render(); },
     filtrarPeriodo: function (periodo) { V.definirPeriodo(periodo); render(); },
     filtrarSegmento: function (segmento) { V.definirSegmento(segmento); render(); },
 
