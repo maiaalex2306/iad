@@ -449,3 +449,17 @@ test('classificação parcial de 965/966 não bloqueia 479 A/B/C nem inclui regi
  assert.equal(estadoCentralUnificada([rows[965]],meta).proxima,'classificar');assert.equal(estadoCentralUnificada([rows[600]],meta).proxima,'sem_publico');
  const recuperado={...rows[965],classificacao:{classe:'B',origem:'humana',justificativa:'Nova evidência de teste'}};assert.equal(estadoCentralUnificada([...aprovadas.slice(0,-1),recuperado],meta).proxima,'publico');assert.equal(estadoCentralUnificada([...aprovadas.slice(0,-1),recuperado],meta).m.base,479);
 });
+
+
+test('editorial individual: recupera M3–M5 sem ecoar ID, mantém identidade e checkpoints',async()=>{
+ const {schemaTextosEditoriaisIndividuais,PROMPT_EDITORIAL_INDIVIDUAL,conciliarTextosEditoriaisIndividuais,prepararReparoEditorial,conciliarReparoEditorial}=await import('../src/estrategia-core.mjs');
+ const lead={id:'918',nome:'Ana Teste',primeiro_nome:'Ana',empresa:'Empresa QA',cargo:'Diretora',interacao:''};
+ const textos={'MSG-CONECTA':'Ana,\\n\\nSerá um prazer trocar experiências sobre gestão industrial.','MSG-01':'Ana,\\n\\nObrigada pela conexão!\\n\\nComo vocês medem os custos?','MSG-02':'Ana,\\n\\nMedir perdas pode orientar melhorias.\\n\\nComo acompanham esse processo?','MSG-03':'Ana,\\n\\nPerdas recorrentes podem afetar a margem.\\n\\nComo avaliam esse impacto?','MSG-04':'Ana,\\n\\nIntegrar indicadores pode facilitar decisões.\\n\\nFaz sentido avaliar essa abordagem?','MSG-05':'Ana,\\n\\nPodemos conversar sobre os indicadores de custo?'};
+ const parcial=conciliarReparoEditorial({itens:[{id:lead.id,textos:Object.fromEntries(Object.entries(textos).slice(0,3))}]},lead);const ids=['MSG-03','MSG-04','MSG-05'];assert.deepEqual(parcial.gerar,ids);
+ const schema=schemaTextosEditoriaisIndividuais(ids);assert.deepEqual(schema.required,['textos']);assert.deepEqual(schema.properties.textos.required,ids);assert.equal(schema.additionalProperties,false);assert.equal(schema.properties.textos.additionalProperties,false);assert.ok(!JSON.stringify(schema).includes('918'));assert.match(PROMPT_EDITORIAL_INDIVIDUAL,/devolva exclusivamente \\{textos:/);assert.doesNotMatch(PROMPT_EDITORIAL_INDIVIDUAL,/devolva exclusivamente \\{itens:/);
+ const retorno={textos:Object.fromEntries(ids.map(id=>[id,textos[id]]))};const ok=conciliarTextosEditoriaisIndividuais(retorno,lead,parcial.mensagens,ids);assert.ok(ok.formatoValido);assert.deepEqual(ok.gerar,[]);assert.deepEqual(ok.mensagens.filter(m=>['MSG-CONECTA','MSG-01','MSG-02'].includes(m.id)),parcial.mensagens.filter(m=>['MSG-CONECTA','MSG-01','MSG-02'].includes(m.id)));
+ for(const raw of [{itens:[]},{itens:[{id:'999',textos}]},{id:'999',textos:retorno.textos},null,{textos:[]}]){const z=conciliarTextosEditoriaisIndividuais(raw,lead,parcial.mensagens,ids);assert.equal(z.formatoValido,false);assert.deepEqual(z.gerar,ids);}
+ const wrong=conciliarTextosEditoriaisIndividuais({textos:{...retorno.textos,'MSG-03':textos['MSG-03'].replace('Ana,','Bia,')}},lead,parcial.mensagens,ids);assert.deepEqual(wrong.gerar,['MSG-03']);
+ const extra=conciliarTextosEditoriaisIndividuais({textos:{...retorno.textos,'MSG-01':'Não alterar'}},lead,parcial.mensagens,ids);assert.equal(extra.mensagens.find(m=>m.id==='MSG-01').texto,textos['MSG-01']);
+ const um=conciliarTextosEditoriaisIndividuais(retorno,lead,parcial.mensagens,['MSG-03']);assert.deepEqual(um.gerar,['MSG-04','MSG-05']);
+});

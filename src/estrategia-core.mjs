@@ -1867,6 +1867,11 @@ export function problemasReparoEditorial(raw,ids){
  return ids.flatMap(id=>{const p=Array.isArray(raw)?raw.find(x=>x?.id===id):null,erros=Array.isArray(p?.erros)?p.erros.filter(e=>typeof e==='string'&&(permitidos.has(e)||e==='Excede '+LIMITES_MENSAGENS_LINKEDIN[id]+' caracteres'||/^(Auditoria comercial|Texto anterior|Diversidade contextual): /.test(e)&&e.length<=750)).slice(0,8):[];return erros.length?[{id,erros}]:[];});
 }
 export const schemaTextosEditoriais=ids=>schemaObj({itens:listaLote(schemaObj({id:schemaStr,textos:schemaObj(Object.fromEntries(ids.map(id=>[id,schemaStr])))}))});
+// Protocolo 3 é individual: o servidor já conhece a identidade autorizada.
+// O modelo não precisa ecoar ID nem preencher uma lista de tamanho variável.
+export const PROMPT_EDITORIAL_INDIVIDUAL=PROMPT_EDITORIAL_COMPACTO.replace('devolva exclusivamente {itens:[{id,textos:{...}}]}','devolva exclusivamente {textos:{...}}')+
+ ' CONTRATO INDIVIDUAL FINAL: retorne um único objeto JSON com a propriedade textos, contendo somente as chaves canônicas indicadas em gerar. Não devolva itens, id, lead, array, explicação ou condição. A identidade e o vínculo da requisição serão associados pelo programa. Use exclusivamente o primeiro_nome e os dados do lead desta entrada.';
+export const schemaTextosEditoriaisIndividuais=ids=>schemaObj({textos:schemaObj(Object.fromEntries(ids.map(id=>[id,schemaStr])))});
 function mensagemEditorial(l,id,texto){
  const semLike=id==='MSG-LIKE'&&!String(l.interacao||'').trim();
  return {id,texto:semLike?'':normalizarTextoEditorial(l,texto),estado:semLike?'nao_aplicavel':String(texto||'').trim()?'rascunho':'pendente',condicao:semLike?'Não há interação real confirmada; não utilizar.':CONDICOES_MENSAGENS[id]};
@@ -1894,6 +1899,15 @@ export function conciliarReparoEditorial(raw,l,anteriores=[]){
  return {mensagens,problemas,gerar:problemas.map(p=>p.id)};
 }
 
+// Só aceita o objeto individual. Nunca reconcilia um ID divergente ou uma lista ambígua.
+// Campos extras não podem alterar mensagens já preservadas nem campos não solicitados.
+export function conciliarTextosEditoriaisIndividuais(raw,l,anteriores=[],solicitados=[]){
+ const t=raw?.textos;
+ const formatoValido=!!(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Object.keys(raw).length===1&&t&&typeof t==='object'&&!Array.isArray(t));
+ const textos=formatoValido?Object.fromEntries(solicitados.filter(id=>MSG_IDS.includes(id)&&Object.hasOwn(t,id)&&typeof t[id]==='string').map(id=>[id,t[id]])):null;
+ const reconciliado=conciliarReparoEditorial(formatoValido?{itens:[{id:l.id,textos}]}:null,l,anteriores);
+ return {...reconciliado,formatoValido};
+}
 // Ficha de trabalho compartilhada: dados declarados, não nova pesquisa nem autorização.
 export const FICHA_MESTRE_V=1;
 const fmTexto=(v,n)=>typeof v==='string'&&v.length<=n?v.trim():null;
