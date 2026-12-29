@@ -1897,6 +1897,7 @@ export function conciliarReparoEditorial(raw,l,anteriores=[]){
 // Ficha de trabalho compartilhada: dados declarados, não nova pesquisa nem autorização.
 export const FICHA_MESTRE_V=1;
 const fmTexto=(v,n)=>typeof v==='string'&&v.length<=n?v.trim():null;
+/** @param {any} x @param {{tenant_id:string,briefing_id:string,campanha_id:string,revisao:number}|null} [escopo] */
 export function normalizarFichaMestre(x,escopo=null){
  if(!x||x.versao!==FICHA_MESTRE_V||!x.escopo||!x.conta||!x.profissional||!x.decisao)return null;
  const e=x.escopo,tenant_id=fmTexto(e.tenant_id,120),briefing_id=fmTexto(e.briefing_id,120),campanha_id=fmTexto(e.campanha_id,80),revisao=Number(e.revisao);
