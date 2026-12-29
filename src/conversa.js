@@ -53,6 +53,35 @@
     return pessoa && pessoa.nome ? ' · contato indicado: ' + pessoa.nome : '';
   }
 
+  /* A análise aprofundada reaproveita o assistente empresarial existente.
+     Nenhuma chave, novo endpoint, gravação ou execução comercial é necessária. */
+  async function aprofundar(alvoId) {
+    const op = oportunidadeVisivel(alvoId);
+    const IA = global.IADIA, N = global.IADNuvem, O = global.IADOrientacao;
+    const escopo = N?.contextoIA?.();
+    if (!op || !escopo?.tenant || op.tenantId !== escopo.tenant)
+      return { erro: 'Selecione a empresa da oportunidade para utilizar exclusivamente a IA dela.' };
+    const item = filaComercial([op])[0];
+    if (!item) return { erro: 'Oportunidade fora da fila comercial; revise a triagem ou nutrição antes de aprofundar.' };
+    const atual = () => N.contextoIA().assinatura === escopo.assinatura &&
+      !!oportunidadeVisivel(alvoId);
+    if (!IA || !O || typeof IA.leituraDaOportunidade !== 'function')
+      return { erro: 'Análise aprofundada indisponível; as recomendações calculadas continuam disponíveis.' };
+    const orientacao = O.explicar(item);
+    // Uma leitura válida do dia já registrada é preferível a pagar outra chamada.
+    if (orientacao.iaDeHoje && orientacao.ia) {
+      return atual() ? { leitura: orientacao.ia, origem: 'Leitura registrada de hoje', data: orientacao.iaEm } :
+        { erro: 'Contexto alterado durante a consulta.' };
+    }
+    if (!IA.disponivel()) return { erro: 'IA da empresa indisponível. Confira Configuração → Assistente de IA.' };
+    let leitura;
+    try { leitura = await IA.leituraDaOportunidade(op, item.resumo, orientacao); }
+    catch (_) { leitura = null; }
+    if (!atual()) return { erro: 'Contexto alterado durante a análise.' };
+    if (!leitura) return { erro: 'A IA da empresa não devolveu uma análise válida. Confira a configuração, disponibilidade e créditos. Nenhuma outra chave será usada.' };
+    return { leitura: leitura, origem: 'Análise da IA da empresa', data: Store.hoje() };
+  }
+
   function tarefasAbertas() {
     return (Store.dados().tarefas || []).filter(function (t) { return t.status === 'aberta'; });
   }
@@ -846,6 +875,7 @@
     entenderAqui: entenderAqui,
     responder: responder,
     responderAoAlvo: responderAoAlvo,
+    aprofundar: aprofundar,
     acharAlvo: acharAlvo,
     exemploComNome: exemploComNome,
     porId: porId,
