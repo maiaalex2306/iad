@@ -80,3 +80,37 @@ test('Radar da conversa reutiliza módulo real e respeita escopo, compromissos e
  assert.ok(late.erro);setRole('gestor');W.IAD_RI_ENABLED=false;
  assert.ok((await C.consultarRadar('pistas',load)).erro);
 });
+
+test('Consultas compostas combinam ferramentas autorizadas e identificam partes não resolvidas',async()=>{
+ const {C,make,calls}=fixture();
+ const v=make('1','Valeo'),hidden=make('2','OUTRA_EMPRESA','B');
+ const r=await C.consultarCombinado('O que é MEDDPICC?; Quais contas preciso ligar hoje?',v.id);
+ assert.match(r.resumo,/2 de 2/);assert.match(JSON.stringify(r),/MEDDPICC/);
+ assert.doesNotMatch(JSON.stringify(r),/OUTRA_EMPRESA/);
+ assert.equal(calls.length,0);
+ const parcial=await C.consultarCombinado('O que é MEDDPICC?; Zorglub xyz abc',v.id);
+ assert.match(parcial.resumo,/1 de 2/);assert.match(JSON.stringify(parcial),/Não foi possível resolver/);
+ assert.ok((await C.consultarCombinado('a;b;c;d;e')).erro);
+ assert.equal(await C.consultarCombinado('uma pergunta'),null);
+ const contexto=await C.consultarCombinado('Como acelerar a Valeo?; E agora?','');
+ assert.match(contexto.resumo,/2 de 2/);assert.equal(contexto.alvo,v.id);
+});
+test('Memória na nuvem usa escopo autenticado, não recebe resposta de IA, valida confirmação',async()=>{
+ const tenant='10000000-0000-0000-0000-000000000001',uid='20000000-0000-0000-0000-000000000001',id='30000000-0000-0000-0000-000000000001';
+ let active=tenant,calls=[],data={};
+ const storage={getItem:k=>data[k]||null,setItem:(k,v)=>data[k]=v,removeItem:k=>delete data[k]};
+ const W={IADConfig:{supabase:{url:'https://example.invalid',chave:'sb_publishable_test'}},IADStore:{contexto:()=>({usuario:{id:uid,papel:'gestor'},tenantId:active,filtros:{tenant:'todas',usuario:'todos'}})}};
+ storage.setItem('iad-crm:nuvem-sessao:v1',JSON.stringify({user:{id:uid},access_token:'synthetic'}));
+ vm.runInContext(fs.readFileSync('src/nuvem.js','utf8'),vm.createContext({window:W,localStorage:storage,URLSearchParams}));
+ const N=W.IADNuvem,row={id,tenant_id:tenant,dono_id:uid,pergunta:'Consulta A'};
+ N.__trocarChamar((path,opts)=>{calls.push({path,opts});return Promise.resolve([row]);});
+ await N.memoriaConsulta('listar');assert.match(calls[0].path,/limit=30/);
+ await N.memoriaConsulta('salvar',{pergunta:'Consulta A',resposta:'não guardar'});
+ assert.equal(calls[1].opts.corpo.pergunta,'Consulta A');assert.equal(calls[1].opts.corpo.resposta,undefined);
+ await N.memoriaConsulta('remover',{id});assert.equal(calls[2].opts.metodo,'DELETE');
+ await assert.rejects(N.memoriaConsulta('remover',{id:'invalid'}));assert.equal(calls.length,3);
+ N.__trocarChamar(()=>Promise.resolve([{...row,tenant_id:'OUTRA'}]));
+ await assert.rejects(N.memoriaConsulta('listar'),/fora do escopo/);
+ N.__trocarChamar(()=>{active='10000000-0000-0000-0000-000000000002';return Promise.resolve([row]);});
+ await assert.rejects(N.memoriaConsulta('listar'),/alterada/);
+});

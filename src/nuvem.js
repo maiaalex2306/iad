@@ -863,6 +863,39 @@
     const tenant=typeof t==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)?t:null;
     return {tenant,assinatura:JSON.stringify([u?.id||null,s?.user?.id||null,ctx.admin,ctx.tenantId,f.tenant,f.usuario,config().url])};
   }
+  function memoriaEscopo(){
+    const ctx=Store.contexto(),u=ctx.usuario,c=contextoIA();
+    if(!u||!c.tenant||!conectado())return null;
+    return {tenant:c.tenant,usuario:u.id,assinatura:JSON.stringify([c.assinatura,u.papel])};
+  }
+  function memoriaConsulta(acao,dados){
+    const e=memoriaEscopo(),d=dados||{};
+    if(!e)return Promise.reject(Error('Selecione uma empresa específica com sessão autenticada.'));
+    const conferir=()=>{if(memoriaEscopo()?.assinatura!==e.assinatura)throw Error('Sessão ou empresa alterada.');};
+    const base='/rest/v1/iad_consultas_salvas',filtro='tenant_id=eq.'+encodeURIComponent(e.tenant)+'&dono_id=eq.'+encodeURIComponent(e.usuario);
+    const cols='id,tenant_id,dono_id,pergunta,criado_em';
+    const op={autenticado:true,conferirEscopo:conferir};
+    let caminho;
+    if(acao==='listar'){
+      caminho=base+'?'+filtro+'&select='+cols+'&order=criado_em.desc,id.desc&limit=30';
+    }else if(acao==='salvar'){
+      const pergunta=String(d.pergunta||'').trim();
+      if(!pergunta||pergunta.length>1000)return Promise.reject(Error('A consulta deve ter de 1 a 1.000 caracteres.'));
+      caminho=base+'?select='+cols;
+      Object.assign(op,{metodo:'POST',corpo:{tenant_id:e.tenant,pergunta},cabecalhos:{Prefer:'return=representation'}});
+    }else if(acao==='remover'){
+      if(typeof d.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.id))return Promise.reject(Error('Consulta inválida.'));
+      caminho=base+'?'+filtro+'&id=eq.'+encodeURIComponent(d.id)+'&select='+cols;
+      Object.assign(op,{metodo:'DELETE',cabecalhos:{Prefer:'return=representation'}});
+    }else return Promise.reject(Error('Operação de memória não reconhecida.'));
+    conferir();
+    return Promise.resolve(chamar(caminho,op)).then(r=>{
+      conferir();
+      if(!Array.isArray(r)||r.some(x=>x?.tenant_id!==e.tenant||x?.dono_id!==e.usuario||typeof x.pergunta!=='string'||typeof x.id!=='string'))throw Error('Resposta de memória fora do escopo esperado.');
+      if(acao!=='listar'&&r.length!==1)throw Error('O servidor não confirmou a operação.');
+      return r;
+    });
+  }
   function chamarFuncao(nome, corpo) {
     const pedido=corpo||{};
     if(nome!=='assistente'||pedido.tipo==='teste_empresa')return chamar('/functions/v1/'+nome,{metodo:'POST',corpo:pedido});
@@ -2956,7 +2989,7 @@
     }
   }
   global.IADNuvem = {
-    contextoIA, estrategiaDados, estrategiaIA, estrategiaArquivo, estrategiaStatusIA, estrategiaIndicadores,
+    contextoIA, memoriaEscopo, memoriaConsulta, estrategiaDados, estrategiaIA, estrategiaArquivo, estrategiaStatusIA, estrategiaIndicadores,
     reconciliarEntregasLH, reservarImportacaoLH, concluirImportacaoLH,
     config, salvarConfig, configurada, conectado, mandaNoAcesso, estado, sessao,
     cadastrar, entrar, sair, renovar, precisaRenovar, eu, meuPerfil, salvarPerfil, criarMinhaEmpresa,

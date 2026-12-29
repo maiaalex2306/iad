@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'src/conversa.js'
+      - 'src/nuvem.js'
+      - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
+      - 'tests/iad-memoria-rls.sql'
       - 'src/app.js'
       - 'src/store.js'
       - 'src/engine.js'
@@ -12,6 +15,9 @@ on:
   push:
     branches: ['claude/decisoes-estagios-vendas-eckjo0']
     paths:
+      - 'src/nuvem.js'
+      - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
+      - 'tests/iad-memoria-rls.sql'
       - 'src/conversa.js'
       - 'src/app.js'
       - 'tests/iad-conhecimento.test.cjs'
@@ -28,3 +34,20 @@ jobs:
           node-version: '22'
       - run: node --check src/conversa.js && node --check src/app.js
       - run: node --test tests/iad-conhecimento.test.cjs
+  memoria-rls:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: iad-test-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker cp nuvem/migrations/20261229_iad_consultas_salvas.sql ${{ job.services.postgres.id }}:/tmp/iad-consultas-salvas.sql
+          docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 < tests/iad-memoria-rls.sql
