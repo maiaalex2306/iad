@@ -10979,6 +10979,8 @@
     const sugestoes = C.INTENCOES.filter(function (i) { return i.chip; }).map(function (i) {
       return '<button type="button" class="btn ghost mini" data-intencao="' +
         U.esc(i.id) + '">' + U.esc(i.chip) + '</button>';
+    }).join('') + (C.opcoesRadar?.() || []).map(function(i){
+      return '<button type="button" class="btn ghost mini" data-radar-iad="'+U.esc(i.id)+'">'+U.esc(i.chip)+'</button>';
     }).join('');
 
     const exemplo = C.exemploComNome();
@@ -11118,6 +11120,15 @@
       mostrar(r.id);
     }
 
+    function lerRadar(id,pedido){
+      area.textContent='Consultando os registros da inteligência comercial…';
+      const endereco=new URL('src/ri/opportunity-radar.mjs',document.baseURI).href;
+      C.consultarRadar(id,()=>import(endereco)).then(function(r){
+        if(!valido()||pedido!==sequencia)return;
+        if(r?.erro){area.textContent=r.erro;return;}
+        pintar(r);
+      }).catch(function(){if(valido()&&pedido===sequencia)area.textContent='Não foi possível consultar o radar.';});
+    }
     function perguntar() {
       const texto = String(campo.value || '').trim();
       if (!texto) { campo.focus(); return; }
@@ -11128,6 +11139,8 @@
          a rede, e aí sim a tela avisa que está esperando. */
       const definicao = C.conhecimento?.(texto);
       if (definicao) { pintar(definicao); return; }
+      const radar=C.intencaoRadar?.(texto);
+      if(radar){lerRadar(radar,pedido);return;}
       const aqui = C.entenderAqui(texto, ultimo);
       if (aqui) { responderA(aqui); return; }
       pensando();
@@ -11147,6 +11160,8 @@
         return;
       }
 
+      const radar = ev.target.closest('[data-radar-iad]');
+      if(radar){if(registrarPergunta(radar.textContent.trim())){campo.value='';lerRadar(radar.getAttribute('data-radar-iad'),++sequencia);}return;}
       const consultar = ev.target.closest('[data-consultar-estrategia]');
       if (consultar) {
         if (consultar.disabled) return;
