@@ -16,7 +16,7 @@ function fixture(){
    S.criarOportunidade({id:'o'+id,contaId:a.id,titulo:'Projeto '+name,tenantId:tenant,etapa:'Proposta',valor,fechamentoPrevisto:S.hoje()});
    return S.oportunidade('o'+id);
  }
- return {S,C,make,calls,setRole:r=>role=r,setScope:s=>scope=s,setReply:r=>reply=r,setDuring:f=>during=f};
+ return {W,S,C,make,calls,setRole:r=>role=r,setScope:s=>scope=s,setReply:r=>reply=r,setDuring:f=>during=f};
 }
 test('Base universal: 30 disciplinas, 14 metodologias, 28 indicadores sem chamada de IA',()=>{
  const {C,calls}=fixture();
@@ -56,4 +56,27 @@ test('Consulta estratégica: somente gestor e oportunidade literalmente identifi
  setReply({revisao:4,conteudo:{texto:'Resposta'}});setDuring(async()=>setScope({tenant:'B',assinatura:'B:user'}));
  assert.ok((await C.consultarEstrategia('Qual estratégia?')).erro);assert.equal(calls.length,4);
  assert.doesNotMatch(JSON.stringify(calls),/OUTRA_EMPRESA/);
+});
+
+test('Radar da conversa reutiliza módulo real e respeita escopo, compromissos e feature flag',async()=>{
+ const {S,C,make,calls,setRole,W}=fixture();
+ W.IAD_RI_ENABLED=true;
+ const v=make('1','Valeo'),espera=make('2','Espera'),hidden=make('3','OUTRA_EMPRESA','B');
+ const conta=S.criarConta({id:'semnegocio',nome:'Conta sem negócio',tenantId:'A'});
+ const contato=S.criarContato({id:'p-futuro',nome:'Contato futuro',contaId:conta.id,tenantId:'A'});
+ S.criarTarefa({id:'t-futuro',titulo:'Retorno futuro',tipo:'Telefonema',contatoId:contato.id,vencimento:S.daquiADias(7),tenantId:'A'});
+ S.definirCompromisso(espera.id,{texto:'Aguardar cliente',data:S.daquiADias(8),dono:'cliente'});
+ const load=()=>import('../src/ri/opportunity-radar.mjs');
+ assert.equal(C.intencaoRadar('Quais pistas comerciais temos?'),'pistas');
+ assert.equal(C.intencaoRadar('Quais hipóteses de cross-sell?'),'crossSell');
+ assert.equal(C.intencaoRadar('O que é upsell?'),'');
+ assert.equal(C.intencaoRadar('Quais pistas comerciais na Valeo?'),'');
+ const r=await C.consultarRadar('forgotten',load);
+ assert.match(JSON.stringify(r),/Valeo/);
+ assert.doesNotMatch(JSON.stringify(r),/Conta sem negócio|Espera|OUTRA_EMPRESA/);
+ assert.equal(calls.length,0);
+ setRole('usuario');assert.ok((await C.consultarRadar('pistas',load)).erro);setRole('gestor');
+ const late=await C.consultarRadar('pistas',async()=>{setRole('usuario');return load();});
+ assert.ok(late.erro);setRole('gestor');W.IAD_RI_ENABLED=false;
+ assert.ok((await C.consultarRadar('pistas',load)).erro);
 });
