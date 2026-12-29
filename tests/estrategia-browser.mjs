@@ -616,8 +616,8 @@ console.log('PASS: pesquisa pública simulada, seis propostas com valor, cache, 
  await alvo.locator('textarea').fill('Abertura válida; garantia sem fonte; fechamento válido.');
  await alvo.getByRole('button',{name:'Auditar e corrigir material',exact:true}).click();
  await p.getByText('Auditoria: apto · 1 correções seletivas · 0 pendências.',{exact:true}).waitFor();
- const depois=await p.evaluate(id=>({original:db.acoes.find(x=>x.id===id),novo:db.acoes.find(x=>x.anterior_id===id),chamadas:qaAuditorias}),matAntes.id);
- assert.equal(depois.original.conteudo.texto,matAntes.conteudo.texto);assert.equal(depois.novo.conteudo.texto,'Abertura válida; hipótese a investigar; fechamento válido.');assert.equal(depois.novo.estado,'rascunho');assert.equal(depois.chamadas,1);
+ const depois=await p.evaluate(id=>({original:db.acoes.find(x=>x.id===id),novo:db.acoes.find(x=>x.conteudo?.auditoria_origem_id===id),chamadas:qaAuditorias}),matAntes.id);
+ assert.equal(depois.original.conteudo.texto,matAntes.conteudo.texto);assert.equal(depois.novo.conteudo.texto,'Abertura válida; hipótese a investigar; fechamento válido.');assert.equal(depois.novo.estado,'rascunho');assert.equal(depois.novo.anterior_id,null);assert.equal(depois.chamadas,1);
  console.log('PASS: auditoria seletiva persistida em nova versão, original preservado, sem aprovação automática (provedor simulado).');
 
  await p.getByLabel('Canal / material',{exact:true}).selectOption('linkedin');
