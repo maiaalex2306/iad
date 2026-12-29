@@ -91,6 +91,7 @@ try{
  await area.getByText('lote-qa.csv · 1 linhas · 1 perfis válidos · 0 duplicados · 0 inválidos',{exact:true}).waitFor({timeout:45000});
  assert.equal(await area.locator('.es-central-passos li').count(),7);
  assert.equal(await button('Conferir e classificar').isEnabled(),false);
+ const escopoQA=await p.evaluate(async()=>{const {importarLote,entradaLead}=await import('/src/estrategia-lote-core.mjs');const x=importarLote('profile_url;nome;empresa;cargo;C01_PERSONA;C02_PERSONA;ERP_MAPA_STATUS_EVIDENCIA\nhttps://www.linkedin.com/in/qa-escopo/;Ana QA;Indústria QA;Gestora;Hipótese C01;Hipótese C02;ERP geral','C02');const l=entradaLead(x.leads[0],'classificar_lote',x.header);return {atual:l.dados_profissional.includes('Hipótese C02'),outra:l.dados_profissional.includes('Hipótese C01'),geral:l.dados_conta.includes('ERP geral'),original:x.leads[0].originais[4]==='Hipótese C01'};});assert.deepEqual(escopoQA,{atual:true,outra:false,geral:true,original:true});pass('leitura de evidencias restrita a campanha ativa no navegador real');
  const blocked=await direct(p,'/functions/v1/estrategia-ia','POST',{tipo:'estrategia',acao:'classificar_lote',briefing_id:approved.data[0].id,revisao:rev,leads:[]});assert.equal(blocked.status,403);
  p.on('dialog',d=>d.accept());await area.getByText('Arquivo de origem, cópias e diagnóstico',{exact:true}).click();
  stage='copia_compartilhada';await area.getByText('Cópias compartilhadas na empresa',{exact:true}).click();

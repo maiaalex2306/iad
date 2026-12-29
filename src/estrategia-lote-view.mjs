@@ -30,7 +30,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
  const lerLinhas=async (escopo,m)=>{const lista=[];if(m?.campaign){let from=0;while(true){alive();const rs=await pageOf(db,escopo,m.campaign,from,100);if(!rs.length)break;lista.push(...rs);from=rs.at(-1).linha+1;}}return lista;};
  let bases=[];
  const registrar=(evento,detalhe='',extra={})=>{try{logEvento(evento,detalhe,{...extra,revisao:briefing.revisao,campanha:campanhaId});}catch{}};
- const load=async()=>{meta=await metaOf(db,scope);rows=await lerLinhas(scope,meta);
+ const load=async()=>{meta=await metaOf(db,scope);rows=(await lerLinhas(scope,meta)).map(r=>({...r,campanhaId}));
   bases=!somenteImportacao&&!meta?.campaign?(await listarMetasLote(db,scope)).filter(x=>x.scope.ownerFilter!==scope.ownerFilter&&x.meta.campanhaId===campanhaId&&(x.meta.segmento===segmento||(permitirLegado&&x.meta.segmento==null&&Number(x.meta.revisao)===Number(briefing.revisao)))):[];
  };
  const recuperarBase=async origem=>{
@@ -225,7 +225,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
    if(bases.length){const recuperacao=e('section','','es-block');recuperacao.append(e('h4','Bases importadas anteriormente'),e('p','Recupere os dados originais sem apagar os resultados do briefing anterior.'));for(const origem of bases){recuperacao.append(b('Recuperar '+origem.meta.arquivo+' · '+(origem.meta.total-origem.meta.invalidos-origem.meta.duplicados)+' perfis · '+(origem.scope.ownerFilter===baseScope.ownerFilter?'base original':'briefing '+String(origem.meta.briefingId).slice(0,12))+' · revisão '+origem.meta.revisao,()=>executar(async()=>{if(meta?.campaign)throw Error('Já existe um lote ativo.');if(!confirm('Recuperar os dados originais para este briefing, sem modificar o lote anterior?'))return;await recuperarBase(origem);})))}root.append(recuperacao);}
    const fi=help(e('input'),'Importar CSV de leads','Arquivo legitimamente obtido, até 64 MiB e 10.000 linhas. Preserva colunas e deduplica perfis.');fi.type='file';fi.accept='.csv,text/csv';fi.setAttribute('aria-label','Importar CSV de leads');fi.addEventListener('change',()=>{const f=fi.files?.[0];if(!f)return;executar(async()=>{
     registrar('Importação CSV iniciada','Tamanho em bytes: '+f.size);
-    const x=importarLote(await lerCsv(f));alive();if(meta?.campaign)throw Error('Já existe lote para este contexto.');
+    const x=importarLote(await lerCsv(f),campanhaId);alive();if(meta?.campaign)throw Error('Já existe lote para este contexto.');
     registrar('CSV interpretado',x.total+' linhas · '+x.leads.length+' válidos · '+x.duplicados+' duplicados · '+x.invalidos+' inválidos');
     if(!x.leads.length)throw Error('Nenhum perfil válido no arquivo. Motivos: '+[...new Set(x.problemas.map(p=>p.motivo))].join(', '));
     const novo={campanhaId,segmento,briefingId:briefing.id,revisao:briefing.revisao,arquivo:f.name,header:x.header,total:x.total,invalidos:x.invalidos,duplicados:x.duplicados,problemas:x.problemas};
