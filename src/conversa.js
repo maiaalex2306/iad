@@ -1,6 +1,6 @@
 /* IAD — a conversa com o assistente.
    ------------------------------------------------------------------
-   A regra que sustenta este arquivo: **a IA não responde, ela só entende**.
+   O motor calcula as respostas factuais; a IA interpreta perguntas e, sob solicitação, complementa a orientação de uma oportunidade.
 
    Quem calcula a resposta é o motor, com os dados de verdade. A IA serve para
    mapear "quais minhas tarefas do dia" na intenção `tarefas_hoje`, e nada
@@ -207,23 +207,66 @@
       palavras: ['ligar', 'telefonar', 'ligacoes'],
       responder: function () {
         const hoje = Store.hoje(), vistos = new Set(), linhas = [];
+        const dados = Store.dados();
+        const ops = abertas();
+        const fila = filaComercial(ops);
+        const porOp = new Map(fila.map(function(i){return [i.resumo.op.id,i];}));
+        const contatos = new Map((dados.contatos || []).map(function(p){return [p.id,p];}));
+        const contas = new Map((dados.contas || []).map(function(p){return [p.id,p];}));
+        const oportunidades = new Map(ops.map(function(o){return [o.id,o];}));
         const telefone = function (s) { return /\b(telefone|telefonar|ligacao|ligar|telefonema)\b/.test(achatar(s)); };
-        filaComercial().forEach(function (i) {
-          const op = i.resumo.op;
-          if (vistos.has(op.contaId || op.id)) return;
-          const marcada = (i.tarefas || []).find(function (t) {
-            return t.vencimento && t.vencimento <= hoje && telefone(t.tipo);
+        const comTelefone = function(p) {
+          return !!p && [p.telefoneComercial,p.telefone].some(function(n){
+            return String(n || '').replace(/\D/g,'').length >= 8;
           });
-          const recomendada = !i.aguardando && telefone(i.canal && (i.canal.rotulo || i.canal.id)) &&
-            i.canal.alcancavel === true;
-          if (!marcada && !recomendada) return;
-          vistos.add(op.contaId || op.id);
-          linhas.push(linha(nomeDaConta(op) + ' · ' + (marcada ? 'Ligação registrada: ' + marcada.titulo :
-            i.motivo + ' — ' + i.acao) + contatoDaFila(i), '#/op/' + op.id));
+        };
+        // Primeiro, obrigações já registradas; inclui tarefa ligada ao contato,
+        // mesmo quando ainda não existe oportunidade. Não presume que seja venda.
+        tarefasAbertas().filter(function(t){
+          return t.vencimento && t.vencimento <= hoje && telefone(t.tipo);
+        }).sort(function(a,b){
+          return (a.vencimento < hoje ? 0 : 1) - (b.vencimento < hoje ? 0 : 1) ||
+            ((porOp.get(b.oportunidadeId)?.pontos || 0) - (porOp.get(a.oportunidadeId)?.pontos || 0)) ||
+            String(a.vencimento).localeCompare(String(b.vencimento));
+        }).forEach(function(t){
+          const op = oportunidades.get(t.oportunidadeId), p = contatos.get(t.contatoId);
+          // Uma referência a negócio encerrado/inacessível não vira nova prospecção.
+          if (t.oportunidadeId && !op) return;
+          const conta = contas.get(op?.contaId || p?.contaId);
+          if (!conta || conta.tenantId !== t.tenantId) return;
+          const chave = conta.id;
+          if (vistos.has(chave)) return;
+          vistos.add(chave);
+          linhas.push(linha(conta.nome+' · Ligação registrada: '+t.titulo+
+            (p && p.tenantId === t.tenantId ? ' · com '+p.nome : '')+
+            (t.vencimento < hoje ? ' · vencida em '+data(t.vencimento) : ' · hoje')+
+            (op?.nutricao ? ' · confira o compromisso e a nutrição antes de ligar' : ''),
+            op ? '#/op/'+op.id : '#/tarefas'));
         });
-        if (!linhas.length) return { resumo: 'Não identifiquei ligações prioritárias ou marcadas nas negociações abertas.',
+        // Depois, recomendações baseadas na fila comercial. Telefone é uma
+        // alternativa quando o próximo passo pede conversa e o canal previsto
+        // não está disponível ou há preferência explícita por telefonema.
+        fila.forEach(function(i){
+          const op = i.resumo.op, conta = contas.get(op.contaId);
+          if (!conta || conta.tenantId !== op.tenantId || vistos.has(conta.id) ||
+              i.aguardando || op.nutricao ||
+              ['trava','avanco','resgate'].indexOf(i.tipo) === -1) return;
+          const q=i.comQuem || {}, p=q.presente ? q.pessoa : q.porta;
+          const visivel = p && contatos.get(p.id);
+          if (!visivel || visivel.tenantId !== op.tenantId ||
+              visivel.sentimento === 'resistente' || !comTelefone(visivel)) return;
+          const preferido = String(visivel.canalPreferido || '').trim();
+          if (preferido && !telefone(preferido)) return;
+          if (!telefone(preferido) && i.canal?.alcancavel === true && !telefone(i.canal.rotulo || i.canal.id)) return;
+          vistos.add(conta.id);
+          linhas.push(linha(conta.nome+' · Ligação sugerida: '+i.motivo+
+            ' · com '+visivel.nome+' · objetivo: '+i.acao+
+            ' · confirme a conveniência do canal.', '#/op/'+op.id));
+        });
+        if (!linhas.length) return { resumo: 'Não identifiquei ligações registradas para hoje ou sugestões justificadas.',
           linhas: [linha('Consulte a agenda e as demais ações prioritárias; não presumo que todo contato deva ser por telefone.', '#/hoje')], maisEm: '#/hoje' };
-        return { resumo: linhas.length + ' conta(s) com ligação indicada ou registrada', linhas: linhas.slice(0,10), maisEm: '#/hoje' };
+        return { resumo: linhas.length + ' conta(s) com ligação registrada ou sugerida',
+          linhas: linhas.slice(0,10), maisEm: '#/hoje' };
       }
     },
     {
