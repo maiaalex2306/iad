@@ -200,7 +200,108 @@
      Cada uma sabe responder sozinha, com o motor. Os exemplos servem a duas
      coisas: são os chips que aparecem na tela e são o que a IA recebe como
      lista fechada de opções. */
+  function dataValida(v) {
+    const d=String(v||'').slice(0,10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'))&&
+      new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d?d:'';
+  }
+  function soma(lista,valor) {
+    return lista.reduce(function(s,o){const v=valor(o);return s+(typeof v==='number'&&Number.isFinite(v)&&v>=0?v:0);},0);
+  }
+  // Planejamento por data cadastrada, não previsão estatística de ganho.
+  function previsao(periodo) {
+    const hoje=Store.hoje(),d=new Date(hoje+'T12:00:00Z');
+    const inicio=periodo==='mes'?hoje.slice(0,7)+'-01':hoje;
+    const fim=periodo==='mes'?new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).toISOString().slice(0,10):
+      new Date(d.getTime()+(Number(periodo)-1)*86400000).toISOString().slice(0,10);
+    const ops=abertas().filter(function(o){return !o.nutricao;});
+    const previstas=ops.filter(function(o){const p=dataValida(o.fechamentoPrevisto);return p&&p>=hoje&&p<=fim;});
+    const vencidas=ops.filter(function(o){const p=dataValida(o.fechamentoPrevisto);return p&&p<hoje;});
+    const semData=ops.filter(function(o){return !dataValida(o.fechamentoPrevisto);});
+    const ganhas=Store.dados().oportunidades.filter(function(o){
+      const p=dataValida(o.desfecho?.data);return o.desfecho?.tipo==='ganho'&&p&&p>=inicio&&p<=hoje&&p<=fim;
+    });
+    const semValor=previstas.filter(function(o){return typeof o.valor!=='number'||!Number.isFinite(o.valor)||o.valor<=0;}).length;
+    const linhas=[
+      linha('Pipeline com fechamento previsto: '+previstas.length+' negócio(s) · '+moeda(soma(previstas,function(o){return o.valor;}))+' · não é receita garantida.','#/pipeline'),
+      linha('Ganhos registrados no período até hoje: '+ganhas.length+' · '+moeda(soma(ganhas,function(o){return o.desfecho.valorFinal??o.valor;})),'#/painel'),
+      linha('Excluídos da previsão: '+vencidas.length+' com data vencida, '+semData.length+' sem data válida; nutrição excluída.','#/pipeline')
+    ];
+    if(semValor)linhas.push(linha(semValor+' negócio(s) previstos sem valor positivo confirmado.','#/pipeline'));
+    previstas.map(function(o){return E.resumo(o);}).sort(function(a,b){return b.iad-a.iad||a.evidenceAge-b.evidenceAge;}).slice(0,5).forEach(function(r){
+      linhas.push(daOportunidade(r,moeda(r.op.valor)+' · previsto '+data(r.op.fechamentoPrevisto)+' · IAD '+r.iad+'/'+P.IAD_MAXIMO+(r.coverage.temEconomicBuyer?'':' · decisor não mapeado')));
+    });
+    linhas.push(linha('Não há probabilidade calibrada nesta consulta. Valide aprovação, evidências e data antes de assumir a meta.','#/painel'));
+    return {resumo:'Planejamento de fechamento · '+data(inicio)+' a '+data(fim),linhas:linhas,maisEm:'#/painel'};
+  }
+  function pessoasVisiveis(op) {
+    const ids=new Set(op.stakeholders||[]);
+    return (Store.dados().contatos||[]).filter(function(p){return ids.has(p.id)&&p.tenantId===op.tenantId&&p.contaId===op.contaId;});
+  }
+  function decisorDaConta(op) {
+    const pessoas=pessoasVisiveis(op),destino='#/op/'+op.id;
+    const ds=pessoas.filter(function(p){return p.papel==='Decisor econômico';});
+    const linhas=ds.map(function(p){return linha(p.nome+(p.cargo?' · '+p.cargo:'')+' · decisor econômico cadastrado. Confirme autoridade e processo de aprovação.',destino);});
+    if(!ds.length){
+      linhas.push(linha('Decisor econômico não mapeado entre os contatos visíveis. Não presuma que o interlocutor técnico aprove o investimento.',destino));
+      const ponte=pessoas.find(function(p){return p.papel==='Champion / Mobilizer'&&p.sentimento!=='resistente';})||pessoas.find(function(p){return p.sentimento==='favoravel'||p.sentimento==='neutro';});
+      if(ponte)linhas.push(linha('Possível caminho: '+ponte.nome+' · peça orientação sobre quem aprova e uma apresentação se houver abertura.',destino));
+    }
+    return {resumo:'Decisão econômica · '+nomeDaConta(op),linhas:linhas,maisEm:destino};
+  }
+  function relacaoDaConta(op) {
+    const destino='#/op/'+op.id,item=filaComercial([op])[0],linhas=[];
+    if(op.nutricao||item?.aguardando)linhas.push(linha('Respeite a nutrição ou o compromisso de espera. Prepare informação relevante sem antecipar contato.',destino));
+    else {
+      pessoasVisiveis(op).slice(0,8).forEach(function(p){
+        const passo=p.sentimento==='resistente'?'Entenda a objeção antes de oferecer solução.':p.sentimento==='nao_acessado'?'Construa uma apresentação genuína, sem presumir abertura.':'Confirme o que importa para essa pessoa e cumpra os compromissos.';
+        linhas.push(linha(p.nome+(p.papel?' · '+p.papel:'')+' · '+passo,destino));
+      });
+      if(!linhas.length)linhas.push(linha('Nenhum participante visível mapeado. Identifique o primeiro interlocutor por uma via autorizada.',destino));
+      if(item)linhas.push(linha('Próximo passo comercial: '+item.acao,destino));
+    }
+    linhas.push(linha('Registre respostas, preferências e compromissos; frequência de contato não comprova confiança.',destino));
+    return {resumo:'Desenvolvimento de relacionamento · '+nomeDaConta(op),linhas:linhas,maisEm:destino};
+  }
+  function perdasRegistradas() {
+    const lista=Store.dados().oportunidades.filter(function(o){return o.desfecho?.tipo==='perda';});
+    if(!lista.length)return vazio('Não há oportunidades perdidas registradas na carteira visível.');
+    const motivos=new Map();
+    lista.forEach(function(o){const d=o.desfecho,m=String(d.motivoRotulo||d.motivo||'Motivo não registrado').trim()||'Motivo não registrado';motivos.set(m,(motivos.get(m)||0)+1);});
+    const linhas=[...motivos].sort(function(a,b){return b[1]-a[1];}).slice(0,8).map(function(x){return linha(x[0]+' · '+x[1]+' perda(s) registrada(s)','#/painel');});
+    linhas.push(linha('Motivos cadastrados não comprovam causalidade. Revise evidências e decisões antes de mudar a estratégia.','#/painel'));
+    return {resumo:'Motivos registrados de '+lista.length+' perda(s)',linhas:linhas,maisEm:'#/painel'};
+  }
+  function compromissosAtrasados() {
+    const hoje=Store.hoje(),linhas=[];
+    tarefasAbertas().filter(function(t){return dataValida(t.vencimento)&&t.vencimento<hoje;}).forEach(function(t){
+      const o=oportunidadeVisivel(t.oportunidadeId);
+      linhas.push(linha('Tarefa vencida: '+t.titulo+' · '+data(t.vencimento)+(o?' · '+nomeDaConta(o):''),o?'#/op/'+o.id:'#/tarefas'));
+    });
+    abertas().forEach(function(o){const x=E.compromisso(o);if(x?.vencido&&x.dono!=='cliente')linhas.push(linha('Compromisso próprio com cliente: '+x.texto+' · '+data(x.data)+' · '+nomeDaConta(o),'#/op/'+o.id));});
+    return linhas.length?{resumo:linhas.length+' registro(s) de compromissos próprios vencidos',linhas:linhas.slice(0,12),maisEm:'#/hoje'}:vazio('Não encontrei compromissos próprios ou tarefas vencidas na carteira visível.');
+  }
+  function visitasHoje() {
+    const hoje=Store.hoje(),d=Store.dados(),pessoas=new Map((d.contatos||[]).map(function(p){return [p.id,p];})),contas=new Map((d.contas||[]).map(function(a){return [a.id,a];})),linhas=[];
+    tarefasAbertas().filter(function(t){return achatar(t.tipo)==='visita'&&dataValida(t.vencimento)&&t.vencimento<=hoje;}).forEach(function(t){
+      const o=oportunidadeVisivel(t.oportunidadeId),p=pessoas.get(t.contatoId);
+      if(t.oportunidadeId&&!o)return;
+      const a=contas.get(o?.contaId||p?.contaId);
+      if(!a||a.tenantId!==t.tenantId)return;
+      linhas.push(linha(a.nome+' · '+t.titulo+' · '+data(t.vencimento)+(t.hora?' às '+t.hora:'')+' · confirme a agenda antes de se deslocar.',o?'#/op/'+o.id:'#/tarefas'));
+    });
+    return linhas.length?{resumo:linhas.length+' visita(s) registrada(s) para hoje ou em atraso',linhas:linhas.slice(0,10),maisEm:'#/tarefas'}:vazio('Não encontrei visitas registradas para hoje ou vencidas. Não presumo disponibilidade do cliente.');
+  }
+
   const INTENCOES = [
+    {id:'previsao_mes',chip:'Fechamentos deste mês',exemplos:['quanto posso vender neste mês','previsão de vendas deste mês'],palavras:['previsao mensal','fechamentos deste mes'],responder:function(){return previsao('mes');}},
+    {id:'previsao_30',chip:'',exemplos:['quanto posso vender nos próximos 30 dias'],palavras:['previsao 30 dias'],responder:function(){return previsao(30);}},
+    {id:'previsao_90',chip:'',exemplos:['quanto posso fechar nos próximos 90 dias'],palavras:['previsao 90 dias'],responder:function(){return previsao(90);}},
+    {id:'compromissos_atrasados',chip:'Compromissos em atraso',exemplos:['quais compromissos não cumpri','quais compromissos estão atrasados'],palavras:['compromissos atrasados'],responder:compromissosAtrasados},
+    {id:'visitas_hoje',chip:'',exemplos:['quais contas posso visitar hoje','quais clientes devo visitar hoje'],palavras:['visitar hoje','visitas hoje'],responder:visitasHoje},
+    {id:'motivos_perda',chip:'',exemplos:['por que estamos perdendo negócios','por que perdemos negócios'],palavras:['motivos de perda','perdemos negocios'],responder:perdasRegistradas},
+    {id:'decisor_da_conta',comAlvo:true,chip:'',exemplos:['quem é o decisor da','quem decide na','quem aprova na'],palavras:['quem decide','quem aprova','quem e o decisor'],responder:decisorDaConta},
+    {id:'relacionamento_da_conta',comAlvo:true,chip:'',exemplos:['como fortalecer o relacionamento na','com quem me aproximar na'],palavras:['fortalecer o relacionamento','desenvolver relacionamento'],responder:relacaoDaConta},
     {
       id: 'ligacoes_hoje', chip: 'Para quem ligar hoje?',
       exemplos: ['quais contas preciso ligar hoje', 'para quem devo ligar hoje', 'quem devo telefonar'],
@@ -287,8 +388,8 @@
         }
         linhas.push(linha('Evidências: IAD ' + r.iad + '/' + P.IAD_MAXIMO + ' · ' +
           r.evidenceAge + ' dia(s) sem evidência · cobertura do grupo comprador ' + r.coverage.percentual + '%', destino));
-        if (!r.coverage.temEconomicBuyer) linhas.push(linha('Decisor econômico ainda não mapeado: confirme quem aprova e procure uma apresentação quando for apropriado.', destino));
-        if (item && !item.aguardando) E.lacunas(op).slice(0,3).forEach(function (l) {
+        if (!r.coverage.temEconomicBuyer && !op.nutricao && item && !item.aguardando) linhas.push(linha('Decisor econômico ainda não mapeado: confirme quem aprova e procure uma apresentação quando for apropriado.', destino));
+        if (item && !op.nutricao && !item.aguardando) E.lacunas(op).slice(0,3).forEach(function (l) {
           linhas.push(linha('Validar: ' + l.titulo + ' — ' + l.falta, destino));
         });
         return { resumo: 'Plano de avanço — ' + nomeDaConta(op) + ' · ' + op.titulo,
@@ -800,6 +901,25 @@
     if (t.length < 3) return null;
 
     const alvo = acharAlvo(texto);
+    if(!alvo&&/\b(vender|vendas|fechar|fechamentos|previsao|forecast|receita)\b/.test(t)){
+      if(/\b90 dias\b/.test(t))return {id:'previsao_90',alvo:null};
+      if(/\b30 dias\b/.test(t))return {id:'previsao_30',alvo:null};
+      if(/\b(neste|deste|este|no|do) mes\b/.test(t))return {id:'previsao_mes',alvo:null};
+    }
+    if(!alvo&&/\b(visitar|visitas|visita)\b/.test(t)&&/\b(hoje|quem|quais)\b/.test(t))return {id:'visitas_hoje',alvo:null};
+    if(!alvo&&/\bcompromissos?\b/.test(t)&&/\b(atrasados?|vencidos?|nao cumpri|nao cumpridos)\b/.test(t))return {id:'compromissos_atrasados',alvo:null};
+    if(!alvo&&/\b(perdendo|perdemos|perdidas|perdas)\b/.test(t)&&/\b(por que|porque|motivos|razoes)\b/.test(t))return {id:'motivos_perda',alvo:null};
+    if(!alvo&&/\bo que devo fazer hoje para vender mais\b/.test(t))return {id:'foco',alvo:null};
+    const contextual=/\b(quem decide|quem aprova|quem e o decisor)\b/.test(t)?'decisor_da_conta':
+      /\b(fortalecer|desenvolver|melhorar|construir)\b/.test(t)&&/\brelacionamento\b/.test(t)?'relacionamento_da_conta':
+      /^(e agora|e depois|qual o proximo passo|o que faco agora)[?!. ]*$/.test(t)&&ultimo?'acelerar':'';
+    if(contextual){
+      if(alvo)return {id:contextual,alvo:alvo};
+      const citado=nomeNaoAchado(texto);
+      if(citado)return {id:contextual,semAlvo:true,citado:citado};
+      const op=oportunidadeVisivel(ultimo);
+      return op?{id:contextual,alvo:{ops:[op],nome:nomeDaConta(op)}}:{id:contextual,semAlvo:true};
+    }
     const querAvancar = /\b(acelerar|avancar|destravar|fechar)\b/.test(t);
     if (alvo && querAvancar) return { id: 'acelerar', alvo: alvo };
     if (!alvo && /\b(ligar|telefonar|ligacoes)\b/.test(t) && /\b(hoje|quem|quais)\b/.test(t) && !/\b(na|no|da|do)\b/.test(t)) return { id: 'ligacoes_hoje', alvo: null };
@@ -857,10 +977,10 @@
       /* O nome vem da IA, a empresa vem da carteira. Ela pode ter lido
          "Pif Paf" na frase; quem decide se isso é uma conta é daqui. */
       const citado = String(r.campos.empresa || '').trim();
-      const alvo = (citado && acharAlvo(citado)) || acharAlvo(texto);
+      const alvo = acharAlvo(texto); // Nome proposto pela IA não substitui a pergunta original.
       if (alvo) return { id: id, alvo: alvo };
 
-      const nomeExplicito = citado || nomeNaoAchado(texto);
+      const nomeExplicito = (citado && contemNome(achatar(texto),achatar(citado)) ? citado : '') || nomeNaoAchado(texto);
       if (nomeExplicito) return { id: id, semAlvo: true, citado: nomeExplicito };
       if (ultimo) {
         const op = oportunidadeVisivel(ultimo);
