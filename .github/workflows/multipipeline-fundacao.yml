@@ -2,10 +2,10 @@ name: MultiPipeline — fundação isolada
 on:
   push:
     branches: ['feat/multipipeline-fundacao-20261229']
-    paths: ['src/multipipeline-core.mjs','tests/multipipeline-core.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+    paths: ['src/multipipeline-core.mjs','src/multipipeline-view.mjs','tests/multipipeline-core.test.mjs','tests/multipipeline-view.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
   pull_request:
     branches: ['claude/decisoes-estagios-vendas-eckjo0']
-    paths: ['src/multipipeline-core.mjs','tests/multipipeline-core.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+    paths: ['src/multipipeline-core.mjs','src/multipipeline-view.mjs','tests/multipipeline-core.test.mjs','tests/multipipeline-view.test.mjs','nuvem/**/20261229_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
 jobs:
   tests:
     runs-on: ubuntu-latest
@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/multipipeline-core.test.mjs
+      - run: node --test tests/multipipeline-core.test.mjs tests/multipipeline-view.test.mjs
       - name: SQL in disposable PostgreSQL
         env:
           PGPASSWORD: disposable_ci
