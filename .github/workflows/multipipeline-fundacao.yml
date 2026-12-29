@@ -70,11 +70,13 @@ jobs:
       - name: Install actual schema and candidate migrations
         run: |
           DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
-          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-05-gestor.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/perf-03d-cas.sql nuvem/testes/20261229_multipipeline_auth_fixture.sql nuvem/migrations/20261229_multipipeline_catalogo.sql nuvem/migrations/20261229_multipipeline_oportunidades.sql nuvem/migrations/20261229_multipipeline_gestao.sql nuvem/migrations/20261229_multipipeline_rotas.sql; do
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-05-gestor.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/correcao-17-sinais.sql nuvem/correcao-23-notas-rapidas.sql nuvem/perf-03d-cas.sql nuvem/testes/20261229_multipipeline_auth_fixture.sql nuvem/migrations/20261229_multipipeline_catalogo.sql nuvem/migrations/20261229_multipipeline_oportunidades.sql nuvem/migrations/20261229_multipipeline_gestao.sql nuvem/migrations/20261229_multipipeline_rotas.sql; do
             psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
           done
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema'"
-      - name: Real authenticated HTTP tests
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Real authenticated HTTP and full application browser tests
         run: |
           set -a
           source <(supabase status -o env)
