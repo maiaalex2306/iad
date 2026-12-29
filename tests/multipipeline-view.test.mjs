@@ -9,3 +9,10 @@ test('rejeita catálogo de outra empresa',()=>assert.throws(()=>catalogoValido(r
 test('etapas de função repetida são distintas',()=>{assert.equal(etapaUnica(cat[1],'Diagnóstico'),null);assert.equal(resolverOportunidade(cat,{tenantId:t,pipelineId:p,etapaId:e2,etapa:'Diagnóstico'}).etapa.nome,'Projeto')});
 test('agrupar respeita tenant, pipeline, IDs, status e não duplica',()=>{const base={tenantId:t,pipelineId:p,etapaId:e,titulo:'Negócio'};const g=agrupar(cat[1],[base,{...base,etapaId:e2},{...base,desfecho:{}},{...base,pipelineId:d},{...base,tenantId:'outro'},{...base,etapaId:'indisponível'}]);assert.deepEqual(g.cols.map(x=>x.oportunidades.length),[1,1]);assert.equal(g.semEtapa.length,1)});
 test('troca de contexto não reutiliza catálogo da sessão anterior',async()=>{let user={id:'u',papel:'gestor',tenantId:t};const N={sessao:()=>({user:{id:user.id},access_token:'fixture',perfil:{papel:user.papel,tenant_id:user.tenantId}}),config:()=>({url:'fixture'}),listarPipelines:async()=>rows};const m=criarRuntime({N,A:{atual:()=>user},Store:{contexto:()=>({})}});await m.ensure();assert.equal(m.ready(),true);assert.equal(m.pipeline(p).id,p);user={...user,tenantId:'00000000-0000-0000-0000-000000000099'};assert.equal(m.pipeline(p),null);await m.ensure();assert.equal(m.ready(),false)});
+
+test('nutrição não compõe o Kanban ativo; recorte preserva todos os estados',()=>{
+ const op={id:'nutrida',tenantId:t,pipelineId:p,etapaId:e,nutricao:{motivo:'aguardar'}};
+ assert.equal(agrupar(cat[1],[op]).cols[0].oportunidades.length,0);
+ assert.equal(agrupar(cat[1],[op],{status:'nutricao'}).cols[0].oportunidades.length,1);
+ assert.equal(agrupar(cat[1],[op],{status:'todas'}).cols[0].oportunidades.length,1);
+});

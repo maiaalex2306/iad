@@ -21,7 +21,7 @@ export function resolverOportunidade(cat,op){
 export function agrupar(p,ops,{status='abertas',busca='',conta=()=>null}={}){
  const cols=stages(p).map(e=>({etapa:e,oportunidades:[]})),idx=new Map(cols.map(c=>[c.etapa.id,c])),semEtapa=[],q=busca.trim().toLowerCase();
  for(const op of ops){
-  if(op.tenantId!==p.tenant_id||op.pipelineId!==p.id||status==='abertas'&&op.desfecho||status==='encerradas'&&!op.desfecho)continue;
+  if(op.tenantId!==p.tenant_id||op.pipelineId!==p.id||status==='abertas'&&(op.desfecho||op.nutricao)||status==='encerradas'&&!op.desfecho||status==='nutricao'&&(!op.nutricao||op.desfecho))continue;
   if(q&&![op.titulo,conta(op.contaId)?.nome,op.campanha,op.dono].some(v=>String(v||'').toLowerCase().includes(q)))continue;
   (idx.get(op.etapaId)?.oportunidades||semEtapa).push(op);
  }
@@ -54,7 +54,7 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
  const ready=()=>atual()&&pronto,listar=()=>ready()?cat.slice():[],pipeline=id=>listar().find(p=>p.id===id&&p.ativo)||null;
  const info=op=>ready()?resolverOportunidade(cat,op):null;
  const isCustom=op=>{const p=info(op)?.pipeline||pipeline(op?.pipelineId);return !!p&&!p.padrao};
- const defaultFilter=op=>!ready()||op.tenantId!==tenant||!op.pipelineId||cat.some(p=>p.padrao&&p.id===op.pipelineId);
+ const defaultFilter=op=>!ready()||op.tenantId!==tenant||!op.pipelineId||!cat.some(p=>!p.padrao&&p.ativo&&p.id===op.pipelineId);
  const label=op=>info(op)?.etapa.nome||op?.etapa||'';
  const route=op=>isCustom(op)&&safe(op.pipelineId)?'#/pipeline/'+op.pipelineId:'#/pipeline';
  function destino(op,f){const x=info(op),e=x&&etapaUnica(x.pipeline,f);return e?{pipelineId:x.pipeline.id,etapaId:e.id,etapa:e.funcao_comercial}:null}
@@ -138,7 +138,7 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
   const f=boardState[id]||(boardState[id]={status:'abertas',busca:'',limites:{}});
   root.replaceChildren();const top=el(doc,'div',undefined,'row');top.append(el(doc,'h1',p.nome),btn(doc,'+ Oportunidade',()=>App.novaOportunidade(null,{},p.id),'btn alt mini'),btn(doc,'Atualizar catálogo',refresh));root.append(top);
   const controls=el(doc,'div',undefined,'row'),q=input(doc,f.busca,v=>{f.busca=v;desenhar()});q.placeholder='Buscar oportunidade, conta ou campanha';
-  controls.append(field(doc,'Buscar',q),field(doc,'Status',select(doc,[['abertas','Em andamento'],['encerradas','Encerradas'],['todas','Todas']],f.status,v=>{f.status=v;desenhar()})));root.append(controls);
+  controls.append(field(doc,'Buscar',q),field(doc,'Status',select(doc,[['abertas','Em andamento'],['nutricao','Em nutrição'],['encerradas','Encerradas'],['todas','Todas']],f.status,v=>{f.status=v;desenhar()})));root.append(controls);
   const quadro=el(doc,'div');root.append(quadro);
   function desenhar(){
    if(!ready()||!root.isConnected||!pipeline(id))return;

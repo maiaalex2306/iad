@@ -664,7 +664,17 @@
     if(global.IAD_MULTIPIPELINE_ENABLED!==true||!global.IADNuvem.conectado()||!A.atual()){
       global.IADMultiPipeline?.limpar();global.IADMultiPipeline?.menu();return;
     }
-    if(global.IADMultiPipeline?.ready())pintarMultipipeline();
+    if(global.IADMultiPipeline){
+      const M=global.IADMultiPipeline;
+      pintarMultipipeline();
+      M.ensure().then(mudou=>{
+        if(mudou){
+          pintarMultipipeline();
+          if(location.hash==='#/pipeline'||location.hash==='#/painel'||location.hash.startsWith('#/op/'))render();
+        }else if(!M.ready())pintarMultipipeline();
+      }).catch(()=>{});
+      return;
+    }
     if(cargaMultipipeline)return;
     if(!moduloMultipipeline)moduloMultipipeline=import(new URL('src/multipipeline-view.mjs',document.baseURI).href).catch(e=>{moduloMultipipeline=null;throw e;});
     cargaMultipipeline=moduloMultipipeline.then(m=>{

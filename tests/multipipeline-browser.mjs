@@ -19,11 +19,14 @@ try{
  await page.evaluate(async()=>{
   const {criarRuntime}=await import('/src/multipipeline-view.mjs');
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-  let tenant=id(1),role='gestor',rows=[],ops=[],calls=[];
+  let tenant=id(1),role='gestor',rows=[],ops=[],calls=[],rotas=[];
   function standard(t){return {id:t===id(1)?id(2):id(22),tenant_id:t,nome:'Pipeline Padrão IaD',padrao:true,ativo:true,revisao:0,pipeline_etapas:[]}}
   rows=[standard(tenant),standard(id(21))];
   const N={sessao:()=>({user:{id:id(4)},access_token:'fixture',perfil:{ativo:true,papel:role,tenant_id:tenant}}),config:()=>({url:'fixture'}),listarPipelines:async t=>structuredClone(rows.filter(p=>p.tenant_id===t)),gestaoRPC:async(name,b)=>{
-   calls.push(name);if(name==='iad_pipeline_criar'){const p={id:id(5),tenant_id:tenant,nome:b.p_nome,padrao:false,ativo:true,revisao:0};p.pipeline_etapas=b.p_etapas.map((e,i)=>({...e,id:id(10+i),ordem:i+1,tenant_id:tenant,pipeline_id:p.id,ativo:true,tipo:e.funcao_comercial==='Venda'?'ganha':'aberta'}));rows.push(p);return p.id}
+   calls.push(name);
+   if(name==='iad_pipeline_rotas_listar')return structuredClone(rotas.filter(r=>r.tenant_id===b.p_tenant));
+   if(name==='iad_pipeline_rota_salvar'){const key=r=>r.tenant_id===b.p_tenant&&r.campanha===b.p_campanha.toLowerCase()&&r.funcao_comercial===b.p_funcao;rotas=rotas.filter(r=>!key(r));if(b.p_pipeline)rotas.push({tenant_id:b.p_tenant,campanha:b.p_campanha.toLowerCase(),funcao_comercial:b.p_funcao,pipeline_id:b.p_pipeline,etapa_id:b.p_etapa});return null}
+   if(name==='iad_pipeline_criar'){const p={id:id(5),tenant_id:tenant,nome:b.p_nome,padrao:false,ativo:true,revisao:0};p.pipeline_etapas=b.p_etapas.map((e,i)=>({...e,id:id(10+i),ordem:i+1,tenant_id:tenant,pipeline_id:p.id,ativo:true,tipo:e.funcao_comercial==='Venda'?'ganha':'aberta'}));rows.push(p);return p.id}
    if(name==='iad_pipeline_editar'){const p=rows.find(p=>p.id===b.p_pipeline);p.nome=b.p_nome;p.revisao++;p.pipeline_etapas=b.p_etapas.map((e,i)=>({...e,id:e.id||id(10+i),ordem:i+1,tenant_id:tenant,pipeline_id:p.id,ativo:true,tipo:e.funcao_comercial==='Venda'?'ganha':'aberta'}));return p.revisao}
    throw Error('RPC inesperada');
   }};
@@ -46,6 +49,11 @@ try{
  await page.getByLabel('Nome do pipeline').fill('Renovação anual');
  await page.getByRole('button',{name:'Salvar pipeline'}).click();
  await page.locator('nav a[data-iad-multipipeline]').filter({hasText:'Renovação anual'}).waitFor();
+ await page.getByPlaceholder('Nome recebido do Linked Helper ou CSV').fill('Campanha X');
+ await page.getByLabel('Pipeline de destino').selectOption(await page.evaluate(()=>fixture.id(5)));
+ await page.getByRole('button',{name:'Salvar rota',exact:true}).click();
+ await page.getByText('Rota salva.',{exact:true}).waitFor();
+ await page.getByText('campanha x · Prospecção → Renovação anual / Mapear',{exact:true}).waitFor();
  await page.evaluate(()=>{const {M,id,ops}=fixture;ops.push({id:'o1',tenantId:id(1),pipelineId:id(5),etapaId:id(10),titulo:'Contrato A',valor:100});M.mountBoard(document.querySelector('#board'),id(5))});
  await page.locator('#board .coluna').first().getByText('Contrato A').waitFor();
  await page.getByLabel('Mover Contrato A').selectOption(await page.evaluate(()=>fixture.id(11)));
