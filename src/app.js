@@ -10890,6 +10890,8 @@
   App.conversar = function () {
     const u = A.atual();
     if (!u || !C) return;
+    const existente = document.querySelector('dialog.conversa[open]');
+    if (existente) { existente.querySelector('[data-pergunta]')?.focus(); return; }
     marcarQueFalou(u.id);
 
     /* Só as perguntas da carteira inteira viram botão. As que pedem o nome de
@@ -10909,22 +10911,26 @@
       : '';
 
     const dlg = document.createElement('dialog');
-    dlg.className = 'conversa';
+    dlg.className = 'conversa iad-lateral';
+    dlg.setAttribute('aria-label','IaD — apoio à decisão comercial');
     dlg.innerHTML =
       '<div class="corpo">' +
         '<div class="fala-iad">' + personagem(56) +
-          '<div><strong>' + U.esc(primeiroNome(u)) + ', o que você quer saber?</strong>' +
-          '<span class="small muted">Pergunte com suas palavras, ou escolha abaixo.</span></div>' +
+          '<div><strong>IaD · ' + U.esc(primeiroNome(u)) + '</strong>' +
+          '<span class="small muted">Inteligência para melhores decisões</span></div>' +
+          '<button class="btn ghost mini iad-expandir" type="button" data-expandir aria-pressed="false">Expandir</button>' +
         '</div>' +
         '<div class="sugestoes">' + sugestoes + '</div>' +
         dica +
+        '<p class="small muted" data-contexto-iad></p>' +
+        '<div class="iad-historico" data-historico aria-label="Histórico desta conversa"></div>' +
         /* A caixa de texto vem ANTES da resposta, e não depois: resposta longa
            no celular empurraria o campo para fora da tela, e a segunda
            pergunta é justamente o que faz disto uma conversa. */
         '<label class="campo"><span>Sua pergunta</span>' +
           '<input type="text" data-pergunta autocomplete="off" ' +
           'placeholder="Quais minhas tarefas do dia?"></label>' +
-        '<div data-resposta></div>' +
+        '<div data-resposta role="status" aria-live="polite"></div>' +
       '</div>' +
       '<div class="rodape">' +
         '<button class="btn" type="button" data-fechar>Fechar</button>' +
@@ -10942,13 +10948,53 @@
        uma conversa. Uma negociação, não um histórico: guardar mais seria
        adivinhar mais. */
     let ultimo = '';
+    let sequencia = 0;
+    const historico = dlg.querySelector('[data-historico]');
+    const contexto = dlg.querySelector('[data-contexto-iad]');
+    function assinatura() {
+      const c = Store.contexto(), f = c.filtros || {};
+      return JSON.stringify([c.usuario?.id, c.usuario?.papel, c.tenantId, f.tenant, f.usuario,
+        global.IADNuvem?.contextoIA?.().assinatura || null]);
+    }
+    const escopo = assinatura();
+    function valido() {
+      if (!dlg.isConnected || !dlg.open) return false;
+      if (assinatura() === escopo) return true;
+      area.replaceChildren(); historico.replaceChildren(); campo.value = '';
+      dlg.close(); return false;
+    }
+    function contextoDaTela() {
+      if (!valido()) return;
+      const hash = String(global.location.hash || '');
+      const op = Store.dados().oportunidades.find(function(o){return !o.desfecho && hash === '#/op/' + o.id;});
+      if (op) ultimo = op.id;
+      else ultimo = '';
+      contexto.textContent = op ? 'Contexto: ' + op.titulo : 'Contexto: carteira autorizada';
+    }
+    function registrarPergunta(texto) {
+      if (!valido()) return false;
+      if (area.textContent.trim()) {
+        const anterior = document.createElement('div');
+        anterior.className = 'iad-turno-anterior';
+        anterior.textContent = area.textContent;
+        historico.appendChild(anterior);
+      }
+      const pergunta = document.createElement('p');
+      pergunta.className = 'iad-pergunta-anterior';
+      pergunta.textContent = texto;
+      historico.appendChild(pergunta);
+      while (historico.children.length > 20) historico.firstElementChild.remove();
+      area.replaceChildren();
+      return true;
+    }
     /* A última intenção, para a escolha entre duas negociações da mesma
        empresa voltar à pergunta que estava sendo feita. */
     let pendente = '';
 
     function pintar(r) {
-      if (!r) return;
+      if (!r || !valido()) return;
       if (r.alvo) ultimo = r.alvo;
+      if (r.escolher || r.precisa) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
     }
@@ -10962,16 +11008,19 @@
     }
 
     function naoEntendi() {
+      if (!valido()) return;
       area.innerHTML = '<p class="small muted">Não entendi essa. Escolha uma das ' +
         'perguntas acima, ou diga o nome de uma empresa da sua carteira — são as ' +
         'perguntas que eu sei responder com número de verdade.</p>';
     }
 
     function responderA(r) {
+      if (!valido()) return;
       if (!r || !r.id) { naoEntendi(); return; }
       /* Empresa que não está na carteira não vira chute: o nome sai escrito
          para a pessoa ver que ele foi lido e não encontrado. */
       if (r.semAlvo) {
+        ultimo = '';
         area.innerHTML = '<p class="small muted">' +
           (r.citado ? 'Não achei <strong>' + U.esc(r.citado) + '</strong> na sua carteira. '
                     : 'Essa pergunta é de uma negociação. ') +
@@ -10985,27 +11034,37 @@
     function perguntar() {
       const texto = String(campo.value || '').trim();
       if (!texto) { campo.focus(); return; }
+      if (!registrarPergunta(texto)) return;
+      campo.value = '';
+      const pedido = ++sequencia;
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
          a rede, e aí sim a tela avisa que está esperando. */
       const aqui = C.entenderAqui(texto, ultimo);
       if (aqui) { responderA(aqui); return; }
       pensando();
       C.entender(texto, ultimo).then(function (r) {
-        if (!dlg.isConnected) return;
+        if (!valido() || pedido !== sequencia) return;
         responderA(r);
-      }).catch(naoEntendi);
+      }).catch(function(){ if (pedido === sequencia) naoEntendi(); });
     }
 
     dlg.addEventListener('click', function (ev) {
-      if (ev.target === dlg) { dlg.close(); return; }
+      if (!valido()) return;
+      if (ev.target.closest('[data-expandir]')) {
+        const expandido = dlg.classList.toggle('iad-expandido');
+        const botao = dlg.querySelector('[data-expandir]');
+        botao.textContent = expandido ? 'Recolher' : 'Expandir';
+        botao.setAttribute('aria-pressed', String(expandido));
+        return;
+      }
 
       const chip = ev.target.closest('[data-intencao]');
-      if (chip) { campo.value = ''; mostrar(chip.getAttribute('data-intencao')); return; }
+      if (chip) { ++sequencia; campo.value = ''; if (registrarPergunta(chip.textContent.trim())) mostrar(chip.getAttribute('data-intencao')); return; }
 
       /* A empresa tinha duas negociações abertas e a pessoa escolheu uma. A
          pergunta era a mesma; só faltava saber de qual. */
       const escolha = ev.target.closest('[data-alvo]');
-      if (escolha) { mostrar(pendente, escolha.getAttribute('data-alvo')); return; }
+      if (escolha) { ++sequencia; mostrar(pendente, escolha.getAttribute('data-alvo')); return; }
 
       if (ev.target.closest('[data-perguntar]')) { perguntar(); return; }
       if (ev.target.closest('[data-fechar]')) { dlg.close(); return; }
@@ -11015,7 +11074,7 @@
       const ir = ev.target.closest('[data-ir]');
       if (ir) {
         const destino = ir.getAttribute('data-ir');
-        dlg.close();
+        ++sequencia;
         App.ir(destino);
       }
     });
@@ -11024,8 +11083,16 @@
       if (ev.key === 'Enter') { ev.preventDefault(); perguntar(); }
     });
 
-    dlg.addEventListener('close', function () { dlg.remove(); });
-    dlg.showModal();
+    const vigia = global.setInterval(valido, 350);
+    global.addEventListener('hashchange', contextoDaTela);
+    dlg.addEventListener('keydown', function(ev){if(ev.key==='Escape') dlg.close();});
+    dlg.addEventListener('close', function () {
+      ++sequencia; global.clearInterval(vigia);
+      global.removeEventListener('hashchange', contextoDaTela);
+      dlg.remove();
+    });
+    dlg.show();
+    contextoDaTela();
     campo.focus();
   };
 
