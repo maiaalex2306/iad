@@ -1753,40 +1753,41 @@
   /* Aprendizado: compara a foto da decisão no fechamento entre ganhos e perdas.
      É a única forma de o IAD deixar de ser hipótese. */
   function aprendizado(oportunidades) {
-    const fechadas = oportunidades.filter(function (o) { return o.desfecho; });
-    const por = function (tipo) { return fechadas.filter(function (o) { return o.desfecho.tipo === tipo; }); };
-    const ganhos = por('ganho');
-    const perdidos = fechadas.filter(function (o) {
-      return o.desfecho.tipo === 'perdido_concorrente' || o.desfecho.tipo === 'perdido_inacao';
-    });
-    const media = function (lista, fn) {
-      return lista.length ? lista.reduce(function (s, o) { return s + fn(o); }, 0) / lista.length : null;
-    };
-    const iadDe = function (o) { return o.desfecho.iadFinal != null ? o.desfecho.iadFinal : 0; };
-
-    const porDimensao = P.DIMENSOES.map(function (d) {
-      const g = media(ganhos, function (o) { return (o.desfecho.dimsFinal || {})[d.id] || 0; });
-      const p = media(perdidos, function (o) { return (o.desfecho.dimsFinal || {})[d.id] || 0; });
-      return { id: d.id, nome: d.nome, ganho: g, perdido: p, diferenca: (g == null || p == null) ? null : g - p };
-    }).sort(function (a, b) { return (b.diferenca || 0) - (a.diferenca || 0); });
-
+    const tipo=function(o){const d=o?.desfecho?.tipo;return Object.hasOwn(P.DESFECHOS_RENOMEADOS||{},d)?P.DESFECHOS_RENOMEADOS[d]:d;};
+    const fechadas=(oportunidades||[]).filter(o=>['ganho','perda','desistencia'].includes(tipo(o)));
+    const ganhos=fechadas.filter(o=>tipo(o)==='ganho'),perdidos=fechadas.filter(o=>tipo(o)==='perda'),desistencias=fechadas.filter(o=>tipo(o)==='desistencia');
+    const legado=(o,t)=>o.desfecho.tipo===t||o.desfecho.tipoAntigo===t;
+    const elegiveis=ganhos.length+perdidos.length;
+    const valido=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+    const amostra=(lista,fn,min,max)=>lista.map(fn).filter(v=>valido(v,min,max));
+    const media=lista=>lista.length?lista.reduce((s,v)=>s+v,0)/lista.length:null;
+    const porDimensao=P.DIMENSOES.map(d=>{
+      const g=amostra(ganhos,o=>o.desfecho.dimsFinal?.[d.id],0,P.NOTA_MAXIMA),p=amostra(perdidos,o=>o.desfecho.dimsFinal?.[d.id],0,P.NOTA_MAXIMA);
+      const mg=media(g),mp=media(p);
+      return {id:d.id,nome:d.nome,ganho:mg,perdido:mp,nGanhos:g.length,nPerdas:p.length,diferenca:mg==null||mp==null?null:mg-mp};
+    }).sort((a,b)=>(b.diferenca??-Infinity)-(a.diferenca??-Infinity));
+    const ig=amostra(ganhos,o=>o.desfecho.iadFinal,0,P.IAD_MAXIMO),ip=amostra(perdidos,o=>o.desfecho.iadFinal,0,P.IAD_MAXIMO);
+    const cg=amostra(ganhos,o=>o.desfecho.coverageFinal,0,100),cp=amostra(perdidos,o=>o.desfecho.coverageFinal,0,100);
+    const ciclos=amostra(ganhos,o=>o.desfecho.diasEmAberto,0,Infinity),valores=amostra(ganhos,o=>o.desfecho.valorFinal,0,Infinity);
+    const motivos=new Map();
+    for(const o of perdidos.concat(desistencias)){
+      const d=o.desfecho,k=tipo(o),m=String(d.motivoRotulo||d.motivoId||d.motivo||'Não registrado').trim()||'Não registrado';
+      const key=JSON.stringify([k,m]),ant=motivos.get(key);
+      motivos.set(key,{tipo:k,motivo:m,quantidade:(ant?.quantidade||0)+1});
+    }
     return {
-      total: fechadas.length,
-      ganhos: ganhos.length,
-      perdidosConcorrente: por('perdido_concorrente').length,
-      perdidosInacao: por('perdido_inacao').length,
-      adiados: por('adiado').length,
-      valorGanho: ganhos.reduce(function (s, o) { return s + (o.desfecho.valorFinal || 0); }, 0),
-      taxaGanho: fechadas.length ? ganhos.length / fechadas.length : null,
-      taxaInacao: fechadas.length ? por('perdido_inacao').length / fechadas.length : null,
-      iadGanhos: media(ganhos, iadDe),
-      iadPerdidos: media(perdidos, iadDe),
-      coverageGanhos: media(ganhos, function (o) { return o.desfecho.coverageFinal || 0; }),
-      coveragePerdidos: media(perdidos, function (o) { return o.desfecho.coverageFinal || 0; }),
-      cicloGanhos: media(ganhos, function (o) { return o.desfecho.diasEmAberto || 0; }),
-      porDimensao: porDimensao,
-      confiavel: ganhos.length >= 5 && perdidos.length >= 5,
-      fechadas: fechadas
+      total:fechadas.length,ganhos:ganhos.length,perdas:perdidos.length,desistencias:desistencias.length,
+      perdidosConcorrente:perdidos.filter(o=>legado(o,'perdido_concorrente')).length,
+      perdidosInacao:desistencias.filter(o=>legado(o,'perdido_inacao')).length,
+      adiados:desistencias.filter(o=>legado(o,'adiado')).length,
+      valorGanho:valores.reduce((s,v)=>s+v,0),valoresConhecidos:valores.length,
+      taxaGanho:elegiveis?ganhos.length/elegiveis:null,
+      taxaInacao:fechadas.length?desistencias.filter(o=>legado(o,'perdido_inacao')).length/fechadas.length:null,
+      taxaDesistencia:fechadas.length?desistencias.length/fechadas.length:null,
+      iadGanhos:media(ig),iadPerdidos:media(ip),coverageGanhos:media(cg),coveragePerdidos:media(cp),cicloGanhos:media(ciclos),
+      porDimensao,amostras:{iadGanhos:ig.length,iadPerdas:ip.length,coverageGanhos:cg.length,coveragePerdas:cp.length,cicloGanhos:ciclos.length},
+      motivos:[...motivos.values()].sort((a,b)=>b.quantidade-a.quantidade||a.motivo.localeCompare(b.motivo,'pt-BR')),
+      confiavel:ganhos.length>=5&&perdidos.length>=5,fechadas
     };
   }
 
