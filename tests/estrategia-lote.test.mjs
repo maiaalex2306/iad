@@ -437,3 +437,15 @@ test('Ficha mestre é derivada da classificação e preserva histórico de mater
 });
 
 test('Campos enriquecidos pertencem à campanha ativa, sem reutilizar persona ou pendência de outra tese',()=>{const csv='profile_url;nome;empresa;cargo;C01_PERSONA;C01_PENDENCIAS;C02_PERSONA;C02_PENDENCIAS;ERP_MAPA_STATUS_EVIDENCIA;C02_CLASSIFICACAO_POTENCIAL\nhttps://www.linkedin.com/in/qa/;Ana QA;Indústria QA;Controller;Persona C01;Pendência C01;Persona C02;Pendência C02;ERP documentado;A';const x=importarLote(csv,'C02'),r=x.leads[0],l=entradaLead(r,'classificar_lote',x.header);assert.match(l.dados_profissional,/Persona C02/);assert.doesNotMatch(l.dados_profissional,/Persona C01|CLASSIFICACAO/);assert.match(l.dados_conta,/Pendência C02/);assert.doesNotMatch(l.dados_conta,/Pendência C01/);assert.match(l.dados_conta,/ERP documentado/);assert.equal(r.originais[4],'Persona C01');const sem=entradaLead({...r,campanhaId:''},'classificar_lote',x.header);assert.doesNotMatch(sem.dados_profissional,/Persona C0/);assert.match(sem.dados_conta,/ERP documentado/);});
+
+
+test('classificação parcial de 965/966 não bloqueia 479 A/B/C nem inclui registro pendente',async()=>{
+ const {estadoCentralUnificada,classificacaoAtual,aprovarClassificacao,selecionarAmostra}=await import('../src/estrategia-lote-core.mjs');
+ const rows=Array.from({length:966},(_,i)=>({id:String(i+2),linha:i+2,nome:'Pessoa '+i,empresa:'Empresa '+i,cargo:'Diretor',perfil:'https://www.linkedin.com/in/qa-'+i,originais:['Pessoa '+i],baseAprovada:false,...(i<965?{classificacao:{classe:i<479?'A':'D',origem:'humana',justificativa:'Evidência de teste'}}:{})}));
+ const meta={header:['Nome'],campanhaId:'C01',briefingId:'b',revisao:1,importacao:{autor:'g'}};
+ const s=estadoCentralUnificada(rows,meta);assert.equal(s.m.semClassificacao,1);assert.equal(s.elegiveis,479);assert.equal(s.proxima,'publico');
+ const aprovadas=rows.map(r=>classificacaoAtual(r)&&['A','B','C'].includes(r.classificacao?.classe)?aprovarClassificacao(r):r);assert.equal(estadoCentralUnificada(aprovadas,meta).proxima,'amostra');assert.equal(estadoCentralUnificada(aprovadas,meta).m.base,479);assert.equal(aprovadas[965],rows[965]);assert.equal(selecionarAmostra(aprovadas).length,5);assert.ok(!selecionarAmostra(aprovadas).includes(rows[965].id));
+ assert.throws(()=>exportarLote(meta,aprovadas,'af'));assert.equal(exportarLote(meta,aprovadas.filter(classificacaoAtual),'af').trim().split('\r\n').length,966);assert.equal(exportarLote(meta,aprovadas,'abc').trim().split('\r\n').length,480);
+ assert.equal(estadoCentralUnificada([rows[965]],meta).proxima,'classificar');assert.equal(estadoCentralUnificada([rows[600]],meta).proxima,'sem_publico');
+ const recuperado={...rows[965],classificacao:{classe:'B',origem:'humana',justificativa:'Nova evidência de teste'}};assert.equal(estadoCentralUnificada([...aprovadas.slice(0,-1),recuperado],meta).proxima,'publico');assert.equal(estadoCentralUnificada([...aprovadas.slice(0,-1),recuperado],meta).m.base,479);
+});
