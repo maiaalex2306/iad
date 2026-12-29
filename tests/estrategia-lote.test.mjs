@@ -84,7 +84,7 @@ test('reclassificação preserva decisão legada, retoma somente não aprovados 
  const politica=compilarPoliticaMupac({icp:'Indústrias',exclusoes:'Clientes atuais',objetivo:'Reduzir custos',oferta:'Projeto',personas:{A:'Diretoria',B:'Gestão',C:'Analistas'}},{briefingId:'b',revisao:1,campanhaId:'C01'});
  const itens=rows.map((r,i)=>construirDecisaoMupac({id:r.id,q:i?'Q1':'Q2',p:i?'P0':'P4',ec:i?[]:['c1'],ep:i?[]:['p1'],s:i?'NAO':'SIM',f:'MEDIA',x:'',xt:'',j:'Qualificar contexto comercial',h:'',l:'Responsabilidade não comprovada'},entradaLead(r,'classificar_lote',x.header),politica).item);
  const novos=aplicarLote('classificar_lote',rows,{itens},x.header,politica);assert.ok(novos.every(classificacaoAtual));assert.equal(novos[0].classificacaoAnterior.classe,'PENDENTE');assert.equal(rows[0].classificacao.classe,'PENDENTE');
- const m=indicadoresLote(novos);assert.equal(m.semClassificacao,0);assert.equal(m.D,1);assert.equal(m.E,1);
+ const m=indicadoresLote(novos);assert.equal(m.semClassificacao,0);assert.equal(m.D,2);assert.equal(m.E,0); // Q1 sem dados permanece D, não E.
  const csv=exportarLote({header:x.header,campanhaId:'C01',briefingId:'b',revisao:1},novos,'af');assert.match(csv,/IAD_FIT_CONTA/);assert.match(csv,/IAD_PROXIMA_ACAO/);assert.equal(csv.trim().split('\r\n').length,3);
  assert.ok(classificacaoAtual({...rows[0],baseAprovada:true,classificacao:{classe:'A',justificativa:'Aprovada antes'}}));
 });
