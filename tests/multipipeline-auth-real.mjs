@@ -87,7 +87,7 @@ try{
  const gm=await login(manager);
  await gm.page.evaluate(()=>{window.App.ir('#/dados');window.App.abaConfig('pipelines')});
  const cfg=gm.page.locator('#iad-multipipeline-config');
- await cfg.getByText(pipeline.nome,{exact:true}).waitFor();
+ await cfg.locator('strong').filter({hasText:pipeline.nome}).waitFor();
  await cfg.getByRole('button',{name:'+ Novo pipeline',exact:true}).click();
  await cfg.getByLabel('Nome do pipeline',{exact:true}).fill('CRM navegador '+tag);
  await cfg.getByLabel('Nome da etapa 1',{exact:true}).fill('Entrada navegador');
