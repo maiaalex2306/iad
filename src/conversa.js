@@ -347,9 +347,13 @@
     const citacao=acharAlvo(pergunta);
     if(citacao?.ops?.length>1)return {erro:'A pergunta menciona mais de uma oportunidade. Abra a negociação específica e identifique seu título.'};
     if(citacao?.ops?.length===1&&alvoId&&citacao.ops[0].id!==alvoId)return {erro:'A negociação citada não é a selecionada. Abra a oportunidade correta antes de consultar.'};
-    const op=citacao?.ops?.[0]||alvo;
-    if((alvoId&&!alvo)||op&&op.tenantId!==escopo.tenant)return {erro:'Oportunidade fora do contexto empresarial autorizado.'};
-    let contexto='';
+    if(alvoId&&(!alvo||alvo.tenantId!==escopo.tenant))return {erro:'Oportunidade fora do contexto empresarial autorizado.'};
+    // Uma pergunta livre pode mencionar uma conta inexistente. Nunca anexe os
+    // dados de uma oportunidade anterior silenciosamente. Só usa o alvo que
+    // foi localizado literalmente na pergunta; a tela serve para desambiguar.
+    const op=citacao?.ops?.[0]||null;
+    if(op&&op.tenantId!==escopo.tenant)return {erro:'Oportunidade fora do contexto empresarial autorizado.'};
+    let contexto='\nNenhuma oportunidade foi localizada na pergunta. Responda em nível estratégico, sem atribuir dados a uma conta.';
     if(op){
       const r=E.resumo(op),item=filaComercial([op])[0];
       const dados={empresa:nomeDaConta(op),oportunidade:op.titulo,etapa:op.etapa,iad:r.iad,
@@ -368,6 +372,7 @@
       if(!material||typeof material.texto!=='string'||!material.texto.trim()||!Number.isSafeInteger(Number(r.revisao))||Number(r.revisao)<1)return {erro:'O serviço não confirmou material nem revisão oficial.'};
       return {id:'consultoria',resumo:'Consultoria estratégica · revisão oficial '+r.revisao,alvo:op?.id||'',
         linhas:[linha('Análise da IA da empresa, a validar. Não constitui alteração ou aprovação de estratégia.'),
+          linha(op?'Contexto operacional utilizado: '+nomeDaConta(op)+' · '+op.titulo:'Nenhuma oportunidade identificada; somente consulta estratégica geral.',op?'#/op/'+op.id:''),
           ...material.texto.trim().slice(0,40000).split(/\n+/).filter(Boolean).map(t=>linha(t)),
           ...(Array.isArray(material.pendencias)?material.pendencias.slice(0,20).map(t=>linha('A confirmar: '+String(t))):[]),
           linha('Fonte: Estratégia Comercial · revisão '+r.revisao,'#/estrategia')],maisEm:op?'#/op/'+op.id:'#/estrategia'};
