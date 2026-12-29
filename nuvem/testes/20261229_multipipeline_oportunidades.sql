@@ -2,7 +2,7 @@
 begin;
 do $$ begin
  if (select count(*) from oportunidades where pipeline_id is not null and etapa_id is not null)<>2 then raise exception 'backfill incompleto'; end if;
- if not exists(select 1 from oportunidades where id='legado' and etapa='Diagnóstico' and etapa_desde='2026-12-01' and valor=500 and eventos='[{"titulo":"histórico anterior"}]') then raise exception 'perda de dados'; end if;
+ if not exists(select 1 from oportunidades where id='legado' and etapa='Diagnóstico' and etapa_desde='2026-12-01' and revisao=0 and valor=500 and eventos='[{"titulo":"histórico anterior"}]') then raise exception 'perda de dados'; end if;
 end $$;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000011',true);

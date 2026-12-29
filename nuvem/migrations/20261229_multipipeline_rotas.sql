@@ -74,7 +74,7 @@ create constraint trigger iad_mp_rotas_pipeline after update on public.pipelines
 create constraint trigger iad_mp_rotas_etapa after update on public.pipeline_etapas deferrable initially deferred for each row execute function iad_multipipeline_interno.rotas_integras();
 create function public.iad_pipeline_rotas_listar(p_tenant uuid)
 returns setof public.pipeline_campanha_rotas language sql stable security invoker set search_path=pg_catalog
-as $select * from public.pipeline_campanha_rotas where tenant_id=p_tenant order by campanha,funcao_comercial$;
+as $$select * from public.pipeline_campanha_rotas where tenant_id=p_tenant order by campanha,funcao_comercial$$;
 revoke all on function public.iad_pipeline_rotas_listar(uuid) from public,anon,authenticated;
 grant execute on function public.iad_pipeline_rotas_listar(uuid) to authenticated;
 commit;

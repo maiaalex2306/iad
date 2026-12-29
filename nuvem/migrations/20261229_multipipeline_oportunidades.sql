@@ -2,9 +2,12 @@
 -- etapa é a função comercial canônica; nome personalizado reside no catálogo.
 begin;
 alter table public.oportunidades add column pipeline_id uuid, add column etapa_id uuid;
+-- Associação estrutural, não edição comercial. DDL mantém trava exclusiva.
+alter table public.oportunidades disable trigger iad_oportunidade_revision_guard;
 update public.oportunidades o set pipeline_id=p.id, etapa_id=e.id
 from public.pipelines p join public.pipeline_etapas e on e.tenant_id=p.tenant_id and e.pipeline_id=p.id
 where p.padrao and p.tenant_id=o.tenant_id and e.funcao_comercial=o.etapa;
+alter table public.oportunidades enable trigger iad_oportunidade_revision_guard;
 alter table public.oportunidades alter column pipeline_id set not null, alter column etapa_id set not null,
  add constraint oportunidades_pipeline_fk foreign key(tenant_id,pipeline_id) references public.pipelines(tenant_id,id),
  add constraint oportunidades_pipeline_etapa_fk foreign key(tenant_id,pipeline_id,etapa_id) references public.pipeline_etapas(tenant_id,pipeline_id,id);
