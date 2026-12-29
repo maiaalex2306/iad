@@ -461,6 +461,7 @@
     montarNav();
     document.body.classList.toggle('sem-sessao', !logado);
     if (!logado) {
+      global.IADMultiPipeline?.limpar();global.IADMultiPipeline?.menu();
       conteudo.innerHTML = V.acesso();
       const primeiro = document.querySelector('.cartao-acesso input');
       if (primeiro) primeiro.focus();
@@ -589,7 +590,8 @@
         }
       }
     } else {
-      const rota = ROTAS.find(function (r) { return r.hash === hash; }) || ROTAS.find(r=>r.hash==='#/hoje');
+      const personalizada=global.IAD_MULTIPIPELINE_ENABLED===true&&/^#\/pipeline\/[0-9a-f-]{36}$/i.test(hash);
+      const rota = personalizada?{hash,render:()=>'<section id="iad-multipipeline-root" aria-live="polite">Carregando pipeline…</section>'}:ROTAS.find(function (r) { return r.hash === hash; }) || ROTAS.find(r=>r.hash==='#/hoje');
       const perf = global.IADPerformance;
       const html = perf ? perf.medir('tela.' + rota.hash, function () { return rota.render(); }) : rota.render();
       conteudo.innerHTML = faixa + html;
@@ -611,6 +613,7 @@
       if (rota.hash === '#/notas') U.ligarVoz(conteudo);
     }
 
+    iniciarMultipipeline();
     document.querySelectorAll('nav.tabs a').forEach(function (a) {
       const alvo = a.getAttribute('href');
       a.classList.toggle('ativo', alvo === hash || (hash.indexOf('#/op/') === 0 && alvo === '#/pipeline'));
@@ -648,6 +651,42 @@
   /* RI-01B: carregamento de módulo apenas ao abrir a rota, nunca no boot.
      A consulta é feita sobre Store.dados(), já limitado por perfil e RLS.
      Mudança de sessão, filtros, tenant ou revisão invalida carregamento tardio. */
+  let moduloMultipipeline=null, cargaMultipipeline=null;
+  function pintarMultipipeline(){
+    const M=global.IADMultiPipeline;if(!M)return;
+    M.menu();
+    const cfg=document.getElementById('iad-multipipeline-config');
+    if(cfg)M.mountConfig(cfg);
+    const board=document.getElementById('iad-multipipeline-root');
+    if(board)M.mountBoard(board,location.hash.slice('#/pipeline/'.length));
+  }
+  function iniciarMultipipeline(){
+    if(global.IAD_MULTIPIPELINE_ENABLED!==true||!global.IADNuvem.conectado()||!A.atual()){
+      global.IADMultiPipeline?.limpar();global.IADMultiPipeline?.menu();return;
+    }
+    if(global.IADMultiPipeline){
+      const M=global.IADMultiPipeline;
+      pintarMultipipeline();
+      M.ensure().then(mudou=>{
+        if(mudou){
+          pintarMultipipeline();
+          if(location.hash==='#/pipeline'||location.hash==='#/painel'||location.hash.startsWith('#/op/'))render();
+        }else if(!M.ready())pintarMultipipeline();
+      }).catch(()=>{});
+      return;
+    }
+    if(cargaMultipipeline)return;
+    if(!moduloMultipipeline)moduloMultipipeline=import(new URL('src/multipipeline-view.mjs',document.baseURI).href).catch(e=>{moduloMultipipeline=null;throw e;});
+    cargaMultipipeline=moduloMultipipeline.then(m=>{
+      if(!global.IADMultiPipeline)global.IADMultiPipeline=m.criarRuntime({N:global.IADNuvem,Store,A,App,render});
+      return global.IADMultiPipeline.ensure();
+    }).then(mudou=>{
+      pintarMultipipeline();
+      if(mudou&&(location.hash==='#/pipeline'||location.hash==='#/painel'||location.hash.startsWith('#/op/')))render();
+    }).catch(e=>{
+      for(const id of ['iad-multipipeline-root','iad-multipipeline-config']){const root=document.getElementById(id);if(root)root.textContent='Catálogo indisponível: '+e.message;}
+    }).finally(()=>{cargaMultipipeline=null;});
+  }
   let moduloEstrategia=null;
   function iniciarEstrategia(){
     const root=document.getElementById('iad-estrategia-root'),escopo=escopoEstrategia();
@@ -3219,9 +3258,23 @@
        arrastava ficava parado numa janela "Lendo este negócio…" por vários
        segundos, sem poder fazer mais nada — e o que ele queria, que era mudar
        a etapa, já estava decidido antes de a IA abrir a boca. */
+    transferirPipeline: function(opId){global.IADMultiPipeline?.transferir(opId);},
+    moverEtapaPersonalizada: function(opId,pipelineId,etapaId,transferencia){
+      const op=Store.oportunidade(opId),M=global.IADMultiPipeline;
+      if(!op||!Store.visivel(op,true)||!M)return;
+      if(op.desfecho&&!transferencia)return;
+      const dest=M.preparar(pipelineId,etapaId,op.tenantId,op.desfecho?.tipo==='ganho');
+      if(!dest||op.desfecho?.tipo==='ganho'&&dest.etapa!=='Venda'){alert('Destino indisponível para esta oportunidade.');return;}
+      if(op.pipelineId===dest.pipelineId&&op.etapaId===dest.etapaId)return;
+      Store.atualizarOportunidade(opId,dest);
+      if(!op.desfecho&&IA.disponivel())lerEtapaAoFundo(opId,dest.etapa);
+      render();
+    },
     moverEtapa: function (opId, etapa) {
       const op = Store.oportunidade(opId);
       if (!op || op.etapa === etapa) return;
+      const M=global.IADMultiPipeline;
+      if(M?.isCustom(op)){const d=M.destino(op,etapa);if(!d){alert('Escolha a coluna específica no pipeline da oportunidade.');return;}return App.moverEtapaPersonalizada(opId,d.pipelineId,d.etapaId);}
       Store.atualizarOportunidade(opId, { etapa: etapa });
       if (IA.disponivel()) lerEtapaAoFundo(opId, etapa);
       render();
@@ -3361,6 +3414,7 @@
         render();
       });
     },
+    filtrarPipelinePainel: function (pipeline) { V.definirPipelinePainel(pipeline); render(); },
     filtrarPeriodo: function (periodo) { V.definirPeriodo(periodo); render(); },
     filtrarSegmento: function (segmento) { V.definirSegmento(segmento); render(); },
 
@@ -3537,17 +3591,24 @@
        oportunidade, com ela já escolhida. O que a pessoa tinha digitado antes
        volta junto — perder o título porque faltava a empresa seria trocar um
        aborrecimento por outro. */
-    novaOportunidade: function (contaId, valores) {
-      const contas = Store.dados().contas;
+    novaOportunidade: function (contaId, valores, pipelineId) {
+      const M=global.IADMultiPipeline,pipeline=pipelineId?M?.pipeline(pipelineId):null;
+      if(pipelineId&&!pipeline){alert('Pipeline indisponível nesta empresa.');return;}
+      const contas = pipeline?Store.dados().contas.filter(c=>c.tenantId===pipeline.tenant_id):Store.dados().contas;
 
       /* Sem empresa nenhuma, isto abria o cadastro de empresa antes da
          oportunidade. Funcionava, mas inverte o que a pessoa pediu: ela
          clicou em oportunidade, quer ver a oportunidade. Agora o formulário do
          negócio abre sempre, e a empresa se cadastra de dentro dele — pelo
          próprio campo Empresa, que é onde ela olha ao perceber que falta. */
-      const campos = camposOportunidade(contas, contaId);
+      const campos = camposOportunidade(contas, contaId,{pipeline,etapaPadrao:valores?.etapaId});
       U.formulario('Nova oportunidade', campos, valores || {}, function (d, docs, pessoas, empresaNova, material) {
         if (!d.titulo) return;
+        if(pipeline){
+          const dest=M.preparar(pipeline.id,d.etapaId,pipeline.tenant_id);
+          if(!dest){alert('Etapa indisponível. Atualize o pipeline.');return;}
+          Object.assign(d,dest);
+        }
 
         /* A empresa que a IA achou e não existia entra aqui, se ficou marcada.
            Antes do negócio, porque o negócio precisa do id dela. */
@@ -3560,7 +3621,7 @@
         if (!alvo || alvo === NOVA_CONTA) {
           alert('Escolha a empresa deste negócio.\n\n' +
             'Se ela ainda não existe, use "+ Cadastrar nova empresa" no próprio campo.');
-          return App.novaOportunidade(contaId, d);
+          return App.novaOportunidade(contaId, d, pipelineId);
         }
 
         /* Contato e produtos não são campos da oportunidade: são registros
@@ -3572,6 +3633,7 @@
         ['produtoIds', 'contatoId', 'contatoNome', 'contatoCargo', 'contatoPapel',
           'contatoEmail', 'contatoTelefone'].forEach(function (k) { delete d[k]; });
 
+        if(pipeline&&Store.conta(alvo)?.tenantId!==pipeline.tenant_id){alert('A conta não pertence à empresa do pipeline.');return;}
         const op = Store.criarOportunidade(Object.assign({}, d, { contaId: alvo }));
         anexarAoRegistro(docs, { oportunidadeId: op.id, contaId: alvo });
         const novoContato = criarContatoDoFormulario(alvo, op, doForm);
@@ -3643,7 +3705,7 @@
           const guardado = valoresDoFormulario(dlg, campos);
           dlg.close('cancelar');
           App.novaConta(function (nova) {
-            App.novaOportunidade(nova ? nova.id : contaId, guardado);
+            App.novaOportunidade(nova ? nova.id : contaId, guardado,pipelineId);
           });
         });
       });
@@ -3653,7 +3715,9 @@
       const op = Store.oportunidade(id);
       if (!op) return;
       const contas = Store.dados().contas;
-      U.formulario('Editar oportunidade', camposOportunidade(contas, op.contaId, {
+      const M=global.IADMultiPipeline,pipeline=M?.isCustom(op)?M.info(op)?.pipeline:null;
+      U.formulario('Editar oportunidade', camposOportunidade(pipeline?contas.filter(c=>c.tenantId===op.tenantId):contas, op.contaId, {
+        pipeline,etapaPadrao:op.etapaId,fechada:!!op.desfecho,
         edicao: true, fonteId: op.fonteId || '', temItens: (op.itens || []).length > 0
       }).concat([
         { id: 'notas', rotulo: 'Notas', tipo: 'textarea' }
@@ -3661,6 +3725,11 @@
         /* Nada de itens por aqui. Este formulário não conhece a lista, e é
            por isso que ele não pode apagá-la — era o que acontecia quando o
            multi-select saía vazio. */
+        if(pipeline){
+          const dest=M.preparar(pipeline.id,d.etapaId,op.tenantId,!!op.desfecho);
+          if(!dest||op.desfecho&&dest.etapaId!==op.etapaId){alert('Etapa indisponível para esta oportunidade.');return;}
+          Object.assign(d,dest);
+        }
         Store.atualizarOportunidade(id, d);
         render();
       });
@@ -11727,7 +11796,7 @@
   function assinaturaDaEtapa(op, etapa) {
     const dims = op.dims || {};
     const notas = P.DIMENSOES.map(function (d) { return dims[d.id] || 0; }).join('');
-    return etapa + '|' + notas + '|' + ((op.stakeholders || []).length);
+    return etapa + '|' + notas + '|' + ((op.stakeholders || []).length) + (global.IADMultiPipeline?.isCustom(op)?'|'+op.pipelineId+'|'+op.etapaId:'');
   }
 
   function lerEtapaAoFundo(opId, etapa) {
@@ -11969,7 +12038,7 @@
     if (n.etapa && n.etapa !== op.etapa) {
       const ordem = P.ETAPAS.indexOf(n.etapa);
       const atual = P.ETAPAS.indexOf(op.etapa);
-      if (ordem > atual) {
+      if (ordem > atual && (!global.IADMultiPipeline?.isCustom(op)||global.IADMultiPipeline.destino(op,n.etapa))) {
         alteracoes.etapa = n.etapa;
         mudancas.push({ campo: 'Etapa no CRM', de: op.etapa, para: n.etapa,
           trecho: n.etapaFrase || '' });
@@ -13261,7 +13330,7 @@
         placeholder: 'Ata da reunião, proposta, e-mail, planilha de consumo — a IA lê tudo e monta o negócio, a empresa e as pessoas de uma vez.',
         /* Valor, etapa e fechamento previsto são o pipeline e o diagnóstico.
            Se a IA mexer na etapa, ela apaga o alerta de "falso avançado". */
-        nunca: ['valor', 'etapa', 'fechamentoPrevisto'],
+        nunca: ['valor', 'etapa', 'etapaId', 'pipelineId', 'fechamentoPrevisto'],
         contexto: function () { return IA.contextoDaConta(contaPadrao); },
         aoAplicar: function (dlg, r) {
           /* Nesta ordem: a empresa primeiro, porque é ela que decide de quem
@@ -13308,7 +13377,8 @@
       : [campoDeProdutos(o.produtoIds), { id: 'valor', rotulo: 'Valor (R$)', tipo: 'moeda' }];
 
     return base.concat(doContato).concat(daVenda).concat([
-      { id: 'etapa', rotulo: 'Etapa CRM', tipo: 'select', opcoes: P.ETAPAS },
+      o.pipeline?{id:'etapaId',rotulo:'Etapa CRM · '+o.pipeline.nome,tipo:'select',padrao:o.etapaPadrao||global.IADMultiPipeline.options(o.pipeline)[0]?.valor,opcoes:global.IADMultiPipeline.options(o.pipeline,o.fechada)}:
+        { id: 'etapa', rotulo: 'Etapa CRM', tipo: 'select', opcoes: P.ETAPAS },
       { id: 'tipo', rotulo: 'Tipo', tipo: 'select', opcoes: P.TIPOS_OPORTUNIDADE },
       { id: 'fechamentoPrevisto', rotulo: 'Previsão de fechamento', tipo: 'date',
         padrao: Store.daquiADias(Store.PRAZO_PADRAO_DE_FECHAMENTO) },
