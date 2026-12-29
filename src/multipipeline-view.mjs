@@ -18,6 +18,13 @@ export function resolverOportunidade(cat,op){
  const p=cat.find(x=>x.tenant_id===op?.tenantId&&(op.pipelineId?x.id===op.pipelineId:x.padrao));if(!p)return null;
  const e=op.etapaId?stages(p).find(x=>x.id===op.etapaId):etapaUnica(p,op.etapa);return e?{pipeline:p,etapa:e}:null;
 }
+export function painelPorPipeline(original,pipelines,selecionadoId,esc){
+ const p=pipelines.find(p=>p.ativo&&p.id===selecionadoId);
+ const est=p?{...original,oportunidades:original.oportunidades.filter(o=>o.tenantId===p.tenant_id&&(o.pipelineId===p.id||p.padrao&&!o.pipelineId))}:original;
+ const ativos=pipelines.filter(p=>p.ativo);
+ const filtroMP=ativos.length>1?'<label class="campo"><span>Pipeline comercial</span><select onchange="App.filtrarPipelinePainel(this.value)"><option value="todos">Todos os pipelines</option>'+ativos.map(x=>'<option value="'+esc(x.id)+'"'+(p?.id===x.id?' selected':'')+'>'+esc(x.nome)+'</option>').join('')+'</select></label>':'';
+ return {est,filtroMP};
+}
 export function agrupar(p,ops,{status='abertas',busca='',conta=()=>null}={}){
  const cols=stages(p).map(e=>({etapa:e,oportunidades:[]})),idx=new Map(cols.map(c=>[c.etapa.id,c])),semEtapa=[],q=busca.trim().toLowerCase();
  for(const op of ops){
@@ -172,5 +179,5 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
   dlg.append(body,footer);dlg.addEventListener('close',()=>dlg.remove());doc.body.append(dlg);dlg.showModal();
  }
  function contexto(op){const x=info(op);return x?{id:x.pipeline.id,nome:x.pipeline.nome,etapaAtual:x.etapa.nome,funcaoComercial:x.etapa.funcao_comercial,etapas:stages(x.pipeline).map(e=>({id:e.id,nome:e.nome,funcaoComercial:e.funcao_comercial,ordem:e.ordem}))}:null}
- return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh};
+ return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh,painel:(est,id,esc)=>painelPorPipeline(est,listar(),id,esc)};
 }

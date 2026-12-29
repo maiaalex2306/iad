@@ -16,3 +16,16 @@ test('nutrição não compõe o Kanban ativo; recorte preserva todos os estados'
  assert.equal(agrupar(cat[1],[op],{status:'nutricao'}).cols[0].oportunidades.length,1);
  assert.equal(agrupar(cat[1],[op],{status:'todas'}).cols[0].oportunidades.length,1);
 });
+
+import {painelPorPipeline} from '../src/multipipeline-view.mjs';
+test('painel consolida sem duplicar e filtra pipeline padrão e adicional por tenant',()=>{
+ const tenant='a', ps=[{id:'p',tenant_id:tenant,padrao:true,ativo:true,nome:'Padrão'},{id:'q',tenant_id:tenant,ativo:true,nome:'<script>'}];
+ const original={oportunidades:[{id:'1',tenantId:tenant,valor:100},{id:'2',tenantId:tenant,pipelineId:'p',valor:200},{id:'3',tenantId:tenant,pipelineId:'q',valor:300},{id:'4',tenantId:'b',pipelineId:'q',valor:400}]};
+ const esc=s=>s.replaceAll('<','&lt;').replaceAll('>','&gt;');
+ assert.equal(painelPorPipeline(original,ps,'todos',esc).est,original);
+ assert.deepEqual(painelPorPipeline(original,ps,'p',esc).est.oportunidades.map(o=>o.id),['1','2']);
+ const x=painelPorPipeline(original,ps,'q',esc);
+ assert.deepEqual(x.est.oportunidades.map(o=>o.id),['3']);
+ assert.ok(x.filtroMP.includes('&lt;script&gt;'));assert.ok(!x.filtroMP.includes('<script>'));
+ assert.equal(painelPorPipeline(original,ps,'desconhecido',esc).est,original);
+});

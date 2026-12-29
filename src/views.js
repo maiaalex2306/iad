@@ -1621,12 +1621,8 @@
   }
 
   function painel() {
-    const original = Store.dados(), M=global.IADMultiPipeline;
-    const pipelines=M?.ready()?M.listar().filter(p=>p.ativo):[];
-    const selecionado=pipelines.find(p=>p.id===filtroPipelinePainel);
-    if(!selecionado)filtroPipelinePainel='todos';
-    const est=selecionado?{...original,oportunidades:original.oportunidades.filter(o=>o.tenantId===selecionado.tenant_id&&(o.pipelineId===selecionado.id||selecionado.padrao&&!o.pipelineId))}:original;
-    const filtroMP=pipelines.length>1?'<label class="campo"><span>Pipeline comercial</span><select onchange="App.filtrarPipelinePainel(this.value)"><option value="todos">Todos os pipelines</option>'+pipelines.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===filtroPipelinePainel?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':'';
+    const original=Store.dados();
+    const {est,filtroMP}=global.IADMultiPipeline?.painel(original,filtroPipelinePainel,esc)||{est:original,filtroMP:''};
     if (!est.oportunidades.length) return filtroMP+boasVindas();
 
     const G = global.IADGraficos;
@@ -7092,7 +7088,7 @@
   }
   function dados() {
     const est=Store.dados(), A=global.IADAuth, gestor=A.ehGestor()&&global.IADNuvem.conectado(),admin=gestor&&A.ehAdmin();
-    const permitidas=ABAS_CONFIG.filter(x=>(!['pessoas','finders','iaEmpresa','pipelines'].includes(x[0])||gestor)&&(x[0]!=='pipelines'||global.IAD_MULTIPIPELINE_ENABLED===true));
+    const permitidas=ABAS_CONFIG.filter(x=>(!['pessoas','finders','iaEmpresa'].includes(x[0])||gestor)&&(x[0]!=='pipelines'||gestor&&global.IAD_MULTIPIPELINE_ENABLED===true));
     if(!permitidas.some(x=>x[0]===abaConfig))abaConfig='nuvem';
     const grupos=[['Começar',['inicio','nuvem']],['Administração',['pessoas','pipelines','finders']],['Integrações',['integracoes','iaEmpresa','email','whatsapp','lh']],['Sistema',['dados','app','perf']]];
     const nav=grupos.map(([nome,ids])=>{const itens=ids.map(id=>permitidas.find(x=>x[0]===id)).filter(Boolean);return itens.length?'<div class="iad-config-group"><h3>'+esc(nome)+'</h3>'+itens.map(x=>'<button type="button" class="iad-config-link" aria-current="'+(abaConfig===x[0]?'page':'false')+'" onclick="App.abaConfig(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>':'';}).join('');
