@@ -70,6 +70,35 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
  function refresh(){return ensure(true).then(()=>{menu();render()})}
  function unavailable(root){root.replaceChildren(el(doc,'p',!escopo()?'Selecione uma empresa e conecte-se ao servidor.':erro?'Catálogo indisponível: '+erro:'Carregando catálogo…'));if(escopo())root.append(btn(doc,'Atualizar',refresh))}
  function setDraft(p){selected=p?.id||null;draft={nome:p?.nome||'',revisao:p?.revisao??0,etapas:p?stages(p).map(e=>({id:e.id,nome:e.nome,funcao_comercial:e.funcao_comercial,cor:e.cor})):[{nome:'Prospecção',funcao_comercial:'Prospecção',cor:'#64748B'},{nome:'Venda',funcao_comercial:'Venda',cor:'#16A34A'}]}}
+ function mountRotas(root){
+  const sec=el(doc,'section',undefined,'card'),my=chave;
+  sec.append(el(doc,'h3','Direcionamento de campanhas'),el(doc,'p','Use o nome exato recebido da campanha. Configure cada função comercial utilizada (por exemplo, Prospecção e Conexão). Sem rota, novas oportunidades permanecem no pipeline padrão. O histórico não é alterado.','small muted'));
+  const list=el(doc,'div'),form=el(doc,'div'),msg=el(doc,'p','');msg.setAttribute('role','status');
+  let name='',funcao='Prospecção',pid='',eid='';
+  const destinos=el(doc,'div');
+  function optionsDestino(){
+   const ps=listar().filter(p=>p.ativo&&stages(p).some(e=>e.funcao_comercial===funcao));
+   if(!ps.some(p=>p.id===pid))pid=ps[0]?.id||'';
+   const es=stages(pipeline(pid)).filter(e=>e.funcao_comercial===funcao);
+   if(!es.some(e=>e.id===eid))eid=es[0]?.id||'';
+   destinos.replaceChildren(field(doc,'Pipeline de destino',select(doc,ps.map(p=>[p.id,p.nome]),pid,v=>{pid=v;optionsDestino()})),field(doc,'Coluna de destino',select(doc,es.map(e=>[e.id,e.nome]),eid,v=>eid=v)));
+  }
+  const camp=input(doc,'',v=>name=v);camp.placeholder='Nome recebido do Linked Helper ou CSV';
+  form.append(field(doc,'Campanha',camp),field(doc,'Função comercial de entrada',select(doc,ETAPAS.map(x=>[x,x]),funcao,v=>{funcao=v;optionsDestino()})),destinos);
+  optionsDestino();
+  async function load(){
+   const rows=await N.gestaoRPC('iad_pipeline_rotas_listar',{p_tenant:tenant});
+   if(!atual()||chave!==my||!sec.isConnected)return;
+   list.replaceChildren();
+   if(!rows.length)list.append(el(doc,'p','Nenhuma rota personalizada.'));
+   for(const r of rows){const p=pipeline(r.pipeline_id),e=stages(p).find(e=>e.id===r.etapa_id);const line=el(doc,'div',undefined,'row');
+    line.append(el(doc,'span',r.campanha+' · '+r.funcao_comercial+' → '+(p?.nome||'—')+' / '+(e?.nome||'—')),btn(doc,'Remover rota',async()=>{if(!atual()||chave!==my||!globalThis.confirm('Retornar ao direcionamento padrão para novas oportunidades?'))return;try{await N.gestaoRPC('iad_pipeline_rota_salvar',{p_tenant:tenant,p_campanha:r.campanha,p_funcao:r.funcao_comercial,p_pipeline:null,p_etapa:null});await load()}catch(e){if(sec.isConnected)msg.textContent=e.message}}));list.append(line);
+   }
+  }
+  const save=btn(doc,'Salvar rota',async()=>{if(!atual()||chave!==my||!name.trim()||!pid||!eid){msg.textContent='Preencha campanha e destino.';return}save.disabled=true;try{await N.gestaoRPC('iad_pipeline_rota_salvar',{p_tenant:tenant,p_campanha:name,p_funcao:funcao,p_pipeline:pid,p_etapa:eid});await load();if(sec.isConnected)msg.textContent='Rota salva.'}catch(e){if(sec.isConnected)msg.textContent=e.message}finally{save.disabled=false}},'btn');
+  form.append(save,msg);sec.append(list,form);root.append(sec);
+  load().catch(e=>{if(sec.isConnected)msg.textContent=e.message});
+ }
  function mountConfig(root){
   if(!root?.isConnected)return;if(!ready()){unavailable(root);return}
   if(!A.ehGestor()){root.textContent='Somente gestores ou administradores podem configurar pipelines.';return}
@@ -101,7 +130,7 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
     setDraft(found);menu();saving=false;if(root.isConnected){mountConfig(root);root.prepend(el(doc,'p','Configuração confirmada no servidor.','small'))}else render();
    }catch(e){if(atual()&&my===chave&&root.isConnected)msg.textContent=e.message}
    finally{if(my===chave)saving=false;if(save.isConnected)save.disabled=false}
-  },'btn');save.disabled=saving;form.append(save,msg);root.append(form);
+  },'btn');save.disabled=saving;form.append(save,msg);root.append(form);mountRotas(root);
  }
  function mountBoard(root,id){
   if(!root?.isConnected)return;if(!ready()){unavailable(root);return}
