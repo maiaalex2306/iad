@@ -1,0 +1,6 @@
+# Fila persistente de recebimentos LH
+Candidata: gateway grava lote recebido no banco antes de responder sucesso; chave composta conexão/entrega, repetição idempotente e conflito de conteúdo não sobrescreve histórico. Gestor distribui entregas corporativas por CAS de destinatário; vendedor não vê fila corporativa não atribuída. Conexão individual preserva autorização original. Lote até 500, paginação 100. A fila não cria automaticamente oportunidades nem dá baixa na ponte. Ainda requer integração com importador comercial existente, portal individual, e publicação/configuração do Worker. SQL de homologação em rollback; nenhuma credencial ou dado de produção alterado.
+
+
+## Roteamento por gestor e vendedor
+A primeira gravação de uma conexão de usuário atribui explicitamente a entrega ao titular. Todas as SDRs de um gestor compartilham essa conexão. O gestor pode atribuir para si, outro gestor ou vendedor, e a repetição de recebimento não altera o destino. Origem e payload permanecem intactos. Conexão de empresa ou Finder permanece sem destino inicial para triagem gerencial. A leitura atribuída por vendedor exige conexão ativa. Não altera o fluxo legado ou o importador. Testes SQL transacionais em homologação incluem duas SDRs, dois gestores, vendedor, transferência, reenvio e conexão inativa.

@@ -1,0 +1,45 @@
+begin;
+\ir ../sql/etapa02-cadastro-finders.sql
+do $t$
+declare a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();g uuid:=gen_random_uuid();h uuid:=gen_random_uuid();u uuid:=gen_random_uuid();ad uuid:=gen_random_uuid();f uuid;j uuid;n int;denied boolean; s timestamptz;ms numeric;
+begin
+ insert into public.tenants(id,nome,ativo) values(a,'FINDER fixture A',true),(b,'FINDER fixture B',true);
+ insert into public.convites(email,tenant_id,papel) values(g||'@example.test',a,'gestor'),(h||'@example.test',b,'gestor'),(u||'@example.test',a,'usuario'),(ad||'@example.test',a,'admin');
+ insert into auth.users(id,email) values(g,g||'@example.test'),(h,h||'@example.test'),(u,u||'@example.test'),(ad,ad||'@example.test');
+ execute 'set local role authenticated';
+ perform set_config('request.jwt.claim.sub',g::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'role','authenticated')::text,true);
+ insert into public.finders(tenant_id,tipo,nome,email) values(a,'PF','Parceiro A','a@example.test') returning id into f;
+ insert into public.finders(tenant_id,tipo,nome) values(a,'PJ','Empresa parceira A') returning id into j;
+ if not exists(select 1 from public.finders where id=f and criado_por=g) then raise exception 'author';end if;
+ denied:=false;begin insert into public.finders(tenant_id,tipo,nome) values(b,'PF','outside');exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'cross insert';end if;
+ denied:=false;begin update public.finders set tenant_id=b where id=f;exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'tenant move';end if;
+ denied:=false;begin update public.finders set criado_por=u where id=f;exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'author rewrite';end if;
+ denied:=false;begin delete from public.finders where id=f;exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'delete';end if;
+ denied:=false;begin insert into public.finders(tenant_id,tipo,nome) values(a,'X','invalid');exception when check_violation then denied:=true;end;if not denied then raise exception 'type';end if;
+ update public.finders set ativo=false where id=f;get diagnostics n=row_count;if n<>1 then raise exception 'deactivate';end if;
+ update public.finders set ativo=true,nome='Parceiro atualizado' where id=f;get diagnostics n=row_count;if n<>1 then raise exception 'reactivate';end if;
+ perform set_config('request.jwt.claim.sub',h::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',h,'role','authenticated')::text,true);
+ insert into public.finders(tenant_id,tipo,nome) values(b,'PF','Parceiro B');
+ if exists(select 1 from public.finders where tenant_id=a) then raise exception 'cross read';end if;
+ update public.finders set nome='wrong' where id=f;get diagnostics n=row_count;if n<>0 then raise exception 'cross edit';end if;
+ perform set_config('request.jwt.claim.sub',u::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'role','authenticated')::text,true);
+ if exists(select 1 from public.finders) then raise exception 'seller read';end if;
+ denied:=false;begin insert into public.finders(tenant_id,tipo,nome) values(a,'PF','seller');exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'seller insert';end if;
+ perform set_config('request.jwt.claim.sub',ad::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',ad,'role','authenticated')::text,true);
+ if (select count(*) from public.finders where tenant_id in(a,b))<>3 then raise exception 'admin read';end if;
+ execute 'reset role';update public.perfis set ativo=false where id=g;
+ execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',g::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',g,'role','authenticated')::text,true);
+ if exists(select 1 from public.finders where tenant_id=a) then raise exception 'inactive manager';end if;
+ execute 'reset role';update public.perfis set ativo=true where id=g;update public.tenants set ativo=false where id=a;
+ execute 'set local role authenticated';
+ if exists(select 1 from public.finders where tenant_id=a) then raise exception 'inactive company';end if;
+ execute 'reset role';update public.tenants set ativo=true where id=a;
+ execute 'set local role authenticated';
+ s:=clock_timestamp();insert into public.finders(tenant_id,tipo,nome) select a,'PJ','Benchmark '||i from generate_series(1,500) i;
+ ms:=round(extract(epoch from clock_timestamp()-s)*1000,3);
+ if (select count(*) from public.finders where tenant_id=a)<>502 then raise exception 'bench rows';end if;
+ execute 'reset role';execute 'set local role anon';denied:=false;begin perform count(*) from public.finders;exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'anon read';end if;
+ execute 'reset role';perform set_config('iad.finders.evidence',jsonb_build_object('pf_pj',true,'manager_isolation',true,'admin_scope',true,'seller_denied',true,'anon_denied',true,'inactive_denied',true,'immutable_tenant_author',true,'archive_restore',true,'delete_denied',true,'invalid_type_denied',true,'batch_rows',500,'batch_ms',ms)::text,true);
+end $t$;
+select current_setting('iad.finders.evidence')::jsonb evidence;
+rollback;

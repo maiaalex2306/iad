@@ -1,0 +1,2 @@
+# Isolamento individual dos canais existentes
+SQL candidato, teste em homologação com rollback. E-mails por dono, gestor/admin; WhatsApp por número registrado e atribuído, histórico sem vínculo preservado para gestão. Não cria número Meta, não envia mensagens e não habilita canais externos Finder. A atribuição do número transfere visibilidade do histórico: requer escolha explícita. Necessária homologação de interface e provedores antes de publicar.

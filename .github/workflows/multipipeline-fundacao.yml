@@ -1,0 +1,87 @@
+name: MultiPipeline — fundação isolada
+on:
+  push:
+    branches: ['feat/multipipeline-fundacao-20261229']
+    paths: ['src/multipipeline-core.mjs','src/multipipeline-view.mjs','src/app.js','src/views.js','src/store.js','src/nuvem.js','src/ia.js','src/config.js','tests/multipipeline-core.test.mjs','tests/multipipeline-view.test.mjs','tests/multipipeline-browser.mjs','tests/multipipeline-auth-real.mjs','nuvem/**/20261229_multipipeline*','nuvem/**/20261230_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths: ['src/multipipeline-core.mjs','src/multipipeline-view.mjs','src/app.js','src/views.js','src/store.js','src/nuvem.js','src/ia.js','src/config.js','tests/multipipeline-core.test.mjs','tests/multipipeline-view.test.mjs','tests/multipipeline-browser.mjs','tests/multipipeline-auth-real.mjs','nuvem/**/20261229_multipipeline*','nuvem/**/20261230_multipipeline*','.github/workflows/multipipeline-fundacao.yml']
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable_ci
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check src/app.js
+          node --check src/views.js
+          node --check src/store.js
+          node --check src/nuvem.js
+          node --check src/ia.js
+      - run: node --test tests/multipipeline-core.test.mjs tests/multipipeline-view.test.mjs
+      - name: SQL in disposable PostgreSQL
+        env:
+          PGPASSWORD: disposable_ci
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_catalogo.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_catalogo.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_oportunidades_fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_oportunidades.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_oportunidades.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_gestao.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_gestao.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261229_multipipeline_rotas.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261229_multipipeline_rotas.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/migrations/20261230_multipipeline_recebimento.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f nuvem/testes/20261230_multipipeline_recebimento.sql
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/multipipeline-browser.mjs
+  auth-real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: supabase/setup-cli@v3
+      - name: Start disposable Supabase
+        run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,postgres-meta,mailpit,logflare,vector,supavisor
+      - name: Install actual schema and candidate migrations
+        run: |
+          DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          for f in nuvem/schema.sql nuvem/correcao-03-convites.sql nuvem/correcao-05-gestor.sql nuvem/migrations/20261107_sou_gestor_ignorar_perfis_inativos.sql nuvem/correcao-17-sinais.sql nuvem/correcao-23-notas-rapidas.sql nuvem/perf-03d-cas.sql nuvem/testes/20261229_multipipeline_auth_fixture.sql nuvem/migrations/20261229_multipipeline_catalogo.sql nuvem/migrations/20261229_multipipeline_oportunidades.sql nuvem/migrations/20261229_multipipeline_gestao.sql nuvem/migrations/20261229_multipipeline_rotas.sql nuvem/migrations/20261230_multipipeline_recebimento.sql; do
+            psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f "$f"
+          done
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema'"
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Real authenticated HTTP and full application browser tests
+        run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          export API_URL=http://127.0.0.1:54321
+          node tests/multipipeline-auth-real.mjs

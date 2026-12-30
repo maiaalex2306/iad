@@ -1,0 +1,51 @@
+begin;
+do $t$ declare a uuid:=gen_random_uuid();b uuid:=gen_random_uuid();m uuid:=gen_random_uuid();v uuid:=gen_random_uuid();f uuid:=gen_random_uuid();x uuid:=gen_random_uuid();ad uuid:=gen_random_uuid();k text:=gen_random_uuid()::text;
+begin
+ insert into public.tenants(id,nome,ativo) values(a,'E01 ROLE A',true),(b,'E01 ROLE B',true);
+ insert into public.convites(email,tenant_id,papel) values(m||'@example.test',a,'gestor'),(v||'@example.test',a,'usuario'),(f||'@example.test',a,'usuario'),(x||'@example.test',b,'usuario'),(ad||'@example.test',a,'admin');
+ insert into auth.users(id,email) values(m,m||'@example.test'),(v,v||'@example.test'),(f,f||'@example.test'),(x,x||'@example.test'),(ad,ad||'@example.test');
+ insert into public.contas(id,tenant_id,dono_id,nome) values(k||'f',a,f,'Finder'),(k||'v',a,v,'Vendedor'),(k||'s',a,null,'Compartilhada'),(k||'x',b,x,'Outra empresa');
+ insert into public.produtos(id,tenant_id,nome) values(k||'p',a,'Produto');
+ insert into public.emails(id,tenant_id,enviada_em) values(k||'e',a,now());
+ insert into public.caixas_email(tenant_id,dono_id,endereco) values(a,f,f||'@example.test');
+ insert into public.sinais(id,tenant_id) values(k||'sinal',a);
+ insert into public.contas(id,tenant_id,dono_id,nome) select k||'-bench-'||i,a,v,'bench' from generate_series(1,500) i;
+ perform set_config('iad.roles.fixture',jsonb_build_object('a',a,'b',b,'m',m,'v',v,'f',f,'x',x,'ad',ad,'k',k)::text,true);
+end $t$;
+do $t$ declare j jsonb:=current_setting('iad.roles.fixture')::jsonb;m uuid:=(j->>'m')::uuid;a uuid:=(j->>'a')::uuid;n int;s timestamptz;
+begin execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',m::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true); s:=clock_timestamp();for i in 1..100 loop select count(*) into n from public.contas where tenant_id=a and id like (j->>'k')||'-bench-%';if n<>500 then raise exception 'gestor count %',n;end if;end loop;
+ perform set_config('iad.roles.before',round(extract(epoch from clock_timestamp()-s)*1000,2)::text,true);execute 'reset role';end $t$;
+\ir ../sql/etapa01-papeis-finder.sql
+do $t$ declare j jsonb:=current_setting('iad.roles.fixture')::jsonb;a uuid:=(j->>'a')::uuid;m uuid:=(j->>'m')::uuid;v uuid:=(j->>'v')::uuid;f uuid:=(j->>'f')::uuid;x uuid:=(j->>'x')::uuid;ad uuid:=(j->>'ad')::uuid;k text:=j->>'k';denied boolean;n int;
+begin
+ update public.perfis set papel='finder',ativo=false where id=f;
+ denied:=false;begin update public.perfis set ativo=true where id=f;exception when check_violation then denied:=true;end;if not denied then raise exception 'activation gate';end if;
+ execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',m::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
+ if (select count(*) from public.perfis where id in(m,v,f,x,ad))<>3 or exists(select 1 from public.perfis where id in(x,ad)) then raise exception 'manager roster';end if;
+ denied:=false;begin perform public.definir_papel_do_perfil(v,'admin');exception when others then denied:=true;end;if not denied then raise exception 'manager escalation';end if;
+ perform set_config('request.jwt.claim.sub',v::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',v,'role','authenticated')::text,true);
+ if (select count(*) from public.perfis where id in(m,v,f,x,ad))<>1 or (select count(*) from public.contas where tenant_id=a)<>502 then raise exception 'seller visibility';end if;
+ perform set_config('request.jwt.claim.sub',ad::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',ad,'role','authenticated')::text,true);
+ if (select count(*) from public.perfis where id in(m,v,f,x,ad))<>5 or not exists(select 1 from public.contas where id=k||'x') then raise exception 'admin visibility';end if;
+ execute 'reset role';
+ -- Somente teste sintético, com rollback integral.
+ alter table public.perfis drop constraint perfis_finder_ativacao_check;
+ update public.perfis set ativo=true where id=f;
+ execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',f::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',f,'role','authenticated')::text,true);
+ if public.sou_admin() or public.sou_gestor() or public.meu_tenant() is distinct from a then raise exception 'finder identity';end if;
+ if (select count(*) from public.contas where id like k||'%')<>1 or not exists(select 1 from public.contas where id=k||'f') then raise exception 'finder portfolio';end if;
+ insert into public.contas(id,tenant_id,dono_id,nome) values(k||'new',a,f,'valid');
+ denied:=false;begin insert into public.contas(id,tenant_id,dono_id,nome) values(k||'bad',a,null,'bad');exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'finder shared write';end if;
+ denied:=false;begin update public.contas set dono_id=null where id=k||'f';exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'finder owner reset';end if;
+ if exists(select 1 from public.tenants where id=a) or exists(select 1 from public.emails where id=k||'e') or exists(select 1 from public.caixas_email where dono_id=f) or exists(select 1 from public.sinais where id=k||'sinal') or exists(select 1 from public.iad_sync_usuario_eventos where usuario_id=f) then raise exception 'finder corporate channel leak';end if;
+ if not exists(select 1 from public.produtos where id=k||'p') then raise exception 'catalog read';end if;
+ update public.produtos set nome='bad' where id=k||'p';get diagnostics n=row_count;if n<>0 then raise exception 'catalog write';end if;
+ denied:=false;begin insert into public.produtos(id,tenant_id,nome) values(k||'badp',a,'bad');exception when insufficient_privilege then denied:=true;end;if not denied then raise exception 'catalog insert';end if;
+ execute 'reset role';update public.perfis set ativo=false where id=f;alter table public.perfis add constraint perfis_finder_ativacao_check check(papel<>'finder' or ativo is false);
+ perform set_config('iad.roles.result','{"activation_gate":true,"manager_team":true,"manager_escalation_denied":true,"seller_legacy":true,"admin_legacy":true,"finder_own_only":true,"finder_own_create":true,"finder_shared_denied":true,"finder_owner_reset_denied":true,"corporate_channels_denied":true,"catalog_read_only":true}',true);
+end $t$;
+do $t$ declare j jsonb:=current_setting('iad.roles.fixture')::jsonb;m uuid:=(j->>'m')::uuid;a uuid:=(j->>'a')::uuid;n int;s timestamptz;
+begin execute 'set local role authenticated';perform set_config('request.jwt.claim.sub',m::text,true);perform set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true); s:=clock_timestamp();for i in 1..100 loop select count(*) into n from public.contas where tenant_id=a and id like (j->>'k')||'-bench-%';if n<>500 then raise exception 'gestor count %',n;end if;end loop;
+ perform set_config('iad.roles.after',round(extract(epoch from clock_timestamp()-s)*1000,2)::text,true);execute 'reset role';end $t$;
+select current_setting('iad.roles.result')::jsonb evidence,current_setting('iad.roles.before')::numeric before_ms,current_setting('iad.roles.after')::numeric after_ms;
+rollback;

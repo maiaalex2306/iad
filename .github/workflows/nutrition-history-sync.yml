@@ -1,0 +1,40 @@
+name: Nutrição — NULL seguro no sync CAS
+on:
+  pull_request:
+    branches: ['claude/decisoes-estagios-vendas-eckjo0']
+    paths:
+      - 'src/nuvem.js'
+      - 'scripts/nutrition-history-sync.test.cjs'
+      - 'src/config.js'
+      - 'sw.js'
+      - '.github/workflows/nutrition-history-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nutrition-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify JavaScript and preserve nutrition history
+        run: |
+          node --check src/nuvem.js
+          node --check scripts/nutrition-history-sync.test.cjs
+          node --test scripts/nutrition-history-sync.test.cjs
+      - name: Ensure app and service worker versions match
+        run: |
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const config=fs.readFileSync('src/config.js','utf8');
+          const sw=fs.readFileSync('sw.js','utf8');
+          const cfg=config.match(/numero:\s*['"]([^'"]+)['"]/);
+          const cache=sw.match(/const\s+CACHE\s*=\s*['"]iad-crm-([^'"]+)['"]/);
+          if(!cfg||!cache||cfg[1]!==cache[1]){
+            console.error('Versao app/service worker diverge:',cfg&&cfg[1],cache&&cache[1]);
+            process.exit(1);
+          }
+          NODE

@@ -1,0 +1,14 @@
+name: LH — Resultado operacional e reutilização de contexto
+on:
+  pull_request:
+    branches: [claude/decisoes-estagios-vendas-eckjo0]
+permissions:
+  contents: read
+jobs:
+  lh-resultado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testar conciliação e navegação LH
+        run: node --test tests/lh-resultado-operacional.test.mjs

@@ -1,0 +1,21 @@
+name: Mega LH conexão segura
+on:
+  pull_request:
+    paths: ['nuvem/funcoes/lh-conexao/**','tests/mega-lh-conexao.test.mjs','ponte/worker.js','.github/workflows/mega-lh-conexao.yml']
+  push:
+    branches: ['feature/etapa01-escopo-privado-20261217']
+    paths: ['nuvem/funcoes/lh-conexao/**','tests/mega-lh-conexao.test.mjs','.github/workflows/mega-lh-conexao.yml','src/mega-admin.js']
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: denoland/setup-deno@v2
+        with: {deno-version: 'v2.x'}
+      - run: node --check src/mega-admin.js && deno check nuvem/funcoes/lh-conexao/index.ts
+      - run: node --test tests/mega-lh-conexao.test.mjs tests/mega-lh-importacao.test.cjs tests/etapa01-ponte.test.mjs

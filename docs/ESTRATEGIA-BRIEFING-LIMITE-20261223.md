@@ -1,0 +1,7 @@
+# v286.157 — Limite de saída na preparação do plano
+
+Incidente confirmado em produção: preparação de campanha, Claude Sonnet 5.5, 53.458 tokens de entrada, 11.000 de saída (teto) e 76.885 ms. Não houve gravação de plano incompleto. O orçamento de saída inclui raciocínio e resposta; a mensagem de extração não identificava a operação corretamente.
+
+Intervenção limitada ao briefing operacional: usar o JSON estruturado e thinking between_tools com effort high no Sonnet 5.5, já suportado no fluxo de extração. O briefing converte estratégia aprovada em diretrizes, não redescobre o mercado. Mantém o teto de 11.000, o contexto obrigatório, o schema, os critérios de validação e as cardinalidades. Prompt de concisão evita repetir textos e permite marcador de expressão literal, restaurada deterministicamente a partir das fontes existentes; marcador sem fonte é rejeitado. Não altera a lógica de descoberta nem os demais modelos, não grava JSON truncado nem repete uma resposta interrompida automaticamente. Mensagem contextualizada para campanha.
+
+Referência pública: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5 (Running without up-front thinking; thinking counts toward max_tokens). A configuração de resposta direta é uma escolha de engenharia para a etapa operacional, não para análise estratégica. A qualidade da resposta real exige conferência com BYOK da empresa; testes simulados não comprovam desempenho semântico.

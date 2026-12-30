@@ -1,0 +1,20 @@
+name: Gestão comercial — interface operacional
+on:
+  pull_request:
+    branches: [claude/decisoes-estagios-vendas-eckjo0]
+    paths: ['src/app.js','src/views.js','src/mega-admin.js','assets/styles.css','tests/gestao-comercial-ui.cjs','.github/workflows/gestao-comercial-ui.yml']
+permissions:
+  contents: read
+jobs:
+  interface:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - run: node --check src/app.js && node --check src/views.js && node --check src/mega-admin.js
+      - run: node --test tests/mega-carteiras.test.cjs tests/mega-lh-importacao.test.cjs tests/mega-portal-admin.test.cjs
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/gestao-comercial-ui.cjs
