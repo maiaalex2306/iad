@@ -41,6 +41,26 @@ const tipo={fato:'Fato registrado',decisao:'Decisão registrada',hipotese:'Hipó
 function card(t,desc){const c=e('section','','es-card');if(t)c.append(e('h3',t));if(desc)c.append(e('p',desc,'small muted'));return c;}
 function dataBR(v){return v?new Date(v).toLocaleString('pt-BR'):'';}
 async function sha(buffer){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',buffer))].map(v=>v.toString(16).padStart(2,'0')).join('');}
+// Sonda de disponibilidade da UI, nunca autorização. O servidor resolve e
+// valida a credencial própria a cada pedido. Cache positivo breve, somente na
+// instância do painel, sem segredo, e compartilhamento de sondas concorrentes.
+export function criarSondaIAEstrategia(ler,validar=()=>{},agora=()=>Date.now(),ttl=30000){
+ let cache=null,pendente=null,geracao=0;
+ const invalidar=()=>{cache=null;pendente=null;geracao++;};
+ const consultar=async()=>{
+  validar();if(cache&&agora()<cache.ate)return cache.valor;
+  if(pendente)return pendente;
+  const g=geracao;
+  const p=Promise.resolve().then(()=>{validar();return ler();}).then(c=>{
+   validar();if(g!==geracao)throw Error('Sonda de IA invalidada.');
+   const valor={modo:c?.modo,tem_segredo:c?.tem_segredo===true,provedor:c?.provedor};
+   if(valor.modo==='byok'&&valor.tem_segredo)cache={valor,ate:agora()+ttl};
+   return valor;
+  }).finally(()=>{if(pendente===p)pendente=null;});
+  pendente=p;return p;
+ };
+ return {consultar,invalidar};
+}
 export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,registrarAtividade=()=>{}}){
  if(!valido()||!podeAcessar(usuario,nuvem.sessao()))return;
  const perfil=await nuvem.meuPerfil();if(!valido())return;
@@ -51,9 +71,10 @@ export async function mountEstrategia({root,nuvem,usuario,valido,lerDocumentos,r
  try{const l=JSON.parse(sessionStorage.getItem(logKey)||'[]');if(Array.isArray(l))state.logs=l.slice(-500);}catch{}
  const q=(t,p={})=>nuvem.estrategiaDados('listar',{tabela:t,...p});
  const insert=(t,dados,recibo=false)=>nuvem.estrategiaDados('inserir',{tabela:t,dados,...(recibo?{recibo:true}:{})});
- const atualizarIA=async()=>{try{const c=await nuvem.estrategiaStatusIA();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;state.iaProvedor=state.iaAtiva?c?.provedor:'';}catch{state.iaAtiva=false;}};
- const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');const resposta=await nuvem.estrategiaIA(p);check();registrarAtividade();return resposta;};
  const check=()=>{if(!valido())throw Error('Sessão ou tela alterada.');};
+ const sondaIA=criarSondaIAEstrategia(()=>nuvem.estrategiaStatusIA(),check);
+ const atualizarIA=async()=>{try{const c=await sondaIA.consultar();check();state.iaAtiva=c?.modo==='byok'&&c?.tem_segredo===true;state.iaProvedor=state.iaAtiva?c?.provedor:'';}catch{state.iaAtiva=false;state.iaProvedor='';}};
+ const ia=async p=>{await atualizarIA();check();if(!state.iaAtiva)throw Error('Cadastre a chave de IA própria da empresa em Configuração → IA por empresa. Seus documentos e rascunhos continuam disponíveis.');try{const resposta=await nuvem.estrategiaIA(p);check();registrarAtividade();return resposta;}catch(err){sondaIA.invalidar();if(err?.status===401||err?.status===403){state.iaAtiva=false;state.iaProvedor='';}throw err;}};
  let autosaveTimer=null;
  const mark=()=>{state.dirty=true;const n=root.querySelector('[data-es-dirty]');if(n)n.textContent='Alterações a salvar';agendarSalvar();};
  function agendarSalvar(){
