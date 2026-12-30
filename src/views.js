@@ -2589,7 +2589,7 @@
     const corpo = resumos.length
       ? (modoPipeline === 'kanban'
           ? kanban(visiveis, resumos)
-          : '<div class="lista">' + visiveis.map(function(r){const card=cardOportunidade(r);return !selecaoPipeline&&global.IADMultiPipeline?.ready()&&global.IADMultiPipeline.listar().filter(p=>p.ativo).length>1?'<div class="mp-lista-item">'+card+'<button class="btn ghost mini" onclick="App.transferirPipeline(\''+r.op.id+'\')">Transferir pipeline</button></div>':card;}).join('') + '</div>')
+          : '<div class="lista">' + visiveis.map(r=>global.IADMultiPipeline?.itemListaHTML?.(r.op,cardOportunidade(r),selecaoPipeline)||cardOportunidade(r)).join('') + '</div>')
       : '<div class="vazio">Nenhuma negociação com estes filtros.' +
         foraDoRecorte() +
         (quantosNaGaveta() || pipelineFiltro.responsavel !== 'todos' || pipelineFiltro.busca
@@ -2633,8 +2633,7 @@
         (m === 'lista' ? '☰ Lista' : '▦ Kanban') + '</button>';
     }).join(' ');
 
-    const M=global.IADMultiPipeline,ativos=M?.ready()?M.listar().filter(p=>p.ativo):[];
-    const titulo=ativos.length?'<label class="campo mp-seletor"><span>Pipeline comercial</span><select aria-label="Pipeline comercial" onchange="App.ir(this.value)" data-ajuda="Selecione o quadro que deseja visualizar. Não transfere oportunidades.">'+ativos.map(p=>'<option value="'+esc(p.padrao?'#/pipeline':'#/pipeline/'+p.id)+'"'+(p.padrao?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':'<h1>Pipeline</h1>';
+    const titulo=global.IADMultiPipeline?.seletorHTML?.(esc)||'<h1>Pipeline</h1>';
     return '<div class="row">'+titulo+'<span class="espaco"></span>' + alternar +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
@@ -2717,7 +2716,7 @@
       '</div>' +
       tarjaDeAtraso(r) +
       tarjaDeConversas(r.op) +
-      (global.IADMultiPipeline?.ready()&&global.IADMultiPipeline.listar().filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+r.op.id+'\')">Transferir pipeline</button>':'') +
+      (global.IADMultiPipeline?.transferirHTML?.(r.op)||'') +
       '<div class="rodape-mini">' + seta(i - 1, '‹', 'Voltar para ') + seta(i + 1, '›', 'Avançar para ') + '</div>' +
       '</article>';
   }

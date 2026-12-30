@@ -214,5 +214,8 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
   dlg.append(body,footer);dlg.addEventListener('close',()=>dlg.remove());doc.body.append(dlg);dlg.showModal();
  }
  function contexto(op){const x=info(op);return x?{id:x.pipeline.id,nome:x.pipeline.nome,etapaAtual:x.etapa.nome,funcaoComercial:x.etapa.funcao_comercial,etapas:stages(x.pipeline).map(e=>({id:e.id,nome:e.nome,funcaoComercial:e.funcao_comercial,ordem:e.ordem}))}:null}
- return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh,painel:(est,id,esc)=>painelPorPipeline(est,listar(),id,esc)};
+ function seletorHTML(esc){const ativos=listar().filter(p=>p.ativo);return ativos.length?'<label class="campo mp-seletor"><span>Pipeline comercial</span><select aria-label="Pipeline comercial" onchange="App.ir(this.value)" data-ajuda="Selecione o quadro que deseja visualizar. Não transfere oportunidades.">'+ativos.map(p=>'<option value="'+esc(p.padrao?'#/pipeline':'#/pipeline/'+p.id)+'"'+(p.padrao?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':''}
+ function transferirHTML(op){return ready()&&safe(op.id)&&op.tenantId===tenant&&cat.filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':''}
+ function itemListaHTML(op,card,selecao){const b=!selecao&&transferirHTML(op);return b?'<div class="mp-lista-item">'+card+b+'</div>':card}
+ return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh,seletorHTML,transferirHTML,itemListaHTML,painel:(est,id,esc)=>painelPorPipeline(est,listar(),id,esc)};
 }
