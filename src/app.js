@@ -508,6 +508,7 @@
        sair: quem confere uma conta antes de marcar precisa voltar para o que
        já tinha marcado. */
     if (hash !== '#/pipeline' && hash.indexOf('#/op/') !== 0) V.esquecerSelecaoDoPipeline();
+    if(hash!==rolagemAnterior&&hash.startsWith('#/pipeline')&&rolagemAnterior?.startsWith('#/pipeline')){V.pipelineFiltrar({etapa:''});V.esquecerSelecaoDoPipeline();}
 
     /* A faixa entra DENTRO do conteúdo, e não entre a barra e ele: no desktop
        o topo é fixo, quem fica antes do <main> nasce embaixo dele, e a faixa
@@ -1009,7 +1010,7 @@
   }
 
   function repintarTarefas() { return repintarConteudo('#/tarefas', V.tarefas); }
-  function repintarPipeline() { return repintarConteudo('#/pipeline', V.pipeline); }
+  function repintarPipeline() { const p=global.IADMultiPipeline?.pipelineDaTela?.();return p?repintarConteudo(location.hash,()=>'<section id="iad-multipipeline-root" aria-live="polite">'+V.pipeline(p)+'</section>'):repintarConteudo('#/pipeline', V.pipeline); }
   function repintarNutricao() { return repintarConteudo('#/nutricao', V.nutricao); }
 
   /* Concluir várias contando o que aconteceu em cada uma: abre o relato da
@@ -3258,11 +3259,12 @@
        arrastava ficava parado numa janela "Lendo este negócio…" por vários
        segundos, sem poder fazer mais nada — e o que ele queria, que era mudar
        a etapa, já estava decidido antes de a IA abrir a boca. */
+    soltarPersonalizado: function(ev,p,e){ev.preventDefault();const id=ev.dataTransfer.getData('text/plain'),op=Store.oportunidade(id);if(op&&op.pipelineId===p&&!op.desfecho)App.moverEtapaPersonalizada(id,p,e);},
     transferirPipeline: function(opId,validarAntes){global.IADMultiPipeline?.transferir(opId,validarAntes);},
     moverEtapaPersonalizada: function(opId,pipelineId,etapaId,transferencia){
       const op=Store.oportunidade(opId),M=global.IADMultiPipeline;
       if(!op||!Store.visivel(op,true)||!M)return;
-      if(op.desfecho&&!transferencia)return;
+      if(!transferencia&&(op.desfecho||op.pipelineId!==pipelineId))return;
       const dest=M.preparar(pipelineId,etapaId,op.tenantId,op.desfecho?.tipo==='ganho');
       if(!dest||op.desfecho?.tipo==='ganho'&&dest.etapa!=='Venda'){alert('Destino indisponível para esta oportunidade.');return;}
       if(op.pipelineId===dest.pipelineId&&op.etapaId===dest.etapaId)return;

@@ -2121,7 +2121,7 @@
   let limitesKanban = Object.create(null);
   function maisPipeline() { limitePipeline += TAMANHO_LOTE_PIPELINE; }
   function maisKanban(etapa) {
-    if (!P.ETAPAS.includes(etapa) || etapa === 'Venda') return;
+    if ((!P.ETAPAS.includes(etapa) || etapa === 'Venda')&&!global.IADMultiPipeline?.etapaDaTela?.(etapa)) return;
     limitesKanban[etapa] = (limitesKanban[etapa] || TAMANHO_LOTE_KANBAN) + TAMANHO_LOTE_KANBAN;
   }
   function reiniciarKanban() { limitesKanban = Object.create(null); }
@@ -2258,7 +2258,7 @@
     if (f.uf && (!conta || L.sigla(conta.uf) !== f.uf)) return false;
     if (f.municipio && (!conta || L.normalizar(conta.cidade) !== L.normalizar(f.municipio))) return false;
     if (f.segmento && E.segmentoDe(op) !== f.segmento) return false;
-    if (f.etapa && op.etapa !== f.etapa) return false;
+    if (f.etapa && op.etapa !== f.etapa && op.etapaId !== f.etapa) return false;
     if (f.origem && (op.origem || 'Manual') !== f.origem) return false;
     if (f.sdr && op.sdr !== f.sdr) return false;
     if (f.produto && !(op.itens || []).some(function (i) { return i.produtoId === f.produto; })) return false;
@@ -2324,18 +2324,14 @@
     return String(data).replace(/\d/g, function (d) { return String(9 - Number(d)); });
   }
 
-  function resumosDoPipeline(est) {
+  function resumosDoPipeline(est, p) {
     const f = pipelineFiltro;
     return ordenarPipeline(
       (global.IADPipelinePerf
         ? global.IADPipelinePerf.resumos(est)
         : est.oportunidades.map(E.resumo))
-        .filter(function (r) { return (!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(r.op))&&passaNoFiltroPipeline(r, f); })
-        /* "Todos" não inclui nutrição, de propósito. Nutrição é o que saiu da
-           previsão: deixá-la no total faria o contador e a soma em reais
-           prometerem receita que ninguém está perseguindo — que é exatamente
-           o vício que este app existe para tirar do funil. Ela tem chip
-           próprio, e é lá que se olha. */
+        .filter(function (r) { return (p?global.IADMultiPipeline.filtroQuadro(r.op,p):!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(r.op))&&passaNoFiltroPipeline(r, f); })
+        /* Nutrição fica fora de Todos e possui filtro próprio. */
         .filter(function (r) {
           if (filtroGrupo === 'todos') return r.classe.id !== 'nutricao';
           return r.classe.id === filtroGrupo;
@@ -2361,9 +2357,7 @@
         '<button type="button" onclick="App.pipelineLimpar(\'' + alvo + '\')" aria-label="Remover filtro">✕</button></span>';
     };
     const c = [];
-    /* O recorte do administrador vira chip como qualquer outro: ele é global e
-       silencioso, e filtro que não aparece é filtro que a pessoa esquece que
-       ligou — depois jura que sumiu negócio da carteira. */
+    /* Exibir também o recorte global do administrador. */
     if (A.ehAdmin()) {
       const g = A.filtros();
       if (g.tenant !== 'todas') {
@@ -2383,7 +2377,7 @@
     if (f.uf) c.push(chip('UF ' + f.uf, 'uf'));
     if (f.municipio) c.push(chip('Município ' + f.municipio, 'municipio'));
     if (f.segmento) c.push(chip(f.segmento, 'segmento'));
-    if (f.etapa) c.push(chip('Etapa ' + f.etapa, 'etapa'));
+    if (f.etapa) c.push(chip('Etapa ' + (global.IADMultiPipeline?.etapaDaTela?.(f.etapa)?.nome||f.etapa), 'etapa'));
     if (f.produto) { const p = Store.produto(f.produto); c.push(chip(p ? p.nome : 'Produto', 'produto')); }
     if (f.origem) c.push(chip('Origem ' + f.origem, 'origem'));
     if (f.sdr) c.push(chip('SDR ' + f.sdr, 'sdr'));
@@ -2539,7 +2533,7 @@
       seletor('Segmento', 'App.pipelineCampo(\'segmento\', this.value)',
         [{ valor: '', rotulo: 'Todos' }].concat(segmentos.map(function (x) { return { valor: x, rotulo: x }; })), f.segmento) +
       seletor('Etapa CRM', 'App.pipelineCampo(\'etapa\', this.value)',
-        [{ valor: '', rotulo: 'Todas' }].concat(P.ETAPAS.map(function (x) { return { valor: x, rotulo: x }; })), f.etapa) +
+        [{ valor: '', rotulo: 'Todas' }].concat(global.IADMultiPipeline?.opcoesDaTela?.()||P.ETAPAS.map(function (x) { return { valor: x, rotulo: x }; })), f.etapa) +
       seletor('Produto ou serviço', 'App.pipelineCampo(\'produto\', this.value)',
         [{ valor: '', rotulo: 'Todos' }].concat(produtos.map(function (p) { return { valor: p.id, rotulo: p.nome }; })), f.produto) +
 
@@ -2563,7 +2557,7 @@
       '<button class="btn" value="ok" type="submit">Ver o resultado</button></div></form>';
   }
 
-  function pipeline() {
+  function pipeline(p) {
     const est = Store.dados();
     const filtros = FILTROS.map(function (f) {
       return '<button class="pill' + (filtroGrupo === f[0] ? ' orange' : '') +
@@ -2571,24 +2565,21 @@
         esc(f[1]) + '</button>';
     }).join(' ');
 
-    /* O grupo "Encerrados" era um filtro à parte com lista própria. Agora é o
-       Status da barra que decide isso, e a pill continua ali como atalho:
-       clicar nela é o mesmo que escolher "Todas" no status. */
+    /* Encerrados mantém a lista histórica. */
     if (filtroGrupo === 'fechados') {
-      return cabecalhoPipeline(filtros) + listaFechados(global.IADMultiPipeline?{...est,oportunidades:est.oportunidades.filter(global.IADMultiPipeline.defaultFilter)}:est);
+      return cabecalhoPipeline(filtros,p) + listaFechados(global.IADMultiPipeline?{...est,oportunidades:est.oportunidades.filter(o=>p?global.IADMultiPipeline.filtroQuadro(o,p):global.IADMultiPipeline.defaultFilter(o))}:est);
     }
 
-    const resumos = resumosDoPipeline(est);
+    const resumos = resumosDoPipeline(est,p);
     const total = est.oportunidades.filter(function (o) {
-      return (!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(o))&&(pipelineFiltro.status !== 'abertas' || !o.desfecho);
+      return (p?global.IADMultiPipeline.filtroQuadro(o,p):!global.IADMultiPipeline||global.IADMultiPipeline.defaultFilter(o))&&(pipelineFiltro.status !== 'abertas' || !o.desfecho);
     }).length;
 
-    /* Lista: paginação global. Kanban: cada etapa tem paginação própria.
-       O corte global escondia Diagnóstico quando Conexão tinha centenas de cartões. */
+    /* Lista pagina globalmente; Kanban pagina cada etapa. */
     const visiveis = modoPipeline === 'kanban' ? resumos : resumos.slice(0, limitePipeline);
-    const corpo = resumos.length
+    const corpo = resumos.length||p&&modoPipeline==='kanban'
       ? (modoPipeline === 'kanban'
-          ? kanban(visiveis, resumos)
+          ? (p?global.IADMultiPipeline.kanbanHTML(p,resumos,limitesKanban,TAMANHO_LOTE_KANBAN,cartaoKanban,esc,U):kanban(visiveis,resumos))
           : '<div class="lista">' + visiveis.map(r=>global.IADMultiPipeline?.itemListaHTML?.(r.op,cardOportunidade(r),selecaoPipeline)||cardOportunidade(r)).join('') + '</div>')
       : '<div class="vazio">Nenhuma negociação com estes filtros.' +
         foraDoRecorte() +
@@ -2596,20 +2587,14 @@
           ? ' <button class="link" onclick="App.pipelineLimpar(\'tudo\')">Limpar os filtros</button>'
           : '') + '</div>';
 
-    /* Só na lista. No kanban o cartão já carrega o arrasto, e um clique que
-       às vezes abre, às vezes marca e às vezes arrasta é um clique que
-       ninguém confia. */
-    const selecao = modoPipeline === 'lista' ? barraDeSelecao(resumos) : '';
+    /* Seleção em lote apenas no fluxo original de lista. */
+    const selecao = modoPipeline === 'lista' && !p ? barraDeSelecao(resumos) : '';
 
-    return cabecalhoPipeline(filtros) + barraDoPipeline(resumos, total) + corpo +
+    return cabecalhoPipeline(filtros,p) + barraDoPipeline(resumos, total) + corpo +
       (modoPipeline === 'lista' ? faixaMaisPipeline(resumos.length) : '') + selecao;
   }
 
-  /* O recorte do administrador não é um filtro da barra: mora no menu do
-     usuário, no canto oposto da tela, e o chip que o mostra fica ao lado do
-     contador. Quem escolheu uma empresa e voltou horas depois lê "nenhuma
-     negociação" e conclui que perdeu a carteira — foi o que aconteceu. Aqui a
-     tela diz quantas existem fora do recorte e leva de volta. */
+  /* O recorte global do administrador é indicado junto ao contador. */
   function foraDoRecorte() {
     const ctx = Store.contexto();
     if (!ctx.admin || !ctx.filtros || ctx.filtros.tenant === 'todas') return '';
@@ -2624,7 +2609,7 @@
       '<button class="link" onclick="App.filtrarTenant(\'todas\')">Ver todas as empresas</button></p>';
   }
 
-  function cabecalhoPipeline(filtros) {
+  function cabecalhoPipeline(filtros,p) {
     const alternar = ['lista', 'kanban'].map(function (m) {
       return '<button class="pill' + (modoPipeline === m ? ' orange' : '') + '" onclick="App.modoPipeline(\'' + m + '\')" data-ajuda="' +
         (m === 'lista' ? 'Lista ordenada pela saúde da decisão, com IAD, tempo sem evidência e cobertura em cada linha.'
@@ -2633,9 +2618,9 @@
         (m === 'lista' ? '☰ Lista' : '▦ Kanban') + '</button>';
     }).join(' ');
 
-    const titulo=global.IADMultiPipeline?.seletorHTML?.(esc)||'<h1>Pipeline</h1>';
+    const titulo=global.IADMultiPipeline?.seletorHTML?.(esc,p)||'<h1>Pipeline</h1>';
     return '<div class="row">'+titulo+'<span class="espaco"></span>' + alternar +
-      '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
+      '<button class="btn alt mini" onclick="'+(p?global.IADMultiPipeline.novaAcao(p):'App.novaOportunidade()')+'" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
 
@@ -2703,7 +2688,7 @@
 
     return '<article class="mini g-' + r.classe.id + (r.tarefasAtrasadas ? ' com-atraso' : '') + '" draggable="true" ' +
       'ondragstart="App.arrastar(event,\'' + r.op.id + '\')" onclick="App.abrir(\'' + r.op.id + '\')">' +
-      '<div class="titulo">' + esc(r.op.titulo) + '</div>' +
+      (global.IADMultiPipeline?.tituloKanbanHTML?.(r.op,esc)||'<div class="titulo">' + esc(r.op.titulo) + '</div>') +
       '<div class="tiny muted">' + esc((r.conta && r.conta.nome) || '') + '</div>' +
       '<div class="row" style="margin:7px 0 4px;gap:6px">' + tiraDecisao(r.op) + '</div>' +
       '<div class="row tiny" style="gap:6px">' +
@@ -2717,7 +2702,7 @@
       tarjaDeAtraso(r) +
       tarjaDeConversas(r.op) +
       (global.IADMultiPipeline?.transferirHTML?.(r.op)||'') +
-      '<div class="rodape-mini">' + seta(i - 1, '‹', 'Voltar para ') + seta(i + 1, '›', 'Avançar para ') + '</div>' +
+      '<div class="rodape-mini">' + (global.IADMultiPipeline?.controlesEtapaHTML?.(r.op,esc)||seta(i - 1, '‹', 'Voltar para ') + seta(i + 1, '›', 'Avançar para ')) + '</div>' +
       '</article>';
   }
 
@@ -3003,11 +2988,7 @@
   function cardOportunidade(r) {
     const comp = r.compromisso;
 
-    /* Em modo seleção o cartão inteiro vira o alvo do clique, e não uma
-       caixinha de 14 pixels no canto. Duas razões: o cartão já é um
-       <button>, e enfiar outro controle clicável dentro dele seria HTML
-       inválido; e no celular acertar a caixinha é justamente o que faz
-       ninguém triar. */
+    /* O cartão inteiro é o alvo de seleção; não aninhar botões. */
     const selecionando = !!selecaoPipeline;
     const elegivel = podeIrParaNutricao(r.op);
     const marcada = selecionando && !!selecaoPipeline[r.op.id];
@@ -3039,7 +3020,7 @@
           'A etapa organiza o funil e é escolhida por nós. Quem mede se o cliente ' +
           'andou são as oito decisões — mudar a etapa não move nenhuma delas. ' +
           'Parada aqui há ' + r.tempoNaEtapa + ' dia(s).') + '>' +
-        esc(r.op.etapa) + ' · ' + r.tempoNaEtapa + 'd nesta etapa</span></div>' +
+        esc(global.IADMultiPipeline?.label?.(r.op)||r.op.etapa) + ' · ' + r.tempoNaEtapa + 'd nesta etapa</span></div>' +
       '<div class="row tiny">' +
         '<span class="pill"' + ajudaDoIad(r) + '>IAD ' + r.iad + '/' + P.IAD_MAXIMO + '</span>' +
         '<span class="pill ' + r.faixa.classe + '"' + ajudaDaEvidencia(r) + '>' + r.evidenceAge + 'd sem evidência</span>' +
