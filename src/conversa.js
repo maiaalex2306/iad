@@ -471,6 +471,51 @@
     return {resumo:'Aprendizado histórico da empresa',linhas,maisEm:'#/painel'};
   }
   // Entrada comercial = criação registrada, não vencimento nem movimentação.
+  // Recibos registrados no servidor, não aproximações por data de criação local.
+  function pedidoRecebimentosLH(texto){
+    const t=achatar(texto);
+    if(!/\b(linked ?helper|linkleads|lh)\b/.test(t)||
+      !/\b(recebimentos?|recebi|recebemos|recebid[oa]s?|entregas?|importad[oa]s?|importacao|importacoes|importei|importamos|entraram|entrou|entradas?|nov[oa]s?|criad[oa]s?|chegaram|chegou|baixad[oa]s?|pendentes?)\b/.test(t)||
+      /^\s*(crie|criar|cadastre|cadastrar|importe|importar|transferir|mover)\b/.test(t))return null;
+    if(/\b(tarefas?|compromissos?)\b/.test(t))return {erro:'Separe a consulta de recebimentos da consulta de tarefas ou compromissos.'};
+    const hoje=Store.hoje(),dia=n=>{const d=new Date(hoje+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+    const dias=/\bultimos (\d{1,3}) dias\b/.exec(t);let de=hoje,ate=hoje;
+    if(dias){if(Number(dias[1])<1||Number(dias[1])>365)return {erro:'Informe de 1 a 365 dias.'};de=dia(1-Number(dias[1]))}
+    else if(/\bontem\b/.test(t))de=ate=dia(-1);
+    else if(/\b(esta semana|nesta semana|essa semana|na semana)\b/.test(t))de=dia(-((new Date(hoje+'T12:00:00Z').getUTCDay()+6)%7));
+    else if(/\b(este mes|neste mes|esse mes|no mes|deste mes)\b/.test(t))de=hoje.slice(0,7)+'-01';
+    else if(!/\bhoje\b/.test(t))return {erro:'Informe o período: hoje, ontem, esta semana, este mês ou últimos N dias.'};
+    const entidade=/\b(oportunidades?|negocios?|negociacoes?)\b/.test(t)?'oportunidade':/\b(contas?|empresas?|clientes?)\b/.test(t)?'conta':/\b(contatos?|leads?)\b/.test(t)?'contato':'';
+    return {de,ate,entidade,novas:/\b(nov[oa]s?|criad[oa]s?)\b/.test(t)};
+  }
+  async function consultarRecebimentosLH(p){
+    const erro=texto=>({id:'recebimentos_lh',resumo:'Recebimentos LinkedHelper',limparContexto:true,linhas:[linha(texto)]});
+    if(p.erro)return erro(p.erro);
+    const N=global.IADNuvem,e=N?.contextoIA?.(),ctx=Store.contexto(),u=ctx.usuario;
+    if(!u||!e?.tenant||!N?.gestaoRPC)return erro('Selecione uma empresa específica e conecte a sessão para consultar os recebimentos reais. Não foi utilizada IA.');
+    const usuario=ctx.admin&&ctx.filtros?.usuario&&ctx.filtros.usuario!=='todos'?ctx.filtros.usuario:null;
+    const assinatura=()=>JSON.stringify([N.contextoIA()?.assinatura,Store.contexto().usuario?.papel]);
+    const token=assinatura();
+    try{
+      const r=await N.gestaoRPC('iad_lh_relatorio_recebimentos',{p_tenant:e.tenant,p_de:p.de,p_ate:p.ate,p_usuario:usuario});
+      if(assinatura()!==token)return erro('Empresa ou sessão alterada durante a consulta.');
+      if(!r||r.tenant!==e.tenant||r.de!==p.de||r.ate!==p.ate||!Number.isInteger(r.recibos)||!Number.isInteger(r.importados)||!r.vinculos||!Array.isArray(r.amostra))throw Error('Relatório inválido');
+      const nomes={conta:'contas',contato:'contatos',oportunidade:'oportunidades'},v=k=>r.vinculos[k]||{total:0,novas:0,anteriores:0,sem_data:0};
+      const principal=p.entidade?v(p.entidade):null;
+      const titulo=principal?(p.novas?principal.novas:principal.total)+' '+nomes[p.entidade]+(p.novas?' criadas no período':' distintas vinculadas')+' — LinkedHelper':r.recibos+' recibos de importação LinkedHelper';
+      const linhas=[linha('Período: '+data(p.de)+(p.de===p.ate?'':' a '+data(p.ate))+' · horário de Brasília. Fonte: registros do servidor.')];
+      if(r.fila)linhas.push(linha('Fila de entrada: '+r.fila.recebidas+' entregas recebidas; '+r.fila.baixadas+' baixadas e '+r.fila.pendentes+' ainda sem baixa. A data de chegada é diferente da data do recibo.'));
+      else linhas.push(linha('Totais integrais da fila não disponíveis neste recorte. Exibindo recibos autorizados.'));
+      linhas.push(linha(r.recibos+' recibos registrados: '+r.importados+' importados, '+r.reservados+' reservados, '+r.excluidos+' excluídos. Estado atual dos recibos.'));
+      for(const k of Object.keys(nomes)){const q=v(k);linhas.push(linha(nomes[k]+': '+q.total+' distintas; '+q.novas+' criadas no período, '+q.anteriores+' anteriores, '+q.sem_data+' sem data conclusiva.'))}
+      if(r.sem_vinculo_completo)linhas.push(linha(r.sem_vinculo_completo+' recibos importados sem todos os vínculos atualmente disponíveis.'));
+      if(r.escopo==='importador')linhas.push(linha('Filtro de administrador: usuário que registrou a importação, não o responsável atual pela conta.'));
+      const amostra=r.amostra.filter(x=>!p.entidade||x.tipo===p.entidade).filter(x=>!p.novas||x.criado>=p.de&&x.criado<=p.ate);
+      for(const x of amostra)linhas.push(linha(nomes[x.tipo]+': '+(x.nome||'Sem identificação')+' · '+(x.criado?data(x.criado):'sem data'),x.tipo==='oportunidade'?'#/op/'+x.id:undefined));
+      linhas.push(linha('Até 20 vínculos por entidade. As contagens são integrais no recorte. Criação no período não comprova que a entrega criou o registro. Nenhuma chamada de IA.'));
+      return {id:'recebimentos_lh',resumo:titulo,linhas,limparContexto:true};
+    }catch(e){return erro('Não foi possível confirmar os recebimentos no servidor. Nenhum número foi estimado; tente novamente. Nenhuma chamada de IA.');}
+  }
   function consultaEntradas(texto) {
     const t=achatar(texto);
     const op=/\b(oportunidades?|negociacoes?|negocios?)\b/.test(t);
@@ -1233,7 +1278,8 @@
     let contexto=ultimo||'',resolvidas=0;
     for(const pergunta of partes){
       if(escopo()!==token)return {erro:'Carteira alterada durante a consulta.'};
-      let r=consultaEntradas(pergunta)||conhecimento(pergunta);
+      const pedidoLH=pedidoRecebimentosLH(pergunta);
+      let r=pedidoLH?await consultarRecebimentosLH(pedidoLH):consultaEntradas(pergunta)||conhecimento(pergunta);
       const radar=!r&&intencaoRadar(pergunta);
       if(radar)r=await consultarRadar(radar,carregarRadar);
       else if(!r){
@@ -1307,6 +1353,8 @@
     INTENCOES: INTENCOES,
     entender: entender,
     consultaEntradas: consultaEntradas,
+    pedidoRecebimentosLH: pedidoRecebimentosLH,
+    consultarRecebimentosLH: consultarRecebimentosLH,
     entenderAqui: entenderAqui,
     responder: responder,
     responderAoAlvo: responderAoAlvo,
