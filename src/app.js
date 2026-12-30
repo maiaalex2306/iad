@@ -11195,6 +11195,8 @@
           if(r?.erro)area.textContent=r.erro;else pintar(r);
         }).catch(()=>{if(valido()&&pedido===sequencia)area.textContent='Não foi possível concluir a consulta composta.';});return;
       }
+      const entradas = C.consultaEntradas?.(texto);
+      if(entradas){pintar(entradas);return;}
       const definicao = C.conhecimento?.(texto);
       if (definicao) { pintar(definicao); return; }
       const radar=C.intencaoRadar?.(texto);
