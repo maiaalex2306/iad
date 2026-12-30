@@ -1,0 +1,137 @@
+/* IaD — catálogo operacional. Sem acesso SQL, sem chamadas de IA, sem
+   gravação direta. Cada proposta é efêmera, vinculada à sessão, empresa,
+   revisão local e alvo. A confirmação abre o fluxo nativo; não é recibo. */
+(function(global){
+ 'use strict';
+ const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+ const linha=(texto,ir='')=>({texto,ir});
+ const rotas=Object.freeze([
+  ['hoje','Hoje','hoje|agenda','#/hoje'],
+  ['painel','Painel comercial','painel|cockpit|indicadores','#/painel'],
+  ['pipeline','Pipeline','pipeline|pipelines|funil','#/pipeline'],
+  ['contas','Contas','contas|empresas','#/contas'],
+  ['cadastros','Cadastros e contatos','cadastros|contatos','#/cadastros'],
+  ['tarefas','Tarefas','tarefas|atividades','#/tarefas'],
+  ['nutricao','Nutrição','nutricao','#/nutricao'],
+  ['conversas','Relacionamentos e conversas','conversas|relacionamentos','#/conversas'],
+  ['estrategia','Estratégia, MLV, Challenger e campanhas','estrategia|estrategia comercial|mlv|challenger|challenger sales|campanhas|central de criacao','#/estrategia','estrategia'],
+  ['inteligencia','Inteligência Comercial','inteligencia comercial','#/inteligencia','gestor'],
+  ['mercado','Inteligência de Mercado','inteligencia de mercado|mercado','#/mercado','gestor'],
+  ['linkleads','LinkLeads e LinkedHelper','linkleads|linkedhelper|linked helper','#/linkedin-leads','gestor'],
+  ['config','Configuração','configuracao|configuracoes','#/dados'],
+  ['manual','Manual e treinamento','manual|treinamento de vendas','#/playbook']
+ ].map(([id,titulo,aliases,rota,restricao])=>Object.freeze({id,titulo,aliases:Object.freeze(aliases.split('|')),rota,restricao:restricao||'',efeito:'leitura_navegacao'})));
+ const consultas=Object.freeze([
+  ['contas','contas|empresas','contas','nome','#/contas'],
+  ['contatos','contatos','contatos','nome','#/cadastros'],
+  ['oportunidades','oportunidades|negociacoes','oportunidades','titulo','#/pipeline'],
+  ['tarefas','tarefas|atividades','tarefas','titulo','#/tarefas']
+ ].map(([id,aliases,colecao,campo,rota])=>Object.freeze({id,aliases:Object.freeze(aliases.split('|')),colecao,campo,rota,efeito:'leitura'})));
+ const acoes=Object.freeze([
+  Object.freeze({id:'preparar_tarefa',titulo:'Preparar tarefa para uma oportunidade',entrada:'Nome exato da oportunidade ou conta única e assunto',efeito:'formulario_nativo',confirmacao:true}),
+  Object.freeze({id:'transferir_pipeline',titulo:'Preparar transferência de pipeline',entrada:'Nome exato da oportunidade ou conta única',efeito:'formulario_nativo',confirmacao:true})
+ ]);
+ function criar({Store,N,Conversa,Multipipeline=()=>global.IADMultiPipeline,agora=()=>Date.now()}){
+  let pendente=null,contador=0;
+  const erro=texto=>({id:'operacoes',resumo:'Operação não realizada',linhas:[linha(texto)],limparContexto:true});
+  function escopo(){
+   const c=Store.contexto(),u=c?.usuario,s=N?.contextoIA?.(),f=c?.filtros||{};
+   if(!u?.id||!s?.tenant||!N?.conectado?.())return null;
+   const t=c.admin?(f.tenant&&f.tenant!=='todas'?f.tenant:null):c.tenantId;
+   if(t!==s.tenant||!['admin','gestor','usuario'].includes(u.papel))return null;
+   return {tenant:t,papel:u.papel,token:JSON.stringify([u.id,u.papel,t,f.tenant,f.usuario,s.assinatura]),revisao:Store.revisao()};
+  }
+  const daEmpresa=(d,k,e)=>(Array.isArray(d[k])?d[k]:[]).filter(x=>x?.tenantId===e.tenant);
+  function permitido(r,e){
+   if(r.restricao==='estrategia')return e.papel==='gestor'&&global.IAD_ESTRATEGIA_ENABLED===true&&Conversa.podeConsultarEstrategia?.();
+   if(r.restricao==='gestor'&&!['gestor','admin'].includes(e.papel))return false;
+   if(r.id==='inteligencia')return global.IAD_RI_ENABLED===true;
+   if(r.id==='mercado')return global.IAD_MARKET_ENABLED===true;
+   if(r.id==='linkleads')return global.IAD_LINKEDIN_LEADS_ENABLED===true;
+   return true;
+  }
+  function catalogo(e){
+   return {id:'operacoes',resumo:'O que a IaD pode fazer',limparContexto:true,linhas:[
+    linha('Consultas locais sem tokens: listar contas, contatos, oportunidades, tarefas e pipelines; plano de atividades prioritárias.'),
+    ...rotas.filter(r=>permitido(r,e)).map(r=>linha('Abrir '+r.titulo,r.rota)),
+    ...(['gestor','usuario'].includes(e.papel)?[linha('Preparar tarefa para NOME DA OPORTUNIDADE: ASSUNTO'),linha('Transferir oportunidade NOME DA OPORTUNIDADE (escolha do destino e confirmação no formulário original).')]:[]),
+    linha('Cadastros, nutrição, campanhas e demais alterações continuam nos fluxos originais. Nenhuma gravação automática ou envio de mensagens.')
+   ]};
+  }
+  function encontrar(nome,hash,d,e){
+   const ops=daEmpresa(d,'oportunidades',e).filter(o=>!o.desfecho);
+   if(norm(nome)==='nesta oportunidade'||norm(nome)==='oportunidade atual')return ops.filter(o=>hash==='#/op/'+o.id);
+   const n=norm(nome),contas=new Map(daEmpresa(d,'contas',e).map(c=>[c.id,c]));
+   if(!n)return [];
+   // Título e nome empresarial exatos. Não escolher silenciosamente entre homônimos.
+   return ops.filter(o=>norm(o.titulo)===n||norm(contas.get(o.contaId)?.nome)===n);
+  }
+  function validar(p,titulo){
+   const e=escopo();
+   if(!e||e.token!==p.token||e.revisao!==p.revisao||agora()>=p.expira)return 'Contexto ou dados alterados; solicite uma nova proposta.';
+   const d=Store.dados(),op=daEmpresa(d,'oportunidades',e).find(o=>o.id===p.alvo&&!o.desfecho);
+   if(!op||!Store.visivel(op,true))return 'Oportunidade não está mais disponível.';
+   if(p.acao==='preparar_tarefa'){
+    const assunto=norm(titulo===undefined?p.titulo:titulo);
+    if(!assunto||assunto.length>160)return 'Informe um assunto válido de até 160 caracteres.';
+    if(daEmpresa(d,'tarefas',e).some(t=>t.status==='aberta'&&t.oportunidadeId===op.id&&norm(t.titulo)===assunto))return 'Já existe uma tarefa aberta com esse assunto nesta oportunidade.';
+   }else if(p.acao==='transferir_pipeline'){
+    if(global.IAD_MULTIPIPELINE_ENABLED!==true||!Multipipeline()?.ready?.())return 'Catálogo de pipelines indisponível.';
+   }else return 'Operação não autorizada.';
+   return '';
+  }
+  function preparar(acao,nome,titulo,hash,e){
+   if(!['gestor','usuario'].includes(e.papel))return erro('Selecione uma sessão de gestor ou vendedor da própria empresa para preparar esta alteração.');
+   if(acao==='preparar_tarefa'&&(!titulo||titulo.length>160))return erro('Use: preparar tarefa para NOME DA OPORTUNIDADE: ASSUNTO (até 160 caracteres).');
+   const d=Store.dados(),ops=encontrar(nome,hash,d,e);
+   if(ops.length!==1)return erro(ops.length?'Há mais de uma negociação com esse nome. Informe o título exato da oportunidade.':'Não encontrei uma oportunidade aberta com esse nome nesta carteira. Confira o título exato.');
+   const op=ops[0],p={id:String(++contador),acao,alvo:op.id,titulo,token:e.token,revisao:e.revisao,expira:agora()+300000};
+   const problema=validar(p);if(problema)return erro(problema);
+   pendente=p;
+   return {id:'operacoes',resumo:acao==='preparar_tarefa'?'Proposta de tarefa':'Proposta de transferência',alvo:op.id,
+    linhas:[linha('Oportunidade: '+op.titulo,'#/op/'+op.id),...(titulo?[linha('Assunto: '+titulo)]:[]),
+    linha(acao==='preparar_tarefa'?'Confira responsável, prazo e demais campos no formulário original.':'Escolha o pipeline e a etapa de destino no formulário original.'),
+    linha('Nenhum registro foi alterado. A proposta expira em cinco minutos ou se os dados mudarem.')],
+    proposta:{id:p.id,rotulo:acao==='preparar_tarefa'?'Abrir formulário de tarefa':'Escolher destino da transferência'}};
+  }
+  function resolver(texto,hash=''){
+   pendente=null;
+   const raw=String(texto||'').trim(),t=norm(raw.replace(/[?!.]+$/,''));
+   const ajuda=/^(?:o que (?:voce|a iad) pode fazer|o que posso fazer com a iad|operacoes (?:da iad|disponiveis)|ajuda da iad|catalogo de operacoes)$/.test(t);
+   const nav=/^(?:abrir|abra|ir para|acesse|acessar) (?:o |a |os |as )?(.+)$/.exec(t);
+   const lista=/^(?:listar|liste|mostrar|mostre) (?:as |os |minhas |meus )?(.+)$/.exec(t);
+   const plano=/^(?:preparar|prepare|organizar|organize) (?:um |o )?(?:plano de atividades|plano comercial|minhas atividades prioritarias|atividades prioritarias)$/.test(t);
+   const tarefa=/^(?:preparar|prepare|criar|crie) (?:uma )?tarefa (?:para|na|no)\s+([^:\n;?]+):\s*([^\n;]+)$/i.exec(raw);
+   const transfer=/^(?:transferir|transfira) (?:a )?(?:oportunidade|negociacao|negociação)\s+([^:\n;?]+)$/i.exec(raw.replace(/[?!.]+$/,''));
+   const acaoExplicita=/^(?:criar|crie|preparar|prepare|transferir|transfira) (?:uma |a )?(?:tarefa|oportunidade|negociacao)\b/.test(t);
+   const rota=nav&&rotas.find(r=>r.aliases.includes(nav[1]));
+   const query=lista&&consultas.find(q=>q.aliases.includes(lista[1]));
+   const pipelines=lista&&['pipelines','multiplos pipelines'].includes(lista[1]);
+   if(!ajuda&&!rota&&!query&&!pipelines&&!plano&&!tarefa&&!transfer&&!acaoExplicita)return null;
+   if(raw.length>1000||/[;\n]/.test(raw))return erro('Faça uma operação por solicitação. Nenhuma alteração foi feita.');
+   const e=escopo();if(!e)return erro('Selecione uma empresa específica com sessão autenticada. As consultas comerciais habituais continuam disponíveis.');
+   if(ajuda)return catalogo(e);
+   if(rota)return permitido(rota,e)?{id:'operacoes',resumo:'Abrir '+rota.titulo,linhas:[linha('Acessar '+rota.titulo,rota.rota)],limparContexto:true}:erro('Área indisponível para seu perfil.');
+   if(tarefa)return preparar('preparar_tarefa',tarefa[1].trim(),tarefa[2].trim(),hash,e);
+   if(transfer)return preparar('transferir_pipeline',transfer[1].trim(),'',hash,e);
+   if(acaoExplicita)return erro('Para preparar uma tarefa, use: preparar tarefa para NOME DA OPORTUNIDADE: ASSUNTO. Para transferir, use: transferir oportunidade NOME. Outras alterações permanecem nos formulários originais.');
+   if(plano){const x=Conversa.responder('foco');return {...x,id:'operacoes',limparContexto:true,alvo:'',linhas:[...(x?.linhas||[]),linha('Plano de prioridades calculado pelo motor comercial. Nenhuma tarefa criada.')]};}
+   if(pipelines){
+    const M=Multipipeline();if(global.IAD_MULTIPIPELINE_ENABLED!==true||!M?.ready?.())return erro('Catálogo de pipelines ainda indisponível.');
+    const ps=(M.listar()||[]).filter(p=>p.tenant_id===e.tenant&&p.ativo);
+    return {id:'operacoes',resumo:ps.length+' pipelines ativos',limparContexto:true,linhas:ps.slice(0,20).map(p=>linha(p.nome,'#/pipeline/'+p.id)),maisEm:'#/pipeline'};
+   }
+   const d=Store.dados(),rows=daEmpresa(d,query.colecao,e);
+   return {id:'operacoes',resumo:rows.length+' registros visíveis · '+query.id,limparContexto:true,
+    linhas:[...rows.slice(0,20).map(x=>linha(String(x[query.campo]||'Sem identificação'),query.id==='oportunidades'?'#/op/'+x.id:query.rota)),...(rows.length>20?[linha('Exibindo 20 registros; consulte a lista completa.',query.rota)]:[])],maisEm:query.rota};
+  }
+  function consumir(id){
+   const p=pendente;pendente=null;
+   if(!p||p.id!==String(id))return {erro:'Proposta inexistente ou já utilizada.'};
+   const problema=validar(p);if(problema)return {erro:problema};
+   return {acao:p.acao,alvo:p.alvo,titulo:p.titulo,validar:(titulo)=>validar(p,titulo)};
+  }
+  return Object.freeze({resolver,consumir,cancelar:()=>{pendente=null;}});
+ }
+ global.IADOperacoes=Object.freeze({criar,catalogo:Object.freeze({rotas,consultas,acoes})});
+})(window);
