@@ -32,7 +32,9 @@ assert.equal(es.length,5);assert.ok(!(await cat(o)).some(x=>x.id===p));
 const route={p_tenant:ta.id,p_campanha:'Campanha '+tag,p_funcao:'Conexão',p_pipeline:p,p_etapa:es[1].id};
 await rpc('iad_pipeline_rota_salvar',g,route);await denied('iad_pipeline_rota_salvar',s,route);await denied('iad_pipeline_rota_salvar',o,route);
 const id='mp-'+tag;
-const payload={id,tenant_id:ta.id,dono_id:seller.id,titulo:'Oportunidade teste',valor:500,etapa:'Conexão',campanha:'Campanha '+tag,eventos:[{titulo:'Resposta real de fixture'}]};
+const contaId='mp-conta-'+tag;
+await ok('/rest/v1/contas','POST',service,{id:contaId,tenant_id:ta.id,nome:'Conta teste IaD'});
+const payload={id,conta_id:contaId,tenant_id:ta.id,dono_id:seller.id,titulo:'Oportunidade teste',valor:500,etapa:'Conexão',campanha:'Campanha '+tag,eventos:[{titulo:'Resposta real de fixture'}]};
 const [created]=await ok('/rest/v1/oportunidades','POST',s,payload);
 assert.equal(created.pipeline_id,p);assert.equal(created.etapa_id,es[1].id);assert.equal(created.etapa,payload.etapa);
 assert.equal((await ok('/rest/v1/oportunidades?id=eq.'+id,'GET',o)).length,0);
@@ -112,12 +114,65 @@ try{
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(({id,stage})=>window.IADMultiPipeline?.ready()&&window.IADStore.oportunidade(id)?.etapaId===stage,{id,stage:es[2].id},{timeout:45000});
  await page.locator('#iad-multipipeline-root .coluna').nth(2).getByRole('button',{name:'Oportunidade teste',exact:true}).waitFor();
+ // IaD: fluxo real no aplicativo com JWT, PostgREST e banco descartável.
+ // Nada é escrito pela proposta nem pela abertura do formulário.
+ async function perguntarIad(pg,texto){
+  await pg.evaluate(()=>window.App.conversar());
+  const dlg=pg.locator('dialog.conversa[open]');
+  await dlg.locator('[data-pergunta]').fill(texto);await dlg.locator('[data-pergunta]').press('Enter');
+  return dlg;
+ }
+ const tarefaTitulo='Preparar diagnóstico IaD '+tag;
+ const tarefasIad=()=>ok('/rest/v1/tarefas?oportunidade_id=eq.'+id,'GET',s);
+ let iad=await perguntarIad(page,'Listar pipelines');
+ assert.match(await iad.locator('[data-resposta]').textContent(),/pipelines ativos/);
+ iad=await perguntarIad(page,'Preparar tarefa para Oportunidade teste: '+tarefaTitulo);
+ await iad.locator('[data-operacao-iad]').waitFor();
+ assert.ok(!(await tarefasIad()).some(t=>t.titulo===tarefaTitulo));
+ await iad.locator('[data-operacao-iad]').click();
+ let formulario=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Nova tarefa',exact:true})});
+ await formulario.locator('[name="titulo"]').waitFor();
+ assert.equal(await formulario.locator('[name="titulo"]').inputValue(),tarefaTitulo);
+ await formulario.getByRole('button',{name:'Cancelar',exact:true}).click();
+ assert.ok(!(await tarefasIad()).some(t=>t.titulo===tarefaTitulo));
+ iad=await perguntarIad(page,'Preparar tarefa para Oportunidade teste: '+tarefaTitulo);
+ await iad.locator('[data-operacao-iad]').click();
+ formulario=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Nova tarefa',exact:true})});
+ await formulario.locator('[name="titulo"]').waitFor();
+ await formulario.getByRole('button',{name:'Salvar',exact:true}).click();
+ let gravadas=[];
+ for(let i=0;i<40;i++){gravadas=(await tarefasIad()).filter(t=>t.titulo===tarefaTitulo);if(gravadas.length)break;await new Promise(r=>setTimeout(r,500));}
+ assert.equal(gravadas.length,1,'tarefa da IaD não confirmada no servidor');
+ assert.equal(gravadas[0].tenant_id,ta.id);assert.equal(gravadas[0].oportunidade_id,id);assert.equal(gravadas[0].status,'aberta');
+ iad=await perguntarIad(page,'Preparar tarefa para Oportunidade teste: '+tarefaTitulo);
+ await iad.getByText(/Já existe uma tarefa aberta/).waitFor();assert.equal(await iad.locator('[data-operacao-iad]').count(),0);
+ iad=await perguntarIad(page,'Preparar tarefa para Oportunidade teste: Não gravar proposta obsoleta');
+ await iad.locator('[data-operacao-iad]').waitFor();
+ await page.evaluate(()=>{const S=window.IADStore;S.semSincronizar(()=>S.salvar());});
+ await iad.locator('[data-operacao-iad]').click();
+ await iad.getByText(/Contexto ou dados alterados/).waitFor();
+ assert.ok(!(await tarefasIad()).some(t=>t.titulo==='Não gravar proposta obsoleta'));
+ const novo=(await cat(s)).find(x=>x.nome===newName),destino=novo.pipeline_etapas.find(e=>e.ativo&&e.tipo!=='ganha');
+ iad=await perguntarIad(page,'Transferir oportunidade Oportunidade teste');
+ await iad.locator('[data-operacao-iad]').click();
+ let transferencia=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Transferir oportunidade',exact:true})});
+ await transferencia.getByLabel('Pipeline de destino').selectOption(novo.id);
+ await transferencia.getByLabel('Etapa de destino').selectOption(destino.id);
+ await transferencia.getByRole('button',{name:'Transferir',exact:true}).click();
+ let transferida=false;
+ for(let i=0;i<40;i++){const [row]=await ok('/rest/v1/oportunidades?id=eq.'+id,'GET',s);if(row.pipeline_id===novo.id&&row.etapa_id===destino.id){assert.equal(Number(row.valor),500);transferida=true;break;}await new Promise(r=>setTimeout(r,500));}
+ assert.ok(transferida,'transferência via IaD não confirmada no banco');
+ console.log('IAD_OPERACOES_AUTH_PASS: navegação, proposta sem gravação, cancelamento, tarefa persistida, duplicata recusada, revisão obsoleta bloqueada e transferência confirmada.');
  await page.evaluate(()=>{window.App.ir('#/dados');window.App.abaConfig('pipelines')});
  assert.equal(await page.getByRole('button',{name:'Pipelines comerciais',exact:true}).count(),0);
  const third=await login(other);
  await third.page.goto(site+'/#/pipeline/'+p);
  await third.page.getByText('Pipeline indisponível nesta empresa.',{exact:true}).waitFor();
  assert.equal(await third.page.locator('nav.tabs a[data-iad-multipipeline]').count(),0);
+ const iadOutro=await perguntarIad(third.page,'Transferir oportunidade Oportunidade teste');
+ await iadOutro.getByText(/Não encontrei uma oportunidade aberta/).waitFor();
+ assert.equal(await iadOutro.locator('[data-operacao-iad]').count(),0);
+ console.log('IAD_OPERACOES_TENANT_PASS: proposta de outra empresa recusada no aplicativo.');
  for(const x of [gm,sellerUI,third]){assert.deepEqual(x.errors,[]);await x.page.close();}
  console.log('MP_APP_BROWSER_AUTH_PASS: aplicação real, gestor, vendedor, terceiro tenant, criação, CAS confirmado no banco e recarga.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}
