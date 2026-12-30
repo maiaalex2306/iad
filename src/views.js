@@ -8838,6 +8838,11 @@
   function respostaDaConversa(r) {
     if (!r) return '';
 
+    const apresentacao=r.id==='entradas'&&r.apresentacao;
+    if(apresentacao&&Array.isArray(apresentacao.grupos)){
+      const grupos=apresentacao.grupos;
+      return '<div class="resposta-iad iad-estruturada"><p class="resumo">'+esc(r.resumo||'Novas entradas')+'</p><p class="small muted">'+esc(apresentacao.periodo||'')+' · Carteira autorizada</p><div class="iad-placares">'+grupos.map(g=>'<div class="iad-placar"><strong>'+esc(String(g.total))+'</strong><span>'+esc(g.nome)+'</span></div>').join('')+'</div>'+grupos.map(g=>'<details class="iad-secao-resposta" open><summary>'+esc(g.nome.charAt(0).toUpperCase()+g.nome.slice(1))+' <span>'+esc(String(g.total))+'</span></summary><ul>'+g.itens.map(l=>'<li>'+(l.ir?'<button type="button" data-ir="'+esc(l.ir)+'">'+esc(l.texto)+' <span aria-hidden="true">›</span></button>':esc(l.texto))+'</li>').join('')+'</ul>'+(g.total>g.itens.length?'<p class="small muted">Exibindo '+esc(String(g.itens.length))+' de '+esc(String(g.total))+'.</p>':'')+'<button type="button" class="btn ghost mini" data-ir="'+esc(g.rota)+'">Abrir '+esc(g.nome)+'</button></details>').join('')+'<p class="iad-fonte small muted">'+esc(apresentacao.nota||'')+'</p></div>';
+    }
     const linhas = (r.linhas || []).map(function (l) {
       /* Três destinos possíveis, nesta ordem de precedência: refazer a mesma
          pergunta apontando para uma negociação (`alvo`, a desambiguação), sair

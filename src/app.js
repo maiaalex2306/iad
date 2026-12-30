@@ -10996,31 +10996,31 @@
     dlg.className = 'conversa iad-lateral';
     dlg.setAttribute('aria-label','IaD — apoio à decisão comercial');
     dlg.innerHTML =
-      '<div class="corpo">' +
-        '<div class="fala-iad">' + personagem(64) +
-          '<div><strong>IaD</strong><span class="small muted">Inteligência, decisão e execução comercial</span><span class="small muted">Olá, ' + U.esc(primeiroNome(u)) + '.</span></div>' +
-          '<button class="btn ghost mini iad-expandir" type="button" data-expandir aria-pressed="false">Expandir</button>' +
+      '<header class="iad-cabecalho">' +
+        '<div class="fala-iad">' + personagem(48) +
+          '<div><strong>IaD</strong><span class="small muted">Inteligência comercial</span><span class="small muted">Olá, ' + U.esc(primeiroNome(u)) + '.</span></div>' +
+          '<button class="btn ghost mini iad-expandir" type="button" data-expandir aria-pressed="false">Expandir</button><button class="btn ghost mini" type="button" data-fechar aria-label="Fechar">×</button>' +
         '</div>' +
         '<p class="small muted iad-contexto" data-contexto-iad></p>' +
-        '<div class="iad-composer"><label class="campo"><span>O que você deseja realizar?</span>' +
-          '<input type="text" data-pergunta autocomplete="off" placeholder="Pergunte ou solicite uma ação"></label>' +
-          '<div class="iad-comandos"><button type="button" class="btn ghost mini" data-catalogo-iad>O que posso fazer?</button><button type="button" class="btn ghost mini" data-manual-iad>Como usar a IaD</button></div>' +
-          '<p class="small muted iad-orientacao">Perguntar: consultas e operações, IA somente se necessária. Consultar estratégia com IA: análise da estratégia aprovada, com a API da empresa.</p></div>' +
+      '</header><div class="corpo iad-fluxo">' +
+        '<details class="iad-recursos" data-atalhos-iad><summary>Consultas rápidas e ajuda</summary><div class="iad-comandos"><button type="button" class="btn ghost mini" data-catalogo-iad>O que posso fazer?</button><button type="button" class="btn ghost mini" data-manual-iad>Como usar a IaD</button></div><div class="iad-grupos">'+sugestoes+'</div>'+dica+'</details>' +
         '<div class="iad-historico" data-historico aria-label="Histórico desta conversa"></div>' +
         '<div data-resposta role="status" aria-live="polite"></div>' +
-        '<h3>Consultas rápidas</h3><div class="iad-grupos">'+sugestoes+'</div>' + dica +
         (global.IADNuvem?.memoriaEscopo?.() ? '<details data-memoria-iad><summary>Consultas salvas</summary><p class="small muted">Somente perguntas salvas por você nesta empresa. As respostas são recalculadas.</p><button type="button" class="btn ghost mini" data-salvar-consulta disabled>Salvar última pergunta</button><p class="small muted" data-memoria-status role="status"></p><div data-memoria-lista></div></details>' : '') +
       '</div>' +
-      '<div class="rodape">' +
-        '<button class="btn" type="button" data-fechar>Fechar</button>' +
-        (C.podeConsultarEstrategia?.() ? '<button class="btn ghost" type="button" data-consultar-estrategia>Consultar estratégia com IA</button>' : '') +
-        '<button class="btn primario" type="button" data-perguntar>Perguntar</button>' +
+      '<div class="rodape iad-composer">' +
+        '<label class="campo"><span>O que você deseja realizar?</span><input type="text" data-pergunta autocomplete="off" placeholder="Pergunte ou solicite uma ação"></label>' +
+        '<div class="iad-acoes-composer">' +
+        (C.podeConsultarEstrategia?.() ? '<button class="btn ghost mini" type="button" data-consultar-estrategia title="Pode consumir créditos da API da empresa">Consultar estratégia com IA</button>' : '') +
+        '<button class="btn primario" type="button" data-perguntar>Perguntar <span aria-hidden="true">↑</span></button></div>' +
+        '<p class="small muted iad-orientacao">Enter para perguntar · IA somente se necessária. Estratégia com IA pode consumir créditos.</p>' +
       '</div>';
 
     document.body.appendChild(dlg);
 
     const area = dlg.querySelector('[data-resposta]');
     const campo = dlg.querySelector('[data-pergunta]');
+    const fluxo = dlg.querySelector('.iad-fluxo');
 
     /* A memória da conversa, e ela é uma linha só: a negociação da última
        resposta. É o que faz "e o que falta nela?" ter sentido — sem isso cada
@@ -11064,12 +11064,13 @@
       if (!valido()) return false;
       operador?.cancelar();
       ultimaPergunta=String(texto).trim();
+      const atalhos=dlg.querySelector('[data-atalhos-iad]');if(atalhos)atalhos.open=false;
       const salvar=dlg.querySelector('[data-salvar-consulta]');
       if(salvar)salvar.disabled=!ultimaPergunta||ultimaPergunta.length>1000;
       if (area.textContent.trim()) {
         const anterior = document.createElement('div');
         anterior.className = 'iad-turno-anterior';
-        anterior.textContent = area.textContent;
+        anterior.textContent = area.innerText || area.textContent;
         historico.appendChild(anterior);
       }
       const pergunta = document.createElement('p');
@@ -11090,6 +11091,7 @@
       if (r.escolher || r.precisa || r.limparContexto) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
+      fluxo.scrollTop=Math.max(0,area.offsetTop-8);
       if(r.abrirConfigPipeline){const b=document.createElement('button');b.type='button';b.className='btn alt';b.textContent='Abrir configuração de pipelines';b.setAttribute('data-config-pipeline-iad','');area.appendChild(b);}
       if(r.proposta){const b=document.createElement('button');b.type='button';b.className='btn primario';b.textContent=r.proposta.rotulo;b.setAttribute('data-operacao-iad',r.proposta.id);area.appendChild(b);}
       if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
@@ -11318,7 +11320,7 @@
     });
 
     campo.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Enter') { ev.preventDefault(); perguntar(); }
+      if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); perguntar(); }
     });
 
     const vigia = global.setInterval(function(){

@@ -547,9 +547,10 @@
       if(conta)grupos.push({nome:'contas',rows:[...contasPorId.values()].filter(novas),rota:'#/contas'});
       if(contato)grupos.push({nome:'contatos',rows:(d.contatos||[]).filter(x=>visivel(x)&&novas(x)),rota:'#/cadastros'});
       if(op)grupos.push({nome:'oportunidades',rows:ops,rota:'#/pipeline'});
-      if(grupos.length>1)return {id:'entradas',resumo:grupos.map(g=>g.rows.length+' '+g.nome).join(' · ')+' — '+periodo,limparContexto:true,linhas:[
+      if(grupos.length>1)return {id:'entradas',resumo:grupos.map(g=>g.rows.length+' '+g.nome).join(' · ')+' — '+periodo,limparContexto:true,
+        apresentacao:{periodo:data(de)+(de===ate?'':' a '+data(ate)),grupos:grupos.map(g=>({nome:g.nome,total:g.rows.length,rota:g.rota,itens:g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(x.titulo||x.nome||'Sem identificação',g.nome==='oportunidades'?'#/op/'+x.id:undefined))})),nota:'Registros distintos por entidade; não somar como negócios. Carteira autorizada, dados sincronizados, sem chamada de IA.'},linhas:[
         linha('Registros distintos por entidade, criados de '+data(de)+' a '+data(ate)+'. Carteira autorizada.'),
-        ...grupos.flatMap(g=>[linha(g.rows.length+' '+g.nome+' criadas no período.'),...g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(g.nome+': '+(x.titulo||x.nome||'Sem identificação'),g.nome==='oportunidades'?'#/op/'+x.id:g.rota)),...(g.rows.length>20?[linha('Exibindo 20 de '+g.rows.length+' '+g.nome+'.',g.rota)]:[])]),
+        ...grupos.flatMap(g=>[linha(g.rows.length+' '+g.nome+(g.nome==='contatos'?' criados':' criadas')+' no período.'),...g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(g.nome+': '+(x.titulo||x.nome||'Sem identificação'),g.nome==='oportunidades'?'#/op/'+x.id:g.rota)),...(g.rows.length>20?[linha('Exibindo 20 de '+g.rows.length+' '+g.nome+'.',g.rota)]:[])]),
         linha('Os totais por entidade não devem ser somados como número de negócios. Dados sincronizados; nenhuma chamada de IA.')
       ]};
     }
