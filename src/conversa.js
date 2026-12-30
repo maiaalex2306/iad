@@ -479,7 +479,7 @@
       /^\s*(crie|criar|cadastre|cadastrar|importe|importar|transferir|mover)\b/.test(t))return null;
     if(/\b(tarefas?|compromissos?)\b/.test(t))return {erro:'Separe a consulta de recebimentos da consulta de tarefas ou compromissos.'};
     const hoje=Store.hoje(),dia=n=>{const d=new Date(hoje+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
-    const dias=/\bultimos (\d{1,3}) dias\b/.exec(t);let de=hoje,ate=hoje;
+    const dias=/\bultimos (\d+) dias\b/.exec(t);let de=hoje,ate=hoje;
     if(dias){if(Number(dias[1])<1||Number(dias[1])>365)return {erro:'Informe de 1 a 365 dias.'};de=dia(1-Number(dias[1]))}
     else if(/\bontem\b/.test(t))de=ate=dia(-1);
     else if(/\b(esta semana|nesta semana|essa semana|na semana)\b/.test(t))de=dia(-((new Date(hoje+'T12:00:00Z').getUTCDay()+6)%7));
@@ -529,8 +529,8 @@
     if(/\b(tarefas?|compromissos?)\b/.test(t))return {id:'entradas',resumo:'Consulta de entradas',limparContexto:true,linhas:[linha('Separe a consulta de novas entradas da consulta de tarefas, para obter contagens distintas.')]};
     const hoje=Store.hoje(),dia=(n)=>{const d=new Date(hoje+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
     let de=hoje,ate=hoje,periodo='hoje';
-    const dias=/\bultimos (\d{1,3}) dias\b/.exec(t);
-    if(dias&&Number(dias[1])>=1&&Number(dias[1])<=365){de=dia(1-Number(dias[1]));periodo='últimos '+dias[1]+' dias'}
+    const dias=/\bultimos (\d+) dias\b/.exec(t);
+    if(dias){if(Number(dias[1])<1||Number(dias[1])>365)return {id:'entradas',resumo:'Período inválido',limparContexto:true,linhas:[linha('Informe de 1 a 365 dias.')]};de=dia(1-Number(dias[1]));periodo='últimos '+dias[1]+' dias'}
     else if(/\bontem\b/.test(t)){de=ate=dia(-1);periodo='ontem'}
     else if(/\b(esta semana|nesta semana|essa semana|na semana)\b/.test(t)){const d=new Date(hoje+'T12:00:00Z');de=dia(-((d.getUTCDay()+6)%7));periodo='esta semana'}
     else if(/\b(este mes|neste mes|esse mes|no mes)\b/.test(t)){de=hoje.slice(0,7)+'-01';periodo='este mês'}
@@ -541,6 +541,18 @@
     const ops=(d.oportunidades||[]).filter(o=>visivel(o)&&novas(o)&&(!lh||deLH(o)));
     const contasPorId=new Map((d.contas||[]).filter(visivel).map(c=>[c.id,c]));
     const ids=new Set(ops.map(o=>o.contaId).filter(Boolean));
+    const entidades=/\b(?:contas?|empresas?|clientes?|contatos?|leads?|oportunidades?|negocios?|negociacoes?)\s*(?:,| e | ou )\s*(?:contas?|empresas?|clientes?|contatos?|leads?|oportunidades?|negocios?|negociacoes?)\b/.test(t);
+    if(entidades&&!lh){
+      const grupos=[];
+      if(conta)grupos.push({nome:'contas',rows:[...contasPorId.values()].filter(novas),rota:'#/contas'});
+      if(contato)grupos.push({nome:'contatos',rows:(d.contatos||[]).filter(x=>visivel(x)&&novas(x)),rota:'#/cadastros'});
+      if(op)grupos.push({nome:'oportunidades',rows:ops,rota:'#/pipeline'});
+      if(grupos.length>1)return {id:'entradas',resumo:grupos.map(g=>g.rows.length+' '+g.nome).join(' · ')+' — '+periodo,limparContexto:true,linhas:[
+        linha('Registros distintos por entidade, criados de '+data(de)+' a '+data(ate)+'. Carteira autorizada.'),
+        ...grupos.flatMap(g=>[linha(g.rows.length+' '+g.nome+' criadas no período.'),...g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(g.nome+': '+(x.titulo||x.nome||'Sem identificação'),g.nome==='oportunidades'?'#/op/'+x.id:g.rota)),...(g.rows.length>20?[linha('Exibindo 20 de '+g.rows.length+' '+g.nome+'.',g.rota)]:[])]),
+        linha('Os totais por entidade não devem ser somados como número de negócios. Dados sincronizados; nenhuma chamada de IA.')
+      ]};
+    }
     let rs,titulo,rota;
     if(contato&&!op&&!conta){
       if(lh)return {id:'entradas',resumo:'Contatos recebidos pelo LinkedHelper',limparContexto:true,linhas:[linha('A origem individual da importação de cada contato não está comprovada neste relatório. Consulte os registros de importação; contatos novos não equivalem a oportunidades novas.','#/linkedin-leads')]};

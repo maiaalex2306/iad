@@ -112,3 +112,5 @@ test('Capítulos 02 e 03: presença única, índice, exemplos e navegação inte
  for(const term of ['+ Novo pipeline','Salvar e ativar pipeline','Configuração confirmada no servidor.','Direcionamento de campanhas','Salvar direcionamento','Definir como padrão','Transferir pipeline','Desativar','Ativar','2 a 100 colunas','Somente a última','Consultas salvas'])assert.ok(html.includes(term),term);
  assert.equal((html.match(/<h3>03\./g)||[]).length,12);assert.equal((html.match(/<h3>02\./g)||[]).length,12);
 });
+
+test('Manual de pipelines usa os nomes dos controles em produção',()=>{const ctx=setup();vm.runInNewContext(read('src/views.js'),ctx);vm.runInNewContext(read('src/views-manual.js'),ctx);const html=ctx.IADViews.playbook();const sec=html.slice(html.indexOf('<h3>03.5'),html.indexOf('<h3>03.6'));assert.match(sec,/Desativar, Ativar, Definir como padrão/);assert.doesNotMatch(sec,/Arquivar, Reativar/);});
