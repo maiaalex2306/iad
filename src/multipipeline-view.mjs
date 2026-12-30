@@ -2,6 +2,8 @@
 import {ETAPAS,normalizar,criarCatalogoPadrao} from './multipipeline-core.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const safe=v=>typeof v==='string'&&UUID.test(v);
+// Oportunidades legadas usam IDs textuais (opp_...), não UUIDs de pipelines.
+const safeOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(v);
 const stages=p=>(p?.etapas||[]).filter(e=>e.ativo===true).sort((a,b)=>a.ordem-b.ordem);
 export function etapaUnica(p,f){const a=stages(p).filter(e=>e.funcao_comercial===f);return a.length===1?a[0]:null}
 export function catalogoValido(rows,t){
@@ -217,14 +219,14 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
  }
  function contexto(op){const x=info(op);return x?{id:x.pipeline.id,nome:x.pipeline.nome,etapaAtual:x.etapa.nome,funcaoComercial:x.etapa.funcao_comercial,etapas:stages(x.pipeline).map(e=>({id:e.id,nome:e.nome,funcaoComercial:e.funcao_comercial,ordem:e.ordem}))}:null}
  function seletorHTML(esc,selecionado){const ativos=listar().filter(p=>p.ativo);return ativos.length?'<label class="campo mp-seletor"><span>Pipeline comercial</span><select aria-label="Pipeline comercial" onchange="App.ir(this.value)" data-ajuda="Selecione o quadro que deseja visualizar. Não transfere oportunidades.">'+ativos.map(p=>'<option value="'+esc(p.padrao?'#/pipeline':'#/pipeline/'+p.id)+'"'+((selecionado?p.id===selecionado.id:p.padrao)?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':''}
- function transferirHTML(op){return ready()&&safe(op.id)&&op.tenantId===tenant&&cat.filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':''}
+ function transferirHTML(op){return ready()&&safeOp(op.id)&&op.tenantId===tenant&&cat.filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':''}
  function filtroQuadro(op,p){return ready()&&!!pipeline(p?.id)&&op.tenantId===tenant&&op.pipelineId===p.id}
  function pipelineDaTela(){const h=String(loc.hash||'');return h.startsWith('#/pipeline/')?pipeline(h.slice(11)):null}
  function etapaDaTela(id){return stages(pipelineDaTela()).find(e=>e.id===id)}
  function opcoesDaTela(){const p=pipelineDaTela();return p?stages(p).map(e=>({valor:e.id,rotulo:e.nome})):null}
  function novaAcao(p,e){return "App.novaOportunidade(null,{"+(e?"etapaId:'"+e.id+"'":"")+"},'"+p.id+"')"}
- function tituloKanbanHTML(op,esc){return isCustom(op)&&safe(op.id)?'<button type="button" class="link titulo" onclick="event.stopPropagation();App.abrir(\''+op.id+'\')">'+esc(op.titulo)+'</button>':''}
- function controlesEtapaHTML(op,esc){const x=info(op);if(!x||x.pipeline.padrao||!safe(op.id))return '';if(op.desfecho)return '<span class="pill">'+esc(op.desfecho.tipo)+'</span>';const p=x.pipeline;
+ function tituloKanbanHTML(op,esc){return isCustom(op)&&safeOp(op.id)?'<button type="button" class="link titulo" onclick="event.stopPropagation();App.abrir(\''+op.id+'\')">'+esc(op.titulo)+'</button>':''}
+ function controlesEtapaHTML(op,esc){const x=info(op);if(!x||x.pipeline.padrao||!safeOp(op.id))return '';if(op.desfecho)return '<span class="pill">'+esc(op.desfecho.tipo)+'</span>';const p=x.pipeline;
   return '<select aria-label="Mover '+esc(op.titulo)+'" onclick="event.stopPropagation()" onchange="event.stopPropagation();App.moverEtapaPersonalizada(\''+op.id+'\',\''+p.id+'\',this.value)">'+options(p).map(e=>'<option value="'+e.valor+'"'+(e.valor===op.etapaId?' selected':'')+'>'+esc(e.rotulo)+'</option>').join('')+'</select><button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.encerrar(\''+op.id+'\')">Encerrar</button>'}
  function kanbanHTML(p,rs,limites,lote,card,esc,U){
   if(!ready()||!pipeline(p.id))return '';

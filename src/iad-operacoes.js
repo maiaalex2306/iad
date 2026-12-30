@@ -110,7 +110,7 @@
    const pipelines=lista&&['pipelines','multiplos pipelines'].includes(lista[1]);
    const resumoPipeline=/^(como esta (este|o) pipeline|resumo (deste|do) pipeline|listar oportunidades deste pipeline)$/.test(t);
    const noQuadro=hash==='#/pipeline'||hash.startsWith('#/pipeline/');
-   const riscoPipeline=/^(?:quais (?:sao )?as oportunidades em risco|o que esta em risco|riscos?)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
+   const riscoPipeline=/^(?:quais (?:sao )?(?:as )?oportunidades (?:estao )?em risco|o que esta em risco|riscos?)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
    const focoPipeline=/^(?:o que fazer agora|quais (?:negocios|oportunidades) devo priorizar|prioridades)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
    const perdasPipeline=/^(?:onde estamos perdendo negocios|perdas|negocios perdidos)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
    const campanhasPipeline=/^(?:mostre minhas campanhas|listar campanhas|campanhas)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));

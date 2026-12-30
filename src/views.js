@@ -2579,7 +2579,7 @@
     const visiveis = modoPipeline === 'kanban' ? resumos : resumos.slice(0, limitePipeline);
     const corpo = resumos.length||p&&modoPipeline==='kanban'
       ? (modoPipeline === 'kanban'
-          ? (p?global.IADMultiPipeline.kanbanHTML(p,resumos,limitesKanban,TAMANHO_LOTE_KANBAN,cartaoKanban,esc,U):kanban(visiveis,resumos))
+          ? (p?global.IADMultiPipeline.kanbanHTML(p,resumos,limitesKanban,TAMANHO_LOTE_KANBAN,cartaoKanban,esc,U):kanban(visiveis, resumos))
           : '<div class="lista">' + visiveis.map(r=>global.IADMultiPipeline?.itemListaHTML?.(r.op,cardOportunidade(r),selecaoPipeline)||cardOportunidade(r)).join('') + '</div>')
       : '<div class="vazio">Nenhuma negociação com estes filtros.' +
         foraDoRecorte() +

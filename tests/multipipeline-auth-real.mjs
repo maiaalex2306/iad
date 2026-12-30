@@ -107,6 +107,7 @@ try{
  await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Oportunidade teste/}).first().waitFor({timeout:45000});
  await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Kanban/}).click();
  await page.locator('#iad-multipipeline-root').getByRole('button',{name:'Oportunidade teste',exact:true}).waitFor();
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:'Transferir pipeline',exact:true}).waitFor();
  const move=page.getByLabel('Mover Oportunidade teste',{exact:true});
  await move.selectOption(es[2].id);
  await page.waitForFunction(({id,stage})=>window.IADStore.oportunidade(id)?.etapaId===stage,{id,stage:es[2].id});
