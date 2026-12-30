@@ -52,7 +52,8 @@
   }
   function catalogo(e){
    return {id:'operacoes',resumo:'O que a IaD pode fazer',limparContexto:true,linhas:[
-    linha('Consultas locais sem tokens: listar contas, contatos, oportunidades, tarefas e pipelines; plano de atividades prioritárias.'),
+    linha('Consultas locais sem tokens: listar contas, contatos, oportunidades, tarefas e pipelines; plano de atividades prioritárias. No pipeline aberto: resumo, riscos, prioridades, perdas e campanhas.'),
+    ...(['gestor','admin'].includes(e.papel)?[linha('Como criar um pipeline? Abre a orientação e a configuração original.')]:[]),
     ...rotas.filter(r=>permitido(r,e)).map(r=>linha('Abrir '+r.titulo,r.rota)),
     ...(['gestor','usuario'].includes(e.papel)?[linha('Preparar tarefa para NOME DA OPORTUNIDADE: ASSUNTO'),linha('Transferir oportunidade NOME DA OPORTUNIDADE (escolha do destino e confirmação no formulário original).')]:[]),
     linha('Cadastros, nutrição, campanhas e demais alterações continuam nos fluxos originais. Nenhuma gravação automática ou envio de mensagens.')
@@ -108,11 +109,29 @@
    const query=lista&&consultas.find(q=>q.aliases.includes(lista[1]));
    const pipelines=lista&&['pipelines','multiplos pipelines'].includes(lista[1]);
    const resumoPipeline=/^(como esta (este|o) pipeline|resumo (deste|do) pipeline|listar oportunidades deste pipeline)$/.test(t);
-   if(!ajuda&&!rota&&!query&&!pipelines&&!plano&&!tarefa&&!transfer&&!acaoExplicita&&!resumoPipeline)return null;
+   const noQuadro=hash==='#/pipeline'||hash.startsWith('#/pipeline/');
+   const riscoPipeline=/^(?:quais (?:sao )?as oportunidades em risco|o que esta em risco|riscos?)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
+   const focoPipeline=/^(?:o que fazer agora|quais (?:negocios|oportunidades) devo priorizar|prioridades)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
+   const perdasPipeline=/^(?:onde estamos perdendo negocios|perdas|negocios perdidos)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
+   const campanhasPipeline=/^(?:mostre minhas campanhas|listar campanhas|campanhas)(?: deste pipeline| neste pipeline| neste funil)?$/.test(t)&&(noQuadro||/pipeline|funil/.test(t));
+   const ajudaPipeline=/^(?:como criar (?:um )?(?:novo )?pipeline|quero criar (?:um )?(?:novo )?pipeline|criar (?:um )?(?:novo )?pipeline)(?: .{1,160})?$/.test(t);
+   if(!ajuda&&!rota&&!query&&!pipelines&&!plano&&!tarefa&&!transfer&&!acaoExplicita&&!resumoPipeline&&!riscoPipeline&&!focoPipeline&&!perdasPipeline&&!campanhasPipeline&&!ajudaPipeline)return null;
    if(raw.length>1000||/[;\n]/.test(raw))return erro('Faça uma operação por solicitação. Nenhuma alteração foi feita.');
    const e=escopo();if(!e)return erro('Selecione uma empresa específica com sessão autenticada. As consultas comerciais habituais continuam disponíveis.');
    if(ajuda)return catalogo(e);
-   if(resumoPipeline){const M=Multipipeline();if(!M?.ready?.())return erro('Catálogo de pipelines indisponível.');const p=(M.listar()||[]).find(p=>p.ativo&&p.tenant_id===e.tenant&&(hash==='#/pipeline'?p.padrao:hash==='#/pipeline/'+p.id));if(!p)return erro('Abra o pipeline que deseja analisar.');const rows=daEmpresa(Store.dados(),'oportunidades',e).filter(o=>o.pipelineId===p.id||p.padrao&&!o.pipelineId);const abertas=rows.filter(o=>!o.desfecho&&!o.nutricao);return {id:'operacoes',resumo:p.nome,limparContexto:true,linhas:[linha(abertas.length+' oportunidades em andamento · '+rows.filter(o=>o.nutricao&&!o.desfecho).length+' em nutrição · '+rows.filter(o=>o.desfecho).length+' encerradas'),linha('Valor em andamento: '+abertas.reduce((s,o)=>s+(Number(o.valor)||0),0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})),...abertas.slice(0,20).map(o=>linha(o.titulo,'#/op/'+o.id))],maisEm:hash};}
+   if(ajudaPipeline){if(!['gestor','admin'].includes(e.papel))return erro('A criação de pipelines é reservada ao gestor ou administrador.');return {id:'operacoes',resumo:'Preparar um novo pipeline',limparContexto:true,abrirConfigPipeline:true,linhas:[linha('Abra o assistente, escolha o modelo e confira as etapas e a origem das oportunidades. Para processos complexos, o modelo IaD é a referência inicial. Para ciclos curtos, use o modelo simplificado.'),linha('Nenhum pipeline foi criado. O salvamento e a ativação dependem da sua confirmação no formulário original.')]};}
+   if(resumoPipeline||riscoPipeline||focoPipeline||perdasPipeline||campanhasPipeline){
+    const M=Multipipeline();if(!M?.ready?.())return erro('Catálogo de pipelines indisponível.');
+    const p=(M.listar()||[]).find(p=>p.ativo&&p.tenant_id===e.tenant&&(hash==='#/pipeline'?p.padrao:hash==='#/pipeline/'+p.id));if(!p)return erro('Abra o pipeline que deseja analisar.');
+    const d=Store.dados(),rows=daEmpresa(d,'oportunidades',e).filter(o=>Store.visivel(o,true)&&(o.pipelineId===p.id||p.padrao&&!o.pipelineId)),abertas=rows.filter(o=>!o.desfecho&&!o.nutricao);
+    const base={id:'operacoes',resumo:p.nome,limparContexto:true,maisEm:hash},E=global.IADEngine,moeda=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+    const link=(o,t)=>linha(o.titulo+(t?' · '+t:''),'#/op/'+o.id);
+    if(riscoPipeline){if(!E?.resumo)return erro('Motor comercial indisponível.');const rs=abertas.map(E.resumo).filter(r=>['falso','zumbi'].includes(r.classe.id)).sort((a,b)=>(b.op.valor||0)-(a.op.valor||0));return {...base,linhas:[linha(rs.length+' negociações classificadas como falso avançado ou zumbi.'),...rs.slice(0,20).map(r=>link(r.op,r.classe.rotulo+' · '+r.classe.desc))]};}
+    if(focoPipeline){if(!E?.fila)return erro('Motor comercial indisponível.');const ids=new Set(abertas.map(o=>o.id)),f=E.fila(abertas,daEmpresa(d,'tarefas',e).filter(t=>ids.has(t.oportunidadeId)));return {...base,linhas:[linha(f.itens.length+' oportunidades na fila comercial deste pipeline.'),...f.itens.slice(0,5).map(i=>link(i.resumo.op,i.motivo+' → '+i.acao))]};}
+    if(perdasPipeline){const perdidas=rows.filter(o=>o.desfecho?.tipo==='perda');return {...base,linhas:[linha(perdidas.length+' perdas registradas · '+moeda(perdidas.reduce((n,o)=>n+(Number(o.valor)||0),0))+'. Não é possível inferir causas não registradas.'),...perdidas.slice(0,20).map(o=>link(o,String(o.desfecho.motivo||'Motivo não registrado')))]};}
+    if(campanhasPipeline){const grupos=new Map();for(const o of rows){const nome=String(o.campanha||'').trim()||'Sem campanha';grupos.set(nome,(grupos.get(nome)||0)+1);}return {...base,linhas:[linha('Campanhas nas oportunidades visíveis deste pipeline; não representa regras futuras de direcionamento.'),...Array.from(grupos).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([n,q])=>linha(n+' · '+q))]};}
+    return {...base,linhas:[linha(abertas.length+' oportunidades em andamento · '+rows.filter(o=>o.nutricao&&!o.desfecho).length+' em nutrição · '+rows.filter(o=>o.desfecho).length+' encerradas'),linha('Valor em andamento: '+moeda(abertas.reduce((s,o)=>s+(Number(o.valor)||0),0))),...abertas.slice(0,20).map(o=>link(o))]};
+   }
    if(rota)return permitido(rota,e)?{id:'operacoes',resumo:'Abrir '+rota.titulo,linhas:[linha('Acessar '+rota.titulo,rota.rota)],limparContexto:true}:erro('Área indisponível para seu perfil.');
    if(tarefa)return preparar('preparar_tarefa',tarefa[1].trim(),tarefa[2].trim(),hash,e);
    if(transfer)return preparar('transferir_pipeline',norm(transfer[1])==='atual'?'oportunidade atual':transfer[1].trim(),'',hash,e);
