@@ -499,3 +499,32 @@ test('PERF: sonda positiva breve, concorrência, revogação e falhas sem cache 
  let liberar;const bloqueio=new Promise(r=>liberar=r);const z=criarSondaIAEstrategia(()=>bloqueio);const p=z.consultar();await Promise.resolve();z.invalidar();liberar({modo:'byok',tem_segredo:true});await assert.rejects(p,/invalidada/);
  console.log('IAD_PERF_SONDA '+JSON.stringify({pedidos_simultaneos:100,sondas_antes:100,sondas_depois:1}));
 });
+
+
+test('PERF: dois truncamentos totais consecutivos reduzem o lote antes de desperdiçar seis blocos',async()=>{
+ const {processarQualificacaoResiliente}=await import('../src/estrategia-lote-core.mjs');
+ const alvos=Array.from({length:100},(_,i)=>({id:String(i)})),chamadas=[],gravados=[];
+ const r=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async b=>{chamadas.push(b.length);return b.length>3?{validos:[],recuperar:b.map(row=>({row,motivo:'LIMITE_SAIDA'}))}:{validos:b,recuperar:[]};},gravar:async x=>gravados.push(x.id)});
+ const grandes=chamadas.filter(n=>n>3).length;
+ assert.ok(grandes<=3);assert.equal(r.ok,100);assert.equal(r.restantes,0);assert.equal(new Set(gravados).size,100);
+ console.log('IAD_PERF_TRUNCAMENTO '+JSON.stringify({leads:100,limite_anterior_de_lotes_consecutivos:6,lotes_grandes_truncados:grandes,gravados:r.ok}));
+ // Uma única truncagem não reduz preventivamente um lote saudável.
+ let inicial=true;const gravados2=[],eventos=[];
+ const z=await processarQualificacaoResiliente({alvos,n:10,continuar:()=>true,solicitar:async b=>{if(inicial){inicial=false;return {validos:[],recuperar:b.map(row=>({row,motivo:'LIMITE_SAIDA'}))};}return {validos:b,recuperar:[]};},gravar:async x=>gravados2.push(x.id),evento:t=>eventos.push(t)});
+ assert.equal(z.ok,100);assert.equal(new Set(gravados2).size,100);assert.ok(!eventos.includes('reduzir'));
+});
+test('PERF: indicadores e atividade independentes começam juntos, preservam a falha opcional e negam acesso',async()=>{
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+ const source=readFileSync(new URL('../src/nuvem.js',import.meta.url),'utf8');
+ const start=source.indexOf('  async function estrategiaIndicadores(){'),end=source.indexOf('  function estrategiaIA(pedido){',start);
+ assert.ok(start>=0&&end>start);
+ const montar=estrategiaHttp=>runInNewContext('('+source.slice(start,end).trim()+')',{estrategiaHttp,estrategiaIdentidade:()=>({tenant:'empresa-qa'})});
+ const pedidos=[],pendentes=[];const f=montar((path,o)=>{pedidos.push({path,o});return new Promise(r=>pendentes.push(r));});
+ const resultado=f();assert.equal(pedidos.length,2);assert.ok(pedidos.every(x=>JSON.parse(x.o.body).p_tenant==='empresa-qa'));
+ pendentes[0]({total:3});pendentes[1]({atividades_concluidas:7});
+ assert.deepEqual(JSON.parse(JSON.stringify(await resultado)),{total:3,atividade:{atividades_concluidas:7}});
+ const falha=montar(async path=>{if(path.endsWith('atividade'))throw Error('indisponível');return {total:3};});
+ assert.deepEqual(JSON.parse(JSON.stringify(await falha())),{total:3,atividade_indisponivel:true});
+ for(const status of [401,403]){const negar=montar(async path=>{if(path.endsWith('atividade'))throw Object.assign(Error('Negado'),{status});return {total:3};});await assert.rejects(negar(),/Negado/);}
+ const essencial=montar(async path=>{if(path.endsWith('indicadores'))throw Error('Indicadores falharam');return {atividades_concluidas:7};});await assert.rejects(essencial(),/Indicadores falharam/);
+});

@@ -2969,8 +2969,17 @@
   }
   async function estrategiaIndicadores(){
     const o={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({p_tenant:estrategiaIdentidade().tenant,p_dias:90})};
-    const p=await estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',o);
-    try{return {...p,atividade:await estrategiaHttp('/rest/v1/rpc/iad_estrategia_atividade',o)};}catch(e){if(e.status===401||e.status===403||e.message==='Sessão alterada.')throw e;return {...p,atividade_indisponivel:true};}
+    // Ambos os RPCs são STABLE, independentes e autorizam o mesmo tenant.
+    // Não serializar duas leituras; conservar a falha obrigatória e o
+    // diagnóstico de indisponibilidade da atividade, sem inventar zeros.
+    const [p,a]=await Promise.allSettled([
+      estrategiaHttp('/rest/v1/rpc/iad_estrategia_indicadores',o),
+      estrategiaHttp('/rest/v1/rpc/iad_estrategia_atividade',o)
+    ]);
+    if(p.status==='rejected')throw p.reason;
+    if(a.status==='fulfilled')return {...p.value,atividade:a.value};
+    const e=a.reason;if(e.status===401||e.status===403||e.message==='Sessão alterada.')throw e;
+    return {...p.value,atividade_indisponivel:true};
   }
   function estrategiaIA(pedido){
     return estrategiaHttp('/functions/v1/estrategia-ia',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...pedido,tipo:'estrategia'}),timeout:145000});

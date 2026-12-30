@@ -60,7 +60,7 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
  let restantes=[],ok=0,interrompido=false,ativos=0,tentativas=0;
  const notificar=(passo,tamanho)=>atividade({ativos,tentativas,passo,tamanho,ok,total:alvos.length});
  async function rodar(registros,tamanho,passo){
-  const falhas=[];let proximo=0,semValidos=0,reduzir=false,erro=null;
+  const falhas=[];let proximo=0,semValidos=0,limitesSeguidos=0,reduzir=false,erro=null;
   // Dois trabalhadores independentes. O rápido não fica aguardando o lento.
   async function trabalhador(){
    while(!erro&&!reduzir&&continuar()&&proximo<registros.length){
@@ -72,7 +72,12 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
      for(const v of r.validos){await gravar(v);ok++;gravados++;}
      for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
      semValidos=gravados?0:semValidos+1;
-     // Mesmo limite de proteção anterior: seis lotes consecutivos sem resultado.
+     // Truncamento total repetido prova que o tamanho atual não está servindo.
+     // Reduzir cedo, sem repetir IDs válidos nem alterar o teto do provedor.
+     const truncado=gravados===0&&r.recuperar.length===batch.length&&r.recuperar.every(x=>x.motivo==='LIMITE_SAIDA');
+     limitesSeguidos=truncado?limitesSeguidos+1:0;
+     if(tamanho>1&&limitesSeguidos>=2)reduzir=true;
+     // Outros motivos mantêm o circuito de proteção anterior.
      if(semValidos>=6)reduzir=true;
     }catch(e){erro??={causa:e};}
     finally{ativos--;try{notificar(passo,tamanho);}catch(e){erro??={causa:e};}}
