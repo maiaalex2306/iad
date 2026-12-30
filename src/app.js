@@ -3258,7 +3258,7 @@
        arrastava ficava parado numa janela "Lendo este negócio…" por vários
        segundos, sem poder fazer mais nada — e o que ele queria, que era mudar
        a etapa, já estava decidido antes de a IA abrir a boca. */
-    transferirPipeline: function(opId){global.IADMultiPipeline?.transferir(opId);},
+    transferirPipeline: function(opId,validarAntes){global.IADMultiPipeline?.transferir(opId,validarAntes);},
     moverEtapaPersonalizada: function(opId,pipelineId,etapaId,transferencia){
       const op=Store.oportunidade(opId),M=global.IADMultiPipeline;
       if(!op||!Store.visivel(op,true)||!M)return;
@@ -4977,6 +4977,7 @@
 
       U.formulario(op ? 'Nova tarefa' : 'Criar tarefa', campos, {}, function (d, docs) {
         if (!d.titulo) { alert('A tarefa precisa de um assunto.'); return; }
+        if(typeof o.validarEscopo==='function'){const problema=o.validarEscopo(d.titulo);if(problema){alert(problema);return;}}
 
         const alvo = op || resolverNegocioDaTarefa(d);
         if (!alvo) return;
@@ -11011,6 +11012,7 @@
         '<label class="campo"><span>Sua pergunta</span>' +
           '<input type="text" data-pergunta autocomplete="off" ' +
           'placeholder="Quais minhas tarefas do dia?"></label>' +
+        '<p class="small muted">Digite “O que você pode fazer?” para consultar as operações da IaD.</p>' +
         '<div data-resposta role="status" aria-live="polite"></div>' +
       '</div>' +
       '<div class="rodape">' +
@@ -11040,6 +11042,7 @@
         global.IADNuvem?.contextoIA?.().assinatura || null]);
     }
     const escopo = assinatura();
+    const operador=global.IADOperacoes?.criar({Store,N:global.IADNuvem,Conversa:C});
     function valido() {
       if (!dlg.isConnected || !dlg.open) return false;
       if (assinatura() === escopo) return true;
@@ -11048,7 +11051,7 @@
     }
     function contextoDaTela() {
       if (!valido()) return;
-      ++sequencia;
+      ++sequencia;operador?.cancelar();
       const hash = String(global.location.hash || '');
       const op = Store.dados().oportunidades.find(function(o){return !o.desfecho && hash === '#/op/' + o.id;});
       if (op) ultimo = op.id;
@@ -11057,6 +11060,7 @@
     }
     function registrarPergunta(texto) {
       if (!valido()) return false;
+      operador?.cancelar();
       ultimaPergunta=String(texto).trim();
       const salvar=dlg.querySelector('[data-salvar-consulta]');
       if(salvar)salvar.disabled=!ultimaPergunta||ultimaPergunta.length>1000;
@@ -11084,6 +11088,7 @@
       if (r.escolher || r.precisa || r.limparContexto) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
+      if(r.proposta){const b=document.createElement('button');b.type='button';b.className='btn primario';b.textContent=r.proposta.rotulo;b.setAttribute('data-operacao-iad',r.proposta.id);area.appendChild(b);}
       if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
         const btn = document.createElement('button');
         btn.type = 'button'; btn.className = 'btn ghost';
@@ -11177,6 +11182,8 @@
       if (!registrarPergunta(texto)) return;
       campo.value = '';
       const pedido = ++sequencia;
+      const operacao=operador?.resolver(texto,String(global.location.hash||''));
+      if(operacao){pintar(operacao);return;}
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
          a rede, e aí sim a tela avisa que está esperando. */
       if(C.partesCombinadas?.(texto).length){
@@ -11210,6 +11217,16 @@
         return;
       }
 
+      const acaoIad=ev.target.closest('[data-operacao-iad]');
+      if(acaoIad){
+        if(acaoIad.disabled)return;acaoIad.disabled=true;
+        const p=operador?.consumir(acaoIad.getAttribute('data-operacao-iad'));
+        if(!p||p.erro){area.textContent=p?.erro||'Proposta indisponível.';return;}
+        ++sequencia;dlg.close();
+        if(p.acao==='preparar_tarefa')App.novaTarefa(p.alvo,'',{titulo:p.titulo,tipo:'Preparar',validarEscopo:p.validar});
+        else if(p.acao==='transferir_pipeline')App.transferirPipeline(p.alvo,p.validar);
+        return;
+      }
       if(ev.target.closest('[data-salvar-consulta]')){if(ultimaPergunta)operarMemoria('salvar',{pergunta:ultimaPergunta});return;}
       const radar = ev.target.closest('[data-radar-iad]');
       if(radar){if(registrarPergunta(radar.textContent.trim())){campo.value='';lerRadar(radar.getAttribute('data-radar-iad'),++sequencia);}return;}
@@ -11301,7 +11318,7 @@
     global.addEventListener('hashchange', contextoDaTela);
     dlg.addEventListener('keydown', function(ev){if(ev.key==='Escape') dlg.close();});
     dlg.addEventListener('close', function () {
-      ++sequencia; global.clearInterval(vigia);
+      ++sequencia; operador?.cancelar(); global.clearInterval(vigia);
       global.removeEventListener('hashchange', contextoDaTela);
       dlg.remove();
     });

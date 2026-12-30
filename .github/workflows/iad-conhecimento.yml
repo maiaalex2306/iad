@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'src/conversa.js'
+      - 'src/iad-operacoes.js'
+      - 'tests/iad-operacoes.test.cjs'
       - 'src/nuvem.js'
       - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
       - 'tests/iad-memoria-rls.sql'
@@ -19,6 +21,8 @@ on:
       - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
       - 'tests/iad-memoria-rls.sql'
       - 'src/conversa.js'
+      - 'src/iad-operacoes.js'
+      - 'tests/iad-operacoes.test.cjs'
       - 'src/app.js'
       - 'tests/iad-conhecimento.test.cjs'
       - '.github/workflows/iad-conhecimento.yml'
@@ -33,7 +37,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check src/conversa.js && node --check src/app.js
-      - run: node --test tests/iad-conhecimento.test.cjs
+      - run: node --test tests/iad-conhecimento.test.cjs tests/iad-operacoes.test.cjs
   memoria-rls:
     runs-on: ubuntu-latest
     services:

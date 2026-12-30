@@ -169,13 +169,13 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
   }
   desenhar();
  }
- function transferir(opId){
+ function transferir(opId,validarAntes){
   const op=Store.oportunidade(opId);if(!ready()||!op||!Store.visivel(op,true)||op.tenantId!==tenant){alertar('Selecione a empresa da oportunidade e atualize o catálogo.');return}
   const my=chave,dlg=el(doc,'dialog');dlg.className='revisao-ia';const body=el(doc,'div',undefined,'corpo');body.append(el(doc,'h2','Transferir oportunidade'),el(doc,'p',op.titulo));
   const available=listar().filter(p=>p.ativo);let pId=info(op)?.pipeline.id||available[0]?.id,eId='';const holder=el(doc,'div'),terminal=op.desfecho?.tipo==='ganho';
   const redraw=()=>{const list=stages(pipeline(pId)).filter(e=>terminal?e.tipo==='ganha':e.tipo!=='ganha');eId=list[0]?.id||'';holder.replaceChildren(field(doc,'Etapa de destino',select(doc,list.map(e=>[e.id,e.nome]),eId,v=>eId=v)))};
   body.append(field(doc,'Pipeline de destino',select(doc,available.map(p=>[p.id,p.nome]),pId,v=>{pId=v;redraw()})),holder);redraw();
-  const footer=el(doc,'div',undefined,'rodape');footer.append(btn(doc,'Cancelar',()=>dlg.close()),btn(doc,'Transferir',()=>{if(!atual()||my!==chave||!preparar(pId,eId,op.tenantId,terminal)){alertar('Destino indisponível.');return}dlg.close();App.moverEtapaPersonalizada(opId,pId,eId,true)},'btn'));
+  const footer=el(doc,'div',undefined,'rodape');footer.append(btn(doc,'Cancelar',()=>dlg.close()),btn(doc,'Transferir',()=>{if(typeof validarAntes==='function'){const problema=validarAntes();if(problema){alertar(problema);return;}}if(!atual()||my!==chave||!preparar(pId,eId,op.tenantId,terminal)){alertar('Destino indisponível.');return}dlg.close();App.moverEtapaPersonalizada(opId,pId,eId,true)},'btn'));
   dlg.append(body,footer);dlg.addEventListener('close',()=>dlg.remove());doc.body.append(dlg);dlg.showModal();
  }
  function contexto(op){const x=info(op);return x?{id:x.pipeline.id,nome:x.pipeline.nome,etapaAtual:x.etapa.nome,funcaoComercial:x.etapa.funcao_comercial,etapas:stages(x.pipeline).map(e=>({id:e.id,nome:e.nome,funcaoComercial:e.funcao_comercial,ordem:e.ordem}))}:null}
