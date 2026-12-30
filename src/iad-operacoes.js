@@ -107,10 +107,12 @@
    const rota=nav&&rotas.find(r=>r.aliases.includes(nav[1]));
    const query=lista&&consultas.find(q=>q.aliases.includes(lista[1]));
    const pipelines=lista&&['pipelines','multiplos pipelines'].includes(lista[1]);
-   if(!ajuda&&!rota&&!query&&!pipelines&&!plano&&!tarefa&&!transfer&&!acaoExplicita)return null;
+   const resumoPipeline=/^(como esta (este|o) pipeline|resumo (deste|do) pipeline|listar oportunidades deste pipeline)$/.test(t);
+   if(!ajuda&&!rota&&!query&&!pipelines&&!plano&&!tarefa&&!transfer&&!acaoExplicita&&!resumoPipeline)return null;
    if(raw.length>1000||/[;\n]/.test(raw))return erro('Faça uma operação por solicitação. Nenhuma alteração foi feita.');
    const e=escopo();if(!e)return erro('Selecione uma empresa específica com sessão autenticada. As consultas comerciais habituais continuam disponíveis.');
    if(ajuda)return catalogo(e);
+   if(resumoPipeline){const M=Multipipeline();if(!M?.ready?.())return erro('Catálogo de pipelines indisponível.');const p=(M.listar()||[]).find(p=>p.ativo&&p.tenant_id===e.tenant&&(hash==='#/pipeline'?p.padrao:hash==='#/pipeline/'+p.id));if(!p)return erro('Abra o pipeline que deseja analisar.');const rows=daEmpresa(Store.dados(),'oportunidades',e).filter(o=>o.pipelineId===p.id||p.padrao&&!o.pipelineId);const abertas=rows.filter(o=>!o.desfecho&&!o.nutricao);return {id:'operacoes',resumo:p.nome,limparContexto:true,linhas:[linha(abertas.length+' oportunidades em andamento · '+rows.filter(o=>o.nutricao&&!o.desfecho).length+' em nutrição · '+rows.filter(o=>o.desfecho).length+' encerradas'),linha('Valor em andamento: '+abertas.reduce((s,o)=>s+(Number(o.valor)||0),0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})),...abertas.slice(0,20).map(o=>linha(o.titulo,'#/op/'+o.id))],maisEm:hash};}
    if(rota)return permitido(rota,e)?{id:'operacoes',resumo:'Abrir '+rota.titulo,linhas:[linha('Acessar '+rota.titulo,rota.rota)],limparContexto:true}:erro('Área indisponível para seu perfil.');
    if(tarefa)return preparar('preparar_tarefa',tarefa[1].trim(),tarefa[2].trim(),hash,e);
    if(transfer)return preparar('transferir_pipeline',norm(transfer[1])==='atual'?'oportunidade atual':transfer[1].trim(),'',hash,e);
@@ -119,7 +121,7 @@
    if(pipelines){
     const M=Multipipeline();if(global.IAD_MULTIPIPELINE_ENABLED!==true||!M?.ready?.())return erro('Catálogo de pipelines ainda indisponível.');
     const ps=(M.listar()||[]).filter(p=>p.tenant_id===e.tenant&&p.ativo);
-    return {id:'operacoes',resumo:ps.length+' pipelines ativos',limparContexto:true,linhas:ps.slice(0,20).map(p=>linha(p.nome,'#/pipeline/'+p.id)),maisEm:'#/pipeline'};
+    return {id:'operacoes',resumo:ps.length+' pipelines ativos',limparContexto:true,linhas:ps.slice(0,20).map(p=>linha(p.nome,p.padrao?'#/pipeline':'#/pipeline/'+p.id)),maisEm:'#/pipeline'};
    }
    const d=Store.dados(),rows=daEmpresa(d,query.colecao,e);
    return {id:'operacoes',resumo:rows.length+' registros visíveis · '+query.id,limparContexto:true,
