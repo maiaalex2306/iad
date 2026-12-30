@@ -60,7 +60,7 @@ const http=await import('node:http');
 const fs=await import('node:fs/promises');
 const path=await import('node:path');
 const root=process.cwd();
-const mime={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+const mime={'.html':'text/html','.js':'application/javascript','.mjs':'application/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
 const server=http.createServer(async(req,res)=>{
  try{
   const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);
@@ -122,6 +122,37 @@ try{
   await dlg.locator('[data-pergunta]').fill(texto);await dlg.locator('[data-pergunta]').press('Enter');
   return dlg;
  }
+ // Avatar, acesso global, painel, categorias, catálogo e manual em Chromium real.
+ const acesso=page.getByRole('button',{name:'Falar com a IaD',exact:true});
+ await acesso.waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.querySelector('.chamar-iad img')?.naturalWidth===96);
+ await acesso.click();
+ let painel=page.locator('dialog.conversa[open]');
+ await painel.waitFor();
+ await page.waitForFunction(()=>document.querySelector('dialog.conversa[open] .fala-iad img')?.naturalWidth===96);
+ assert.match(await painel.locator('[data-contexto-iad]').textContent(),/Tela: Pipeline comercial/);
+ assert.equal(await painel.locator('details.iad-grupo').count(),4);
+ await painel.locator('details.iad-grupo summary').first().click();
+ await painel.locator('[data-intencao="tarefas_hoje"]').click();
+ await painel.locator('[data-resposta] .resposta-iad').waitFor();
+ await painel.locator('[data-catalogo-iad]').click();
+ await painel.getByText('O que a IaD pode fazer',{exact:true}).waitFor();
+ await painel.locator('[data-expandir]').click();
+ assert.equal(await painel.locator('[data-expandir]').getAttribute('aria-pressed'),'true');
+ await painel.locator('[data-expandir]').click();
+ await painel.locator('[data-manual-iad]').click();
+ await page.locator('#m-iad-cognitiva').waitFor({state:'attached'});
+ assert.match(await page.locator('#m-iad-cognitiva').textContent(),/Transferir oportunidade atual/);
+ await page.evaluate(pid=>window.App.ir('#/pipeline/'+pid),p);
+ await page.locator('#iad-multipipeline-root').waitFor();
+ for(const w of [360,768,1440]){
+  await page.setViewportSize({width:w,height:900});await acesso.waitFor({state:'visible'});
+  const rect=await acesso.boundingBox();assert.ok(rect.x>=0&&rect.x+rect.width<=w+1,'acesso IaD fora da viewport '+w);
+  await acesso.click();painel=page.locator('dialog.conversa[open]');await painel.waitFor();
+  const b=await painel.boundingBox();assert.ok(b.x>=-1&&b.x+b.width<=w+1,'painel fora da viewport '+w);
+  await painel.locator('[data-fechar]').click();
+ }
+ console.log('IAD_INTERFACE_AUTH_PASS: avatar decodificado, acesso global, grupos, catálogo, expansão, manual e 360/768/1440px.');
  const tarefaTitulo='Preparar diagnóstico IaD '+tag;
  const tarefasIad=()=>ok('/rest/v1/tarefas?oportunidade_id=eq.'+id,'GET',s);
  let iad=await perguntarIad(page,'Listar pipelines');
