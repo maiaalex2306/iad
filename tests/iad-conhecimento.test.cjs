@@ -147,12 +147,14 @@ test('Fundação: catálogo real, consultas de contas, contatos e oportunidades 
  const {W,S,C,make,calls,setRole}=operacionalFixture();
  const a=make('1','Alfa'),b=make('2','SIGILO','B');
  S.criarContato({id:'c1',nome:'Pessoa A',contaId:a.contaId,tenantId:'A'});S.criarContato({id:'c2',nome:'SIGILO',contaId:b.contaId,tenantId:'B'});
- for(const q of ['listar contas','listar contatos','listar oportunidades','listar pipelines','catálogo de operações','consultar indicadores','consultar nutrição','consultar relacionamentos']){
+ S.criarTarefa({id:'ta',titulo:'Tarefa A',oportunidadeId:a.id,tenantId:'A'});S.criarTarefa({id:'tb',titulo:'SIGILO',oportunidadeId:b.id,tenantId:'B'});
+ for(const q of ['listar contas','listar contatos','listar oportunidades','listar tarefas','listar pipelines','catálogo de operações','consultar indicadores','consultar nutrição','consultar relacionamentos']){
   const out=C.consultarOperacao(q);assert.ok(out,q);assert.doesNotMatch(JSON.stringify(out),/SIGILO/);
  }
  assert.match(JSON.stringify(C.consultarOperacao('listar contas')),/Alfa/);
  assert.match(JSON.stringify(C.consultarOperacao('listar contatos')),/Pessoa A/);
  assert.match(JSON.stringify(C.consultarOperacao('listar pipelines')),/Principal/);
+ assert.match(JSON.stringify(C.consultarOperacao('listar tarefas')),/Tarefa A/);
  assert.ok(C.catalogoOperacional().some(x=>x.id==='preparar_tarefa'));
  setRole('usuario');assert.ok(!C.catalogoOperacional().some(x=>x.id==='mlv'||x.id==='mercado'));
  assert.match(JSON.stringify(C.consultarOperacao('abrir inteligência de mercado')),/não está disponível/);
@@ -207,4 +209,11 @@ test('Fundação: integração do formulário original valida autorização ante
  assert.ok(transfer.indexOf("!validarOperacao()")<transfer.indexOf('App.moverEtapaPersonalizada'));
  assert.match(app,/C\.abrirOperacao\(ticket,\{tarefa:/);
  assert.match(app,/C\.consultarOperacao\?\.\(texto/);
+});
+
+test('Fundação: vínculo de conta cruzado não permite preparar ação',()=>{
+ const {S,C,make}=operacionalFixture(),a=make('1','Alfa'),b=make('2','SIGILO','B');
+ S.atualizarOportunidade(a.id,{contaId:b.contaId});
+ const out=C.consultarOperacao('Criar tarefa para oportunidade atual','#/op/'+a.id);
+ assert.equal(out.operacoes,undefined);assert.doesNotMatch(JSON.stringify(out),/SIGILO/);
 });

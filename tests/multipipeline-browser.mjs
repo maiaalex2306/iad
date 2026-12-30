@@ -19,7 +19,7 @@ try{
  await page.evaluate(async()=>{
   const {criarRuntime}=await import('/src/multipipeline-view.mjs');
   const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-  let tenant=id(1),role='gestor',rows=[],ops=[],calls=[],rotas=[];
+  let tenant=id(1),role='gestor',rows=[],ops=[],calls=[],rotas=[],alerts=[];
   function standard(t){return {id:t===id(1)?id(2):id(22),tenant_id:t,nome:'Pipeline Padrão IaD',padrao:true,ativo:true,revisao:0,pipeline_etapas:[]}}
   rows=[standard(tenant),standard(id(21))];
   const N={sessao:()=>({user:{id:id(4)},access_token:'fixture',perfil:{ativo:true,papel:role,tenant_id:tenant}}),config:()=>({url:'fixture'}),listarPipelines:async t=>structuredClone(rows.filter(p=>p.tenant_id===t)),gestaoRPC:async(name,b)=>{
@@ -34,9 +34,9 @@ try{
   const A={atual:()=>({id:id(4),tenantId:tenant,papel:role}),ehGestor:()=>role==='gestor'};
   globalThis.IADUI={moeda:String,compacto:String};globalThis.IADEngine={resumo:()=>({iad:50,tempoNaEtapa:1})};
   const App={novaOportunidade:()=>{},abrir:()=>{},encerrar:()=>{},moverEtapaPersonalizada:(o,p,e)=>{Object.assign(ops.find(x=>x.id===o),{pipelineId:p,etapaId:e});M.mountBoard(document.querySelector('#board'),p)}};
-  const M=criarRuntime({N,Store,A,App,render:()=>{},alertar:m=>{throw Error(m)}});
+  const M=criarRuntime({N,Store,A,App,render:()=>{},alertar:m=>{if(m==='Contexto alterado. Prepare novamente a transferência na IaD.')alerts.push(m);else throw Error(m)}});
   await M.ensure();M.mountConfig(document.querySelector('#config'));
-  globalThis.fixture={M,id,rows,ops,calls,change:async(t,r)=>{tenant=t;role=r;await M.ensure();M.menu();M.mountConfig(document.querySelector('#config'));M.mountBoard(document.querySelector('#board'),id(5))}};
+  globalThis.fixture={M,id,rows,ops,calls,alerts,change:async(t,r)=>{tenant=t;role=r;await M.ensure();M.menu();M.mountConfig(document.querySelector('#config'));M.mountBoard(document.querySelector('#board'),id(5))}};
  });
  await page.getByLabel('Nome do pipeline').fill('Renovação');
  await page.getByRole('button',{name:'+ Coluna',exact:true}).click();
@@ -58,6 +58,17 @@ try{
  await page.locator('#board .coluna').first().getByText('Contrato A').waitFor();
  await page.getByLabel('Mover Contrato A').selectOption(await page.evaluate(()=>fixture.id(11)));
  await page.locator('#board .coluna').nth(1).getByText('Contrato A').waitFor();
+ // Confirmar no diálogo real: guarda obsoleta bloqueia, guarda válida usa
+ // a movimentação original. O adaptador de persistência é sintético.
+ await page.evaluate(()=>fixture.M.transferir('o1',()=>false));
+ await page.getByRole('button',{name:'Transferir',exact:true}).click();
+ assert.equal(await page.evaluate(()=>fixture.ops[0].etapaId),await page.evaluate(()=>fixture.id(11)));
+ assert.equal(await page.evaluate(()=>fixture.alerts.length),1);
+ await page.getByRole('button',{name:'Cancelar',exact:true}).click();
+ await page.evaluate(()=>fixture.M.transferir('o1',()=>true));
+ await page.getByRole('button',{name:'Transferir',exact:true}).click();
+ await page.waitForFunction(()=>fixture.ops[0].etapaId===fixture.id(10));
+ console.log('IAD_FUNDACAO_TRANSFERENCIA_PASS: guarda obsoleta bloqueia e confirmação válida move pelo diálogo original.');
  await page.getByPlaceholder('Buscar oportunidade, conta ou campanha').fill('não existe');
  assert.equal(await page.getByRole('button',{name:'Contrato A'}).count(),0);
  await page.evaluate(()=>fixture.change(fixture.id(1),'usuario'));

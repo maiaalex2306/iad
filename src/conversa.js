@@ -1287,8 +1287,8 @@
     if(!u||!['admin','gestor','usuario'].includes(u.papel))return null;
     const tenant=u.papel==='admin'?(f.tenant&&f.tenant!=='todas'?f.tenant:null):c.tenantId;
     if(!tenant)return null;
-    const nuvem=N?.contextoIA?.();
-    return {tenant,papel:u.papel,usuario:u.id,assinatura:JSON.stringify([u.id,u.papel,tenant,f.tenant,f.usuario,nuvem?.assinatura||null]),autenticado:!!(N?.sessao?.()?.user?.id===u.id&&N?.sessao?.()?.access_token&&nuvem?.tenant===tenant&&N?.conectado?.())};
+    const nuvem=N?.contextoIA?.(),sessao=N?.sessao?.();
+    return {tenant,papel:u.papel,usuario:u.id,assinatura:JSON.stringify([u.id,u.papel,tenant,f.tenant,f.usuario,nuvem?.assinatura||null]),autenticado:!!(sessao?.user?.id===u.id&&sessao?.access_token&&nuvem?.tenant===tenant&&N?.conectado?.())};
   }
   function ferramentaDisponivel(f,e){
     if(!e)return false;
@@ -1324,7 +1324,8 @@
     if(!f||!ferramentaDisponivel(f,e))return erroOperacional('Selecione uma empresa específica e conecte-se com uma sessão autorizada. A preparação não requer uma chave de IA.');
     const ops=alvoOperacional(nome,hash,e);
     if(ops.length!==1)return {id:'operacao_iad',resumo:ops.length?'Mais de uma negociação corresponde ao nome':'Negociação não localizada',linhas:[linha('Informe o título exato da oportunidade aberta ou use “oportunidade atual” na tela do negócio.'),...ops.slice(0,12).map(o=>linha(o.titulo,'#/op/'+o.id))],limparContexto:true};
-    const op=ops[0],M=global.IADMultiPipeline;
+    const op=ops[0],M=global.IADMultiPipeline,conta=Store.conta(op.contaId);
+    if(!conta||conta.tenantId!==e.tenant)return erroOperacional('A conta da negociação não foi confirmada nesta empresa. Revise o vínculo antes de preparar a ação.');
     if(id==='transferir_pipeline'&&(!M?.ready?.()||!M?.info?.(op)))return erroOperacional('Catálogo de pipelines indisponível para esta oportunidade. Abra o Pipeline e atualize o catálogo antes de preparar a transferência.');
     const ticket=Object.freeze({id,rotulo:id==='preparar_tarefa'?'Abrir nova tarefa para revisão':'Escolher pipeline e etapa de destino'});
     const revisao=Store.revisao(),estado=situacaoAlvo(op);
@@ -1347,7 +1348,7 @@
       const e=escopoOperacional();
       if(!e||e.assinatura!==p.assinatura||e.tenant!==p.tenant||!ferramentaDisponivel(p.f,e)||Store.revisao()!==p.revisao)return false;
       const o=(Store.dados().oportunidades||[]).find(x=>x.id===p.opId&&x.tenantId===p.tenant);
-      return !!(o&&!o.desfecho&&Store.visivel(o,true)&&situacaoAlvo(o)===p.estado&&(p.f.id!=='transferir_pipeline'||(global.IADMultiPipeline?.ready?.()&&global.IADMultiPipeline?.info?.(o))));
+      return !!(o&&!o.desfecho&&Store.visivel(o,true)&&Store.conta(o.contaId)?.tenantId===p.tenant&&situacaoAlvo(o)===p.estado&&(p.f.id!=='transferir_pipeline'||(global.IADMultiPipeline?.ready?.()&&global.IADMultiPipeline?.info?.(o))));
     };
     if(!validar())throw Error('A sessão, carteira ou oportunidade mudou. Prepare novamente antes de executar.');
     const acao=p.f.id==='preparar_tarefa'?adaptadores.tarefa:adaptadores.transferir;
@@ -1363,6 +1364,7 @@
       [/^(?:listar|mostrar|consultar) (?:minhas |meus |as |os )?contas$/,'contas'],
       [/^(?:listar|mostrar|consultar) (?:meus |os )?contatos$/,'contatos'],
       [/^(?:listar|mostrar|consultar) (?:minhas |as )?oportunidades(?: abertas)?$/,'oportunidades'],
+      [/^(?:listar|mostrar|consultar) (?:minhas |as )?tarefas(?: abertas)?$/,'tarefas'],
       [/^(?:listar|mostrar|consultar) (?:os |meus )?pipelines$/,'pipelines'],
       [/^(?:planejar|organizar|prepare|preparar|organize) (?:o |meu )?dia(?: comercial)?$/,'plano_dia'],
       [/^(?:consultar|mostrar) (?:os )?indicadores(?: comerciais)?$/,'indicadores'],
@@ -1408,8 +1410,8 @@
       return {id:'operacao_iad',resumo:ps.length+' pipeline(s) ativo(s)',linhas:ps.slice(0,12).map(p=>linha(p.nome,p.padrao?'#/pipeline':(/^[0-9a-f-]{36}$/i.test(p.id)?'#/pipeline/'+p.id:'#/pipeline'))),maisEm:f.rota,limparContexto:true};
     }
     const d=Store.dados(),cs=new Map((d.contas||[]).filter(c=>c.tenantId===e.tenant).map(c=>[c.id,c.nome]));
-    const registros=(d[id]||[]).filter(o=>o.tenantId===e.tenant&&(id!=='oportunidades'||!o.desfecho));
-    return {id:'operacao_iad',resumo:registros.length+' · '+f.nome+' na carteira disponível',linhas:registros.slice(0,12).map(o=>linha(String(o.nome||o.titulo||'Sem identificação')+(id==='contatos'&&o.cargo?' · '+o.cargo:'')+(id==='oportunidades'&&cs.has(o.contaId)?' · '+cs.get(o.contaId):''),id==='oportunidades'?'#/op/'+o.id:f.rota)),maisEm:f.rota,limparContexto:true};
+    const registros=(d[id]||[]).filter(o=>o.tenantId===e.tenant&&(id!=='oportunidades'||!o.desfecho)&&(id!=='tarefas'||o.status==='aberta'));
+    return {id:'operacao_iad',resumo:registros.length+' · '+f.nome+' na carteira disponível',linhas:registros.slice(0,12).map(o=>linha(String(o.nome||o.titulo||'Sem identificação')+(id==='contatos'&&o.cargo?' · '+o.cargo:'')+(id==='oportunidades'&&cs.has(o.contaId)?' · '+cs.get(o.contaId):'')+(id==='tarefas'&&o.vencimento?' · '+data(o.vencimento):''),id==='oportunidades'?'#/op/'+o.id:f.rota)),maisEm:f.rota,limparContexto:true};
   }
 
   global.IADConversa = {
