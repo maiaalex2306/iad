@@ -548,7 +548,7 @@
       if(contato)grupos.push({nome:'contatos',rows:(d.contatos||[]).filter(x=>visivel(x)&&novas(x)),rota:'#/cadastros'});
       if(op)grupos.push({nome:'oportunidades',rows:ops,rota:'#/pipeline'});
       if(grupos.length>1)return {id:'entradas',resumo:grupos.map(g=>g.rows.length+' '+g.nome).join(' · ')+' — '+periodo,limparContexto:true,
-        apresentacao:{periodo:data(de)+(de===ate?'':' a '+data(ate)),grupos:grupos.map(g=>({nome:g.nome,total:g.rows.length,rota:g.rota,itens:g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(x.titulo||x.nome||'Sem identificação',g.nome==='oportunidades'?'#/op/'+x.id:undefined))})),nota:'Registros distintos por entidade; não somar como negócios. Carteira autorizada, dados sincronizados, sem chamada de IA.'},linhas:[
+        apresentacao:{titulo:'Novas entradas — '+periodo,contexto:'Carteira autorizada',periodo:data(de)+(de===ate?'':' a '+data(ate)),grupos:grupos.map(g=>({nome:g.nome,total:g.rows.length,rota:g.rota,itens:g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(x.titulo||x.nome||'Sem identificação',g.nome==='oportunidades'?'#/op/'+x.id:undefined))})),nota:'Registros distintos por entidade; não somar como negócios. Carteira autorizada, dados sincronizados, sem chamada de IA.'},linhas:[
         linha('Registros distintos por entidade, criados de '+data(de)+' a '+data(ate)+'. Carteira autorizada.'),
         ...grupos.flatMap(g=>[linha(g.rows.length+' '+g.nome+(g.nome==='contatos'?' criados':' criadas')+' no período.'),...g.rows.slice().sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id))).slice(0,20).map(x=>linha(g.nome+': '+(x.titulo||x.nome||'Sem identificação'),g.nome==='oportunidades'?'#/op/'+x.id:g.rota)),...(g.rows.length>20?[linha('Exibindo 20 de '+g.rows.length+' '+g.nome+'.',g.rota)]:[])]),
         linha('Os totais por entidade não devem ser somados como número de negócios. Dados sincronizados; nenhuma chamada de IA.')
@@ -1362,7 +1362,23 @@
     return responder(id, alvo.ops[0].id);
   }
 
+  // Apresentação opcional: os cálculos e as linhas tradicionais continuam disponíveis.
+  function renderApresentacao(r){
+    const p=r?.apresentacao;if(!p||!Array.isArray(p.grupos))return '';
+    const grupos=p.grupos,metricas=p.metricas||grupos.map(g=>({nome:g.nome,valor:g.total}));
+    const item=l=>'<li>'+(l.ir?'<button type="button" data-ir="'+esc(l.ir)+'">'+esc(l.texto)+'</button>':esc(l.texto))+(l.detalhe?'<p class="iad-detalhe">'+esc(l.detalhe)+'</p>':'')+'</li>';
+    return '<div class="resposta-iad iad-estruturada"><p class="resumo">'+esc(p.titulo||r.resumo||'Resultado')+'</p>'+
+      (p.periodo||p.contexto?'<p class="small muted">'+esc([p.periodo,p.contexto].filter(Boolean).join(' · '))+'</p>':'')+
+      '<div class="iad-placares">'+metricas.map(g=>'<div class="iad-placar"><strong>'+esc(g.valor)+'</strong><span>'+esc(g.nome)+'</span></div>').join('')+'</div>'+
+      grupos.map(g=>'<details class="iad-secao-resposta" open><summary>'+esc(g.nome.charAt(0).toUpperCase()+g.nome.slice(1))+' <span>'+esc(g.total)+'</span></summary>'+
+      (g.itens.length?'<ul>'+g.itens.map(item).join('')+'</ul>':'<p class="small muted">Nenhum registro neste grupo.</p>')+
+      (g.total>g.itens.length?'<p class="small muted">Exibindo '+esc(g.itens.length)+' de '+esc(g.total)+'.</p>':'')+
+      (g.rota?'<button type="button" class="btn ghost mini" data-ir="'+esc(g.rota)+'">'+esc(g.acao||'Abrir '+g.nome)+'</button>':'')+'</details>').join('')+
+      (p.nota?'<p class="iad-fonte small muted">'+esc(p.nota)+'</p>':'')+'</div>';
+  }
+
   global.IADConversa = {
+    renderApresentacao: renderApresentacao,
     INTENCOES: INTENCOES,
     entender: entender,
     consultaEntradas: consultaEntradas,

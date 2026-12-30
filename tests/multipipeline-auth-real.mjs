@@ -183,6 +183,9 @@ try{
  const tarefasIad=()=>ok('/rest/v1/tarefas?oportunidade_id=eq.'+id,'GET',s);
  let iad=await perguntarIad(page,'Como está este pipeline?');
  await iad.getByText('Oportunidade teste',{exact:true}).waitFor();
+ assert.equal(await iad.locator('.iad-placar').count(),4);
+ await iad.locator('[data-pergunta]').fill('Quais oportunidades estão em risco?');await iad.locator('[data-perguntar]').click();await iad.getByText('Oportunidades em risco',{exact:true}).waitFor();assert.equal(await iad.locator('.iad-placar').count(),3);
+ await iad.locator('[data-pergunta]').fill('O que fazer agora?');await iad.locator('[data-perguntar]').click();await iad.getByText('O que fazer agora',{exact:true}).waitFor();assert.equal(await iad.locator('.iad-placar').count(),2);
  await iad.locator('[data-fechar]').click();
  iad=await perguntarIad(page,'Listar pipelines');
  assert.match(await iad.locator('[data-resposta]').textContent(),/pipelines ativos/);

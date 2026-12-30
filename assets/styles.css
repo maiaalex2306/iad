@@ -2302,3 +2302,5 @@ dialog.conversa.iad-expandido{width:min(1000px,100vw)}
 .iad-secao-resposta li button span{float:right;color:var(--muted)}
 .iad-fonte{border-top:1px solid var(--line);padding-top:10px;margin:12px 0 0}
 @media(max-width:600px){dialog.conversa.iad-lateral{width:100vw}.iad-lateral .iad-cabecalho,.iad-lateral .iad-fluxo,.iad-lateral .rodape.iad-composer{padding-left:12px;padding-right:12px}.iad-lateral .iad-acoes-composer{justify-content:space-between}.iad-lateral .iad-acoes-composer [data-consultar-estrategia]{flex:1;min-width:0}.iad-lateral .iad-cabecalho .fala-iad .small{font-size:.73rem}}
+
+.iad-lateral .iad-detalhe{font-size:.82rem;color:var(--muted);line-height:1.45;margin:3px 8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.iad-lateral .iad-placar strong{overflow-wrap:anywhere}.iad-lateral .iad-placares{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.iad-lateral .iad-secao-resposta li button::after{content:'›';float:right;color:var(--muted)}
