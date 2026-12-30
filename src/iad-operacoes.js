@@ -126,11 +126,25 @@
     const d=Store.dados(),rows=daEmpresa(d,'oportunidades',e).filter(o=>Store.visivel(o,true)&&(o.pipelineId===p.id||p.padrao&&!o.pipelineId)),abertas=rows.filter(o=>!o.desfecho&&!o.nutricao);
     const base={id:'operacoes',resumo:p.nome,limparContexto:true,maisEm:hash},E=global.IADEngine,moeda=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
     const link=(o,t)=>linha(o.titulo+(t?' · '+t:''),'#/op/'+o.id);
-    if(riscoPipeline){if(!E?.resumo)return erro('Motor comercial indisponível.');const rs=abertas.map(E.resumo).filter(r=>['falso','zumbi'].includes(r.classe.id)).sort((a,b)=>(b.op.valor||0)-(a.op.valor||0));return {...base,linhas:[linha(rs.length+' negociações classificadas como falso avançado ou zumbi.'),...rs.slice(0,20).map(r=>link(r.op,r.classe.rotulo+' · '+r.classe.desc))]};}
-    if(focoPipeline){if(!E?.fila)return erro('Motor comercial indisponível.');const ids=new Set(abertas.map(o=>o.id)),f=E.fila(abertas,daEmpresa(d,'tarefas',e).filter(t=>ids.has(t.oportunidadeId)));return {...base,linhas:[linha(f.itens.length+' oportunidades na fila comercial deste pipeline.'),...f.itens.slice(0,5).map(i=>link(i.resumo.op,i.motivo+' → '+i.acao))]};}
+    const apresentar=(titulo,metricas,grupos,nota)=>({titulo,contexto:p.nome,metricas,grupos,nota:nota||'Dados sincronizados do CRM. Nenhuma chamada de IA.'});
+    const grupo=(nome,total,itens)=>({nome,total,itens,rota:hash,acao:'Abrir pipeline'});
+    const item=(op,detalhe)=>({texto:op.titulo,ir:'#/op/'+op.id,detalhe});
+    if(riscoPipeline){
+      if(!E?.resumo)return erro('Motor comercial indisponível.');
+      const rs=abertas.map(E.resumo).filter(r=>['falso','zumbi'].includes(r.classe.id)).sort((a,b)=>(b.op.valor||0)-(a.op.valor||0));
+      const falsos=rs.filter(r=>r.classe.id==='falso'),zumbis=rs.filter(r=>r.classe.id==='zumbi');
+      return {...base,apresentacao:apresentar('Oportunidades em risco',[{nome:'Em risco',valor:rs.length},{nome:'Falso avançado',valor:falsos.length},{nome:'Zumbi',valor:zumbis.length}],[grupo('Falso avançado',falsos.length,falsos.slice(0,20).map(r=>item(r.op,r.classe.desc))),grupo('Zumbi',zumbis.length,zumbis.slice(0,20).map(r=>item(r.op,r.classe.desc)))],'Classificação do motor comercial, não probabilidade de perda. Dados sincronizados; sem chamada de IA.'),linhas:[linha(rs.length+' negociações classificadas como falso avançado ou zumbi.'),...rs.slice(0,20).map(r=>link(r.op,r.classe.rotulo+' · '+r.classe.desc))]};
+    }
+    if(focoPipeline){
+      if(!E?.fila)return erro('Motor comercial indisponível.');
+      const ids=new Set(abertas.map(o=>o.id)),f=E.fila(abertas,daEmpresa(d,'tarefas',e).filter(t=>ids.has(t.oportunidadeId)));
+      const top=f.itens.slice(0,5);
+      return {...base,apresentacao:apresentar('O que fazer agora',[{nome:'Na fila comercial',valor:f.itens.length},{nome:'Prioridades exibidas',valor:top.length}],[grupo('Próximas ações',f.itens.length,top.map((i,n)=>item(i.resumo.op,(n+1)+'. '+i.motivo+' → '+i.acao)))],'Ordem calculada pelo motor comercial. Nenhuma tarefa criada; sem chamada de IA.'),linhas:[linha(f.itens.length+' oportunidades na fila comercial deste pipeline.'),...top.map(i=>link(i.resumo.op,i.motivo+' → '+i.acao))]};
+    }
     if(perdasPipeline){const perdidas=rows.filter(o=>o.desfecho?.tipo==='perda');return {...base,linhas:[linha(perdidas.length+' perdas registradas · '+moeda(perdidas.reduce((n,o)=>n+(Number(o.valor)||0),0))+'. Não é possível inferir causas não registradas.'),...perdidas.slice(0,20).map(o=>link(o,String(o.desfecho.motivo||'Motivo não registrado')))]};}
     if(campanhasPipeline){const grupos=new Map();for(const o of rows){const nome=String(o.campanha||'').trim()||'Sem campanha';grupos.set(nome,(grupos.get(nome)||0)+1);}return {...base,linhas:[linha('Campanhas nas oportunidades visíveis deste pipeline; não representa regras futuras de direcionamento.'),...Array.from(grupos).sort((a,b)=>b[1]-a[1]).slice(0,20).map(([n,q])=>linha(n+' · '+q))]};}
-    return {...base,linhas:[linha(abertas.length+' oportunidades em andamento · '+rows.filter(o=>o.nutricao&&!o.desfecho).length+' em nutrição · '+rows.filter(o=>o.desfecho).length+' encerradas'),linha('Valor em andamento: '+moeda(abertas.reduce((s,o)=>s+(Number(o.valor)||0),0))),...abertas.slice(0,20).map(o=>link(o))]};
+    const nutricao=rows.filter(o=>o.nutricao&&!o.desfecho).length,encerradas=rows.filter(o=>o.desfecho).length,valor=moeda(abertas.reduce((s,o)=>s+(Number(o.valor)||0),0));
+    return {...base,apresentacao:apresentar('Visão do pipeline',[{nome:'Em andamento',valor:abertas.length},{nome:'Em nutrição',valor:nutricao},{nome:'Encerradas',valor:encerradas},{nome:'Valor em andamento',valor}],[grupo('Oportunidades em andamento',abertas.length,abertas.slice(0,20).map(op=>item(op)))]),linhas:[linha(abertas.length+' oportunidades em andamento · '+nutricao+' em nutrição · '+encerradas+' encerradas'),linha('Valor em andamento: '+valor),...abertas.slice(0,20).map(o=>link(o))]};
    }
    if(rota)return permitido(rota,e)?{id:'operacoes',resumo:'Abrir '+rota.titulo,linhas:[linha('Acessar '+rota.titulo,rota.rota)],limparContexto:true}:erro('Área indisponível para seu perfil.');
    if(tarefa)return preparar('preparar_tarefa',tarefa[1].trim(),tarefa[2].trim(),hash,e);

@@ -8838,6 +8838,8 @@
   function respostaDaConversa(r) {
     if (!r) return '';
 
+    const estruturada=global.IADConversa?.renderApresentacao?.(r);
+    if(estruturada)return estruturada;
     const linhas = (r.linhas || []).map(function (l) {
       /* Três destinos possíveis, nesta ordem de precedência: refazer a mesma
          pergunta apontando para uma negociação (`alvo`, a desambiguação), sair

@@ -2265,3 +2265,42 @@ dialog.conversa.iad-expandido { width: min(1000px, 100vw); }
 
 /* Campanhas: seleção múltipla acessível e limitada à área de configuração. */
 .mp-selecao-campanhas{max-height:320px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin:8px 0}.mp-campanha{display:grid;grid-template-columns:20px minmax(0,1fr);gap:3px 8px;align-items:center;padding:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.mp-campanha input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:var(--orange)}.mp-campanha small{grid-column:2}.mp-mapa-campanhas{margin:10px 0;overflow-wrap:anywhere}
+
+/* IaD — layout de conversa, envio sempre acessível e resultados estruturados. */
+dialog.conversa.iad-lateral{width:min(580px,100vw);background:var(--surface);overflow:hidden}
+dialog.conversa.iad-expandido{width:min(1000px,100vw)}
+.iad-lateral .iad-cabecalho{flex:0 0 auto;padding:14px 18px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.iad-lateral .iad-cabecalho .fala-iad{gap:10px;padding:0;border:0;margin:0 0 10px}
+.iad-lateral .iad-cabecalho .rosto-iad{width:48px;height:48px}
+.iad-lateral .iad-cabecalho .iad-contexto{margin:0;font-size:.78rem;max-height:5em;overflow:auto}
+.iad-lateral .iad-fluxo{position:relative;padding:12px 18px 20px;overscroll-behavior:contain;background:var(--surface)}
+.iad-lateral .iad-historico{max-height:none;overflow:visible;gap:12px}
+.iad-lateral .iad-recursos,.iad-lateral [data-memoria-iad]{border:1px solid var(--line);border-radius:9px;margin-bottom:8px;padding:9px 11px;background:var(--surface)}
+.iad-lateral .iad-recursos summary{cursor:pointer;font-size:.85rem;font-weight:600}
+.iad-lateral .iad-recursos[open]>.iad-comandos{margin-top:10px}
+.iad-lateral .iad-pergunta-anterior{background:var(--bg);border-left:3px solid var(--orange);font-size:.92rem;line-height:1.45}
+.iad-lateral .iad-turno-anterior{border-left:2px solid var(--line);line-height:1.5}
+.iad-lateral .rodape.iad-composer{display:grid;grid-template-columns:1fr;gap:8px;margin:0;padding:12px 18px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface);box-shadow:0 -4px 16px #2010290b}
+.iad-lateral .iad-composer input{min-height:46px;font-size:1rem}
+.iad-lateral .iad-acoes-composer{display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.iad-lateral .iad-acoes-composer [data-perguntar]{min-height:40px;padding:8px 16px}
+.iad-lateral .iad-orientacao{font-size:.73rem}
+.iad-lateral .resposta-iad{background:var(--surface);padding:14px;border-color:var(--line);line-height:1.55}
+.iad-lateral .resposta-iad .resumo{font-size:1.04rem;color:var(--text);line-height:1.35}
+.iad-lateral .resposta-iad li.sem-ir{color:var(--text);white-space:pre-wrap}
+.iad-lateral .resposta-iad li button{border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.iad-lateral .resposta-iad li button:focus-visible,.iad-lateral summary:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.iad-placares{display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;margin:14px 0}
+.iad-placar{padding:10px 8px;border:1px solid var(--line);border-top:3px solid var(--orange);border-radius:9px;background:var(--bg);min-width:0}
+.iad-placar strong{display:block;font-size:1.6rem;color:var(--navy);line-height:1.2;font-variant-numeric:tabular-nums}
+.iad-placar span{font-size:.78rem;color:var(--text)}
+.iad-secao-resposta{margin:10px 0;border:1px solid var(--line);border-radius:9px;padding:10px}
+.iad-secao-resposta summary{font-weight:650;cursor:pointer;color:var(--text)}
+.iad-secao-resposta summary span{float:right;color:var(--muted);font-weight:500}
+.iad-secao-resposta ul{margin-top:6px}
+.iad-secao-resposta li{padding:4px 0}
+.iad-secao-resposta li button span{float:right;color:var(--muted)}
+.iad-fonte{border-top:1px solid var(--line);padding-top:10px;margin:12px 0 0}
+@media(max-width:600px){dialog.conversa.iad-lateral{width:100vw}.iad-lateral .iad-cabecalho,.iad-lateral .iad-fluxo,.iad-lateral .rodape.iad-composer{padding-left:12px;padding-right:12px}.iad-lateral .iad-acoes-composer{justify-content:space-between}.iad-lateral .iad-acoes-composer [data-consultar-estrategia]{flex:1;min-width:0}.iad-lateral .iad-cabecalho .fala-iad .small{font-size:.73rem}}
+
+.iad-lateral .iad-detalhe{font-size:.82rem;color:var(--muted);line-height:1.45;margin:3px 8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.iad-lateral .iad-placar strong{overflow-wrap:anywhere}.iad-lateral .iad-placares{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.iad-lateral .iad-secao-resposta li button::after{content:'›';float:right;color:var(--muted)}
