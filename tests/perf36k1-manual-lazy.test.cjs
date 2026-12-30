@@ -109,6 +109,6 @@ test('PERF-36K1: referências críticas não alteradas', () => {
 test('Capítulos 02 e 03: presença única, índice, exemplos e navegação interna',()=>{
  const ctx=setup();vm.runInNewContext(read('src/views.js'),ctx);vm.runInNewContext(read('src/views-manual.js'),ctx);const html=ctx.IADViews.playbook();
  for(const id of ['m-iad-cognitiva','m-multipipeline']){assert.equal(html.split('id="'+id+'"').length-1,1);assert.ok(html.includes("App.irNoManual('"+id+"')"));}
- for(const term of ['+ Novo pipeline','Salvar pipeline','Configuração confirmada no servidor.','Direcionamento de campanhas','Salvar rota','Transferir pipeline','Arquivar','Reativar','2 a 100 colunas','Somente a última','Consultas salvas'])assert.ok(html.includes(term),term);
+ for(const term of ['+ Novo pipeline','Salvar e ativar pipeline','Configuração confirmada no servidor.','Direcionamento de campanhas','Salvar rota','Transferir pipeline','Arquivar','Reativar','2 a 100 colunas','Somente a última','Consultas salvas'])assert.ok(html.includes(term),term);
  assert.equal((html.match(/<h3>03\./g)||[]).length,12);assert.equal((html.match(/<h3>02\./g)||[]).length,12);
 });

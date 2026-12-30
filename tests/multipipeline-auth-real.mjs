@@ -92,8 +92,12 @@ try{
  await cfg.locator('strong').filter({hasText:pipeline.nome}).waitFor();
  await cfg.getByRole('button',{name:'+ Novo pipeline',exact:true}).click();
  await cfg.getByLabel('Nome do pipeline',{exact:true}).fill('CRM navegador '+tag);
+ await cfg.getByRole('button',{name:'Continuar',exact:true}).click();
+ await cfg.getByLabel('Modelo comercial').selectOption('personalizado');
+ await cfg.getByRole('button',{name:'Continuar',exact:true}).click();
  await cfg.getByLabel('Nome da etapa 1',{exact:true}).fill('Entrada navegador');
- await cfg.getByRole('button',{name:'Salvar pipeline',exact:true}).click();
+ for(let i=0;i<3;i++)await cfg.getByRole('button',{name:'Continuar',exact:true}).click();
+ await cfg.getByRole('button',{name:'Salvar e ativar pipeline',exact:true}).click();
  const newName='CRM navegador '+tag;
  await gm.page.locator('nav.tabs a[data-iad-multipipeline]').filter({hasText:newName}).waitFor({timeout:30000});
  assert.ok((await cat(g)).some(x=>x.nome===newName),'criação pelo aplicativo real não persistiu');

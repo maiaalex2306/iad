@@ -2589,7 +2589,7 @@
     const corpo = resumos.length
       ? (modoPipeline === 'kanban'
           ? kanban(visiveis, resumos)
-          : '<div class="lista">' + visiveis.map(cardOportunidade).join('') + '</div>')
+          : '<div class="lista">' + visiveis.map(r=>global.IADMultiPipeline?.itemListaHTML?.(r.op,cardOportunidade(r),selecaoPipeline)||cardOportunidade(r)).join('') + '</div>')
       : '<div class="vazio">Nenhuma negociação com estes filtros.' +
         foraDoRecorte() +
         (quantosNaGaveta() || pipelineFiltro.responsavel !== 'todos' || pipelineFiltro.busca
@@ -2633,7 +2633,8 @@
         (m === 'lista' ? '☰ Lista' : '▦ Kanban') + '</button>';
     }).join(' ');
 
-    return '<div class="row"><h1>'+(global.IADMultiPipeline?.ready()?'Pipeline Padrão IaD':'Pipeline')+'</h1><span class="espaco"></span>' + alternar +
+    const titulo=global.IADMultiPipeline?.seletorHTML?.(esc)||'<h1>Pipeline</h1>';
+    return '<div class="row">'+titulo+'<span class="espaco"></span>' + alternar +
       '<button class="btn alt mini" onclick="App.novaOportunidade()" data-ajuda-titulo="Nova oportunidade" data-ajuda="Cria o negócio. Se a empresa ainda não existir, escolha &quot;+ Cadastrar nova empresa&quot; no próprio campo: você cadastra e volta para cá, sem perder o que digitou.">+ Oportunidade</button></div>' +
       '<div class="row filtros-pipeline" style="margin:8px 0 14px">' + filtros + '</div>';
   }
@@ -2715,6 +2716,7 @@
       '</div>' +
       tarjaDeAtraso(r) +
       tarjaDeConversas(r.op) +
+      (global.IADMultiPipeline?.transferirHTML?.(r.op)||'') +
       '<div class="rodape-mini">' + seta(i - 1, '‹', 'Voltar para ') + seta(i + 1, '›', 'Avançar para ') + '</div>' +
       '</article>';
   }
