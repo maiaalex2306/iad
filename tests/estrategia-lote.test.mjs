@@ -463,3 +463,39 @@ test('editorial individual: recupera M3–M5 sem ecoar ID, mantém identidade e 
  const extra=conciliarTextosEditoriaisIndividuais({textos:{...retorno.textos,'MSG-01':'Não alterar'}},lead,parcial.mensagens,ids);assert.equal(extra.mensagens.find(m=>m.id==='MSG-01').texto,textos['MSG-01']);
  const um=conciliarTextosEditoriaisIndividuais(retorno,lead,parcial.mensagens,['MSG-03']);assert.deepEqual(um.gerar,['MSG-04','MSG-05']);
 });
+
+
+test('PERF: agrupa somente contas com identidade e evidências idênticas sem alterar leads',async()=>{
+ const {agruparFilaMupac}=await import('../src/estrategia-lote-core.mjs');
+ const {prepararQualificacaoCompacta,prepararGruposMupac}=await import('../src/estrategia-core.mjs');
+ const header='profileUrl,nome,cargo,empresa,companyLinkedInUrl,industry';
+ const linhas=Array.from({length:20},(_,i)=>'https://www.linkedin.com/in/perf'+i+'/,Pessoa '+i+',Cargo '+i+',Empresa '+(i%10)+',https://www.linkedin.com/company/perf'+(i%10)+'/,'+(i===19?'Comércio':'Indústria'));
+ const x=importarLote([header,...linhas].join('\n')),antes=JSON.stringify(x.leads),agrupados=agruparFilaMupac(x.leads,x.header);
+ assert.equal(JSON.stringify(x.leads),antes);assert.deepEqual(agrupados.map(r=>r.id).sort(),x.leads.map(r=>r.id).sort());
+ const contas=(rows)=>{let n=0;for(let i=0;i<rows.length;i+=10){const entrada=rows.slice(i,i+10).map(r=>entradaLead(r,'classificar_lote',x.header));n+=prepararGruposMupac(entrada,prepararQualificacaoCompacta(entrada)).contas.length;}return n;};
+ assert.equal(contas(x.leads),20);assert.ok(contas(agrupados)<20);
+ const incerto=importarLote(header+'\nhttps://www.linkedin.com/in/qa-x/,Ana,Cargo,Homônimo,,Indústria\nhttps://www.linkedin.com/in/qa-y/,Bia,Cargo,Outro,,Indústria\nhttps://www.linkedin.com/in/qa-z/,Eva,Cargo,Homônimo,,Indústria');
+ assert.deepEqual(agruparFilaMupac(incerto.leads,incerto.header),incerto.leads);
+ console.log('IAD_PERF_CONTA '+JSON.stringify({leads:x.leads.length,avaliacoes_conta_antes:contas(x.leads),avaliacoes_conta_depois:contas(agrupados)}));
+});
+test('PERF: exemplos por classe têm paridade e amostra editada invalida a referência',async()=>{
+ const {prepararExemplosLote,exemplosParaGeracao,assinaturaAmostra,selecionarAmostra}=await import('../src/estrategia-lote-core.mjs');
+ const rows=Array.from({length:20},(_,i)=>({id:String(i),perfil:'p'+i,nome:'Pessoa '+i,empresa:'Empresa '+i,cargo:'Gestor',contexto:'Dado',interacao:'',baseAprovada:true,classificacao:{classe:['A','B','C'][i%3],justificativa:'Perfil'},mensagens:MSG_IDS.map(id=>({id,estado:id==='MSG-LIKE'?'nao_aplicavel':'rascunho',texto:id==='MSG-LIKE'?'':'Pessoa, vamos conversar sobre a Empresa '+i+'?',condicao:'Contexto confirmado'}))}));
+ const ids=selecionarAmostra(rows),amostra={ids,aprovacao:{autor:'g',assinatura:assinaturaAmostra(rows,ids)}};
+ assert.ok(amostra.aprovacao.assinatura);const alvos=rows.filter(r=>!ids.includes(r.id));const ler=prepararExemplosLote(rows,amostra,alvos);
+ for(const r of alvos)assert.deepEqual(ler(r),exemplosParaGeracao(rows,amostra,[r]));
+ assert.ok(ler(alvos[0]).length);
+ const editar=rows.find(r=>ids.includes(r.id)),dinamico=prepararExemplosLote(rows,amostra,[editar]);
+ assert.ok(dinamico(editar).length);editar.mensagens=editar.mensagens.map(m=>m.id==='MSG-01'?{...m,texto:'Texto alterado'}:m);assert.deepEqual(dinamico(editar),[]);
+});
+test('PERF: sonda positiva breve, concorrência, revogação e falhas sem cache negativo',async()=>{
+ const {criarSondaIAEstrategia}=await import('../src/estrategia-view.mjs');
+ let chamadas=0,tempo=0,ativo=true,status={modo:'byok',tem_segredo:true,provedor:'anthropic',chave:'nao armazenar'};
+ const s=criarSondaIAEstrategia(async()=>{chamadas++;return status;},()=>{if(!ativo)throw Error('Sessão alterada.');},()=>tempo,30000);
+ const res=await Promise.all(Array.from({length:100},()=>s.consultar()));assert.equal(chamadas,1);assert.equal(res[0].chave,undefined);
+ tempo=29999;await s.consultar();assert.equal(chamadas,1);tempo=30000;await s.consultar();assert.equal(chamadas,2);
+ s.invalidar();status={modo:'desativado'};assert.equal((await s.consultar()).modo,'desativado');await s.consultar();assert.equal(chamadas,4);
+ status={modo:'byok',tem_segredo:true};await s.consultar();assert.equal(chamadas,5);ativo=false;await assert.rejects(s.consultar(),/Sessão alterada/);
+ let liberar;const bloqueio=new Promise(r=>liberar=r);const z=criarSondaIAEstrategia(()=>bloqueio);const p=z.consultar();await Promise.resolve();z.invalidar();liberar({modo:'byok',tem_segredo:true});await assert.rejects(p,/invalidada/);
+ console.log('IAD_PERF_SONDA '+JSON.stringify({pedidos_simultaneos:100,sondas_antes:100,sondas_depois:1}));
+});
