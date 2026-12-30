@@ -96,7 +96,7 @@
   }
   function resolver(texto,hash=''){
    pendente=null;
-   const raw=String(texto||'').trim(),t=norm(raw.replace(/[?!.]+$/,''));
+   const raw=String(texto||'').trim().replace(/^iad\s*[,!:]\s*/i,''),t=norm(raw.replace(/[?!.]+$/,''));
    const ajuda=/^(?:o que (?:voce|a iad) pode fazer|o que posso fazer com a iad|operacoes (?:da iad|disponiveis)|ajuda da iad|catalogo de operacoes)$/.test(t);
    const nav=/^(?:abrir|abra|ir para|acesse|acessar) (?:o |a |os |as )?(.+)$/.exec(t);
    const lista=/^(?:listar|liste|mostrar|mostre) (?:as |os |minhas |meus )?(.+)$/.exec(t);
@@ -113,7 +113,7 @@
    if(ajuda)return catalogo(e);
    if(rota)return permitido(rota,e)?{id:'operacoes',resumo:'Abrir '+rota.titulo,linhas:[linha('Acessar '+rota.titulo,rota.rota)],limparContexto:true}:erro('Área indisponível para seu perfil.');
    if(tarefa)return preparar('preparar_tarefa',tarefa[1].trim(),tarefa[2].trim(),hash,e);
-   if(transfer)return preparar('transferir_pipeline',transfer[1].trim(),'',hash,e);
+   if(transfer)return preparar('transferir_pipeline',norm(transfer[1])==='atual'?'oportunidade atual':transfer[1].trim(),'',hash,e);
    if(acaoExplicita)return erro('Para preparar uma tarefa, use: preparar tarefa para NOME DA OPORTUNIDADE: ASSUNTO. Para transferir, use: transferir oportunidade NOME. Outras alterações permanecem nos formulários originais.');
    if(plano){const x=Conversa.responder('foco');return {...x,id:'operacoes',limparContexto:true,alvo:'',linhas:[...(x?.linhas||[]),linha('Plano de prioridades calculado pelo motor comercial. Nenhuma tarefa criada.')]};}
    if(pipelines){
