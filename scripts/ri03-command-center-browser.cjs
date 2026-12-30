@@ -171,11 +171,11 @@ const server=http.createServer((req,res)=>{
     await form.waitFor();
     await form.locator('[name="titulo"]').fill('Tarefa confirmada QA');
     // Isolar somente a sincronização; criação e confirmação usam o código real.
-    await page.evaluate(()=>{const S=IADStore,orig=S.criarTarefa;window.iadQaCriar=orig;S.criarTarefa=d=>S.semSincronizar(()=>orig(d));});
+    await page.evaluate(()=>{const S=IADStore;window.iadQaStore={criarTarefa:S.criarTarefa,atualizarTarefa:S.atualizarTarefa};for(const k of Object.keys(window.iadQaStore)){const orig=window.iadQaStore[k];S[k]=(...args)=>{let resultado;S.semSincronizar(()=>{resultado=orig(...args);});return resultado;};}});
     await form.getByRole('button',{name:'Salvar',exact:true}).click();
     await page.waitForFunction(()=>IADStore.obter().tarefas.some(t=>t.titulo==='Tarefa confirmada QA'&&t.oportunidadeId==='o2'));
     assert.equal(await page.evaluate(()=>IADStore.obter().tarefas.length),tarefasAntes+1);
-    await page.evaluate(()=>{Object.assign(IADNuvem,window.iadQaNuvem);IADStore.criarTarefa=window.iadQaCriar;});
+    await page.evaluate(()=>{Object.assign(IADNuvem,window.iadQaNuvem);Object.assign(IADStore,window.iadQaStore);});
     console.log('IAD_FUNDACAO_BROWSER_PASS: catálogo, isolamento, homônimo, cancelamento, revisão obsoleta e tarefa confirmada em Store sintético.');
     assert.deepEqual(errors,[],'erros JS não esperados: '+errors.join(' | '));
     console.log('RI03_COMMAND_CENTER_BROWSER_PASS '+JSON.stringify({
