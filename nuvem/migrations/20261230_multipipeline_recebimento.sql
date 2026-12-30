@@ -2,7 +2,6 @@
 -- Nenhuma oportunidade histórica é atualizada.
 begin;
 alter table public.pipelines add column recebimento_padrao boolean not null default false;
-update public.pipelines set recebimento_padrao=true where padrao;
 alter table public.pipelines add constraint pipeline_recebimento_ativo check(not recebimento_padrao or ativo);
 create unique index pipelines_recebimento_unico on public.pipelines(tenant_id) where recebimento_padrao;
 create function iad_multipipeline_interno.semear_recebimento() returns trigger
@@ -155,5 +154,7 @@ begin
  if e is null then raise exception 'Nenhuma etapa de entrada válida' using errcode='23514';end if;
  new.pipeline_id:=p;new.etapa_id:=e;return new;
 end $$;
+-- Backfill depois de todo DDL: evita eventos pendentes de constraint triggers.
+update public.pipelines set recebimento_padrao=true where padrao;
 notify pgrst,'reload schema';
 commit;
