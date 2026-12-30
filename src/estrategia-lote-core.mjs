@@ -1,6 +1,6 @@
 // Pipeline de preparação humana de campanhas. Reutiliza o parser CSV do LinkLeads.
 import {parseCsvTable,columnsFromCsvHeader,findLinkedInProfileInCells,normalizeHeader,profileFailureReason,normalizeProfile} from './linkedin-csv.mjs';
-import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial,prepararQualificacaoCompacta,normalizarFichaMestre} from './estrategia-core.mjs';
+import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,motivosRevisaoMupac,validarDecisaoMupac,chaveEquivalenciaMupac,reaproveitarDecisaoMupac,normalizarEntradaLote,validarResultadoLote,mensagensLoteValidas,problemasRedacaoMensagem,primeiroNomeLead,prepararReparoEditorial,prepararQualificacaoCompacta,chaveContaMupac,normalizarFichaMestre} from './estrategia-core.mjs';
 export const MAX_LOTE_BYTES=64*1024*1024;
 export const MAX_LOTE_ROWS=10000;
 // Ondas limitadas; nenhuma chamada em segundo plano após sair ou pausar.
@@ -40,6 +40,19 @@ export function criarCacheMupac(rows,header,politica){
  for(const row of rows)adicionar(row);
  return {adicionar,recuperar};
 }
+// Agrupa apenas contas com identidade e evidências idênticas, pelo mesmo
+// contrato do servidor. A fila muda de ordem, nunca os registros ou suas classes.
+export function agruparFilaMupac(rows,header=[]){
+ const grupos=[],porConta=new Map();
+ for(const row of rows){
+  const entrada=normalizarEntradaLote('classificar_lote',[entradaLead(row,'classificar_lote',header)])?.[0];
+  const chave=entrada?chaveContaMupac(prepararQualificacaoCompacta([entrada])[0]):null;
+  if(!chave){grupos.push([row]);continue;}
+  let grupo=porConta.get(chave);if(!grupo){grupo=[];porConta.set(chave,grupo);grupos.push(grupo);}
+  grupo.push(row);
+ }
+ return grupos.flat();
+}
 // Conclui os grupos independentes, grava cada resposta imediatamente e só repete IDs inválidos.
 // Falha de conexão/crédito/segurança interrompe novas chamadas; nunca vira classe comercial.
 export async function processarQualificacaoResiliente({alvos,n=10,continuar,solicitar,gravar,evento=()=>{},atividade=()=>{}}){
@@ -47,7 +60,7 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
  let restantes=[],ok=0,interrompido=false,ativos=0,tentativas=0;
  const notificar=(passo,tamanho)=>atividade({ativos,tentativas,passo,tamanho,ok,total:alvos.length});
  async function rodar(registros,tamanho,passo){
-  const falhas=[];let proximo=0,semValidos=0,reduzir=false,erro=null;
+  const falhas=[];let proximo=0,semValidos=0,limitesSeguidos=0,reduzir=false,erro=null;
   // Dois trabalhadores independentes. O rápido não fica aguardando o lento.
   async function trabalhador(){
    while(!erro&&!reduzir&&continuar()&&proximo<registros.length){
@@ -59,7 +72,12 @@ export async function processarQualificacaoResiliente({alvos,n=10,continuar,soli
      for(const v of r.validos){await gravar(v);ok++;gravados++;}
      for(const x of r.recuperar){falhas.push(x.row);evento('recuperavel',{id:x.row.id,motivo:x.motivo,passo});}
      semValidos=gravados?0:semValidos+1;
-     // Mesmo limite de proteção anterior: seis lotes consecutivos sem resultado.
+     // Truncamento total repetido prova que o tamanho atual não está servindo.
+     // Reduzir cedo, sem repetir IDs válidos nem alterar o teto do provedor.
+     const truncado=gravados===0&&r.recuperar.length===batch.length&&r.recuperar.every(x=>x.motivo==='LIMITE_SAIDA');
+     limitesSeguidos=truncado?limitesSeguidos+1:0;
+     if(tamanho>1&&limitesSeguidos>=2)reduzir=true;
+     // Outros motivos mantêm o circuito de proteção anterior.
      if(semValidos>=6)reduzir=true;
     }catch(e){erro??={causa:e};}
     finally{ativos--;try{notificar(passo,tamanho);}catch(e){erro??={causa:e};}}
@@ -440,6 +458,16 @@ export function exemplosParaGeracao(rows,amostra,alvos){
   for(const n of nomes)texto=texto.split(n).join('[referência do exemplo]');
   return {id:m.id,texto:texto.slice(0,600)};
  })}));
+}
+// Durante a geração em massa, os exemplos aprovados não mudam se nenhum
+// deles for alvo. Reutilize a referência sanitizada por classe, sem varrer
+// toda a carteira a cada lead. Ao editar a própria amostra, revalide ao vivo.
+export function prepararExemplosLote(rows,amostra,alvos){
+ const ids=new Set(amostra?.ids||[]);
+ if(alvos.some(r=>ids.has(r.id)))return lead=>exemplosParaGeracao(rows,amostra,[lead]);
+ const porClasse=new Map();
+ for(const lead of alvos){const classe=lead.classificacao?.classe;if(!porClasse.has(classe))porClasse.set(classe,exemplosParaGeracao(rows,amostra,[lead]));}
+ return lead=>porClasse.get(lead.classificacao?.classe)||[];
 }
 // Estado operacional da campanha; nunca confundir a base original com o público aprovado.
 export function painelOperacional(rows,meta={}){
