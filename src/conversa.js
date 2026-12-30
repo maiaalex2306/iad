@@ -1255,7 +1255,167 @@
     return responder(id, alvo.ops[0].id);
   }
 
+
+  /* Fundação operacional: catálogo fechado. Nenhuma instrução do modelo, do
+     cadastro ou da conversa vira código, SQL ou autorização de escrita.
+     A preparação abre o formulário original do CRM; o salvamento continua
+     sujeito aos controles e à sincronização existentes. */
+  const OPERACOES_IAD=Object.freeze([
+    ['contas','Contas','consulta','#/contas'],
+    ['contatos','Contatos','consulta','#/cadastros'],
+    ['oportunidades','Oportunidades abertas','consulta','#/pipeline'],
+    ['pipelines','Múltiplos pipelines','consulta','#/pipeline'],
+    ['tarefas','Tarefas','consulta','#/tarefas'],
+    ['indicadores','Indicadores e desempenho','consulta','#/painel'],
+    ['nutricao','Nutrição','consulta','#/nutricao'],
+    ['plano_dia','Plano comercial do dia','composicao','#/hoje'],
+    ['relacionamentos','Relacionamentos','consulta','#/hoje'],
+    ['mlv','MLV ACR','navegacao','#/estrategia','estrategia'],
+    ['challenger','Challenger Sales','navegacao','#/estrategia','estrategia'],
+    ['campanhas','Campanhas e materiais','navegacao','#/estrategia','estrategia'],
+    ['linkedin','LinkLeads / LinkedHelper','navegacao','#/linkedin-leads','linkedin'],
+    ['conversas','Comunicação e conversas','navegacao','#/conversas'],
+    ['inteligencia','Inteligência Comercial (interna)','navegacao','#/inteligencia','inteligencia'],
+    ['mercado','Inteligência de Mercado (externa)','navegacao','#/mercado','mercado'],
+    ['preparar_tarefa','Preparar nova tarefa','preparacao','#/tarefas'],
+    ['transferir_pipeline','Preparar transferência de pipeline','preparacao','#/pipeline']
+  ].map(([id,nome,modo,rota,restricao])=>Object.freeze({id,nome,modo,rota,restricao:restricao||''})));
+  const ticketsOperacionais=new WeakMap();
+  const normalOperacional=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ').replace(/[?!.]+$/,'').trim();
+  function escopoOperacional(){
+    const c=Store.contexto(),u=c.usuario,f=c.filtros||{},N=global.IADNuvem;
+    if(!u||!['admin','gestor','usuario'].includes(u.papel))return null;
+    const tenant=u.papel==='admin'?(f.tenant&&f.tenant!=='todas'?f.tenant:null):c.tenantId;
+    if(!tenant)return null;
+    const nuvem=N?.contextoIA?.();
+    return {tenant,papel:u.papel,usuario:u.id,assinatura:JSON.stringify([u.id,u.papel,tenant,f.tenant,f.usuario,nuvem?.assinatura||null]),autenticado:!!(N?.sessao?.()?.user?.id===u.id&&N?.sessao?.()?.access_token&&nuvem?.tenant===tenant&&N?.conectado?.())};
+  }
+  function ferramentaDisponivel(f,e){
+    if(!e)return false;
+    if(f.modo==='preparacao')return e.autenticado&&(f.id!=='transferir_pipeline'||global.IAD_MULTIPIPELINE_ENABLED===true);
+    if(f.restricao==='estrategia')return e.papel==='gestor'&&e.autenticado&&global.IAD_ESTRATEGIA_ENABLED===true;
+    if(f.restricao==='linkedin')return e.papel!=='usuario'&&global.IAD_LINKEDIN_LEADS_ENABLED===true;
+    if(f.restricao==='mercado')return e.papel!=='usuario'&&global.IAD_MARKET_ENABLED===true;
+    if(f.restricao==='inteligencia')return e.papel!=='usuario'&&global.IAD_RI_ENABLED===true;
+    return true;
+  }
+  function catalogoOperacional(){
+    const e=escopoOperacional();
+    return OPERACOES_IAD.filter(f=>ferramentaDisponivel(f,e));
+  }
+  function erroOperacional(msg){return {id:'operacao_iad',resumo:'Operação não preparada',linhas:[linha(msg)],limparContexto:true};}
+  function alvoOperacional(nome,hash,e){
+    const d=Store.dados(),cs=new Map((d.contas||[]).filter(c=>c.tenantId===e.tenant).map(c=>[c.id,c.nome]));
+    const ops=(d.oportunidades||[]).filter(o=>o.tenantId===e.tenant&&!o.desfecho&&Store.visivel(o,true));
+    const n=normalOperacional(nome);
+    if(n==='atual'||n==='oportunidade atual'||n==='esta oportunidade'){
+      return ops.filter(o=>hash==='#/op/'+o.id);
+    }
+    if(!n)return [];
+    // Correspondência exata, sem o fallback da conversa consultiva. Não
+    // transferir uma oportunidade apenas porque seu apelido apareceu no texto.
+    return ops.filter(o=>normalOperacional(o.titulo)===n||normalOperacional(cs.get(o.contaId))===n);
+  }
+  function situacaoAlvo(op){
+    return JSON.stringify([op.id,op.tenantId,op.contaId,op.titulo,op.donoId,op.pipelineId,op.etapaId,op.etapa,op.revisao,op.desfecho]);
+  }
+  function prepararOperacao(id,nome,hash){
+    const e=escopoOperacional(),f=OPERACOES_IAD.find(x=>x.id===id&&x.modo==='preparacao');
+    if(!f||!ferramentaDisponivel(f,e))return erroOperacional('Selecione uma empresa específica e conecte-se com uma sessão autorizada. A preparação não requer uma chave de IA.');
+    const ops=alvoOperacional(nome,hash,e);
+    if(ops.length!==1)return {id:'operacao_iad',resumo:ops.length?'Mais de uma negociação corresponde ao nome':'Negociação não localizada',linhas:[linha('Informe o título exato da oportunidade aberta ou use “oportunidade atual” na tela do negócio.'),...ops.slice(0,12).map(o=>linha(o.titulo,'#/op/'+o.id))],limparContexto:true};
+    const op=ops[0],M=global.IADMultiPipeline;
+    if(id==='transferir_pipeline'&&(!M?.ready?.()||!M?.info?.(op)))return erroOperacional('Catálogo de pipelines indisponível para esta oportunidade. Abra o Pipeline e atualize o catálogo antes de preparar a transferência.');
+    const ticket=Object.freeze({id,rotulo:id==='preparar_tarefa'?'Abrir nova tarefa para revisão':'Escolher pipeline e etapa de destino'});
+    const revisao=Store.revisao(),estado=situacaoAlvo(op);
+    // O token é uma referência privada da sessão JS; não é um comando
+    // serializável que uma resposta do modelo possa forjar.
+    ticketsOperacionais.set(ticket,{f,opId:op.id,assinatura:e.assinatura,tenant:e.tenant,revisao,estado});
+    const tarefas=(Store.dados().tarefas||[]).filter(t=>t.tenantId===e.tenant&&t.oportunidadeId===op.id&&t.status==='aberta');
+    return {id:'operacao_iad',resumo:'Preparação · '+f.nome,alvo:op.id,linhas:[
+      linha('Oportunidade: '+op.titulo+' · '+nomeDaConta(op),'#/op/'+op.id),
+      linha('Etapa atual: '+(M?.label?.(op)||op.etapa||'não informada')),
+      ...(id==='preparar_tarefa'?[linha(tarefas.length+' tarefa(s) aberta(s) nesta oportunidade. Confira se a nova atividade é necessária.','#/tarefas')]:[]),
+      linha('Nenhum registro foi gravado. Confira e confirme no formulário original do CRM.')
+    ],operacoes:[ticket]};
+  }
+  function abrirOperacao(ticket,adaptadores={}){
+    const p=ticketsOperacionais.get(ticket);
+    if(!p)throw Error('Preparação inválida ou já utilizada. Faça uma nova solicitação.');
+    ticketsOperacionais.delete(ticket);
+    const validar=()=>{
+      const e=escopoOperacional();
+      if(!e||e.assinatura!==p.assinatura||e.tenant!==p.tenant||!ferramentaDisponivel(p.f,e)||Store.revisao()!==p.revisao)return false;
+      const o=(Store.dados().oportunidades||[]).find(x=>x.id===p.opId&&x.tenantId===p.tenant);
+      return !!(o&&!o.desfecho&&Store.visivel(o,true)&&situacaoAlvo(o)===p.estado&&(p.f.id!=='transferir_pipeline'||(global.IADMultiPipeline?.ready?.()&&global.IADMultiPipeline?.info?.(o))));
+    };
+    if(!validar())throw Error('A sessão, carteira ou oportunidade mudou. Prepare novamente antes de executar.');
+    const acao=p.f.id==='preparar_tarefa'?adaptadores.tarefa:adaptadores.transferir;
+    if(typeof acao!=='function')throw Error('Formulário de operação indisponível.');
+    acao(p.opId,validar);
+    return {encaminhado:true,gravado:false};
+  }
+  function consultarOperacao(texto,hash=''){
+    const raw=String(texto||'').trim(),t=normalOperacional(raw);
+    if(!t||t.length>1000||/[;\n]/.test(raw))return null;
+    const comandos=[
+      [/^(?:o que voce pode fazer|quais operacoes voce pode fazer|catalogo de operacoes|mostrar catalogo de operacoes)$/,'catalogo'],
+      [/^(?:listar|mostrar|consultar) (?:minhas |meus |as |os )?contas$/,'contas'],
+      [/^(?:listar|mostrar|consultar) (?:meus |os )?contatos$/,'contatos'],
+      [/^(?:listar|mostrar|consultar) (?:minhas |as )?oportunidades(?: abertas)?$/,'oportunidades'],
+      [/^(?:listar|mostrar|consultar) (?:os |meus )?pipelines$/,'pipelines'],
+      [/^(?:planejar|organizar|prepare|preparar|organize) (?:o |meu )?dia(?: comercial)?$/,'plano_dia'],
+      [/^(?:consultar|mostrar) (?:os )?indicadores(?: comerciais)?$/,'indicadores'],
+      [/^(?:consultar|mostrar) (?:a )?nutricao$/,'nutricao'],
+      [/^(?:consultar|mostrar) (?:os )?relacionamentos$/,'relacionamentos'],
+      [/^(?:abrir|acessar) (?:o )?mlv(?: acr)?$/,'mlv'],
+      [/^(?:abrir|acessar) (?:o )?challenger(?: sales)?$/,'challenger'],
+      [/^(?:abrir|acessar) (?:as )?campanhas$/,'campanhas'],
+      [/^(?:abrir|acessar) (?:o )?(?:linkleads|linkedhelper|linked helper)$/,'linkedin'],
+      [/^(?:abrir|acessar) (?:as )?conversas$/,'conversas'],
+      [/^(?:abrir|acessar) (?:a )?inteligencia comercial$/,'inteligencia'],
+      [/^(?:abrir|acessar) (?:a )?inteligencia de mercado$/,'mercado']
+    ];
+    const tarefa=/^(?:criar|prepare|preparar|nova|abrir nova) (?:uma )?tarefa (?:para|na|no) (.+)$/.exec(t);
+    const transf=/^(?:transferir|preparar transferencia de) (?:a )?oportunidade (.+)$/.exec(t);
+    if(tarefa||transf){
+      // Solicitações múltiplas ou com destino explícito não são interpretadas
+      // por aproximação: o usuário escolhe os dados no formulário autorizado.
+      if(/[?]/.test(raw.slice(0,-1)))return erroOperacional('Prepare uma única operação por vez.');
+      return prepararOperacao(tarefa?'preparar_tarefa':'transferir_pipeline',(tarefa||transf)[1],hash);
+    }
+    const cmd=comandos.find(([re])=>re.test(t));
+    if(!cmd)return null;
+    const id=cmd[1],e=escopoOperacional();
+    if(!e)return erroOperacional('Selecione uma empresa para consultar suas operações.');
+    if(id==='catalogo')return {id:'operacao_iad',resumo:'Operações disponíveis nesta sessão',linhas:catalogoOperacional().map(f=>linha(f.nome+' · '+({consulta:'consulta',composicao:'planejamento',navegacao:'abrir área',preparacao:'revisão no formulário'})[f.modo],f.modo==='preparacao'?'':f.rota)).concat([linha('Para preparar ações, diga “criar tarefa para [título da oportunidade]” ou “transferir oportunidade [título]”. Nenhuma gravação é automática.')]),limparContexto:true};
+    const f=OPERACOES_IAD.find(x=>x.id===id);
+    if(!ferramentaDisponivel(f,e))return erroOperacional('Esta área não está disponível no papel ou contexto selecionado.');
+    if(f.modo==='navegacao')return {id:'operacao_iad',resumo:f.nome,linhas:[linha('Abrir a área autorizada',f.rota)],limparContexto:true};
+    if(id==='plano_dia'){
+      const partes=['tarefas_hoje','foco','fechamentos'].map(k=>responder(k));
+      const linhas=partes.flatMap(p=>[...(p.resumo?[linha(p.resumo)]:[]),...(p.linhas||[]).slice(0,5)]);
+      return {id:'operacao_iad',resumo:'Plano do dia · carteira autorizada',linhas:[...linhas,linha('Plano calculado com dados existentes. Nenhuma atividade foi criada ou modificada.')],maisEm:'#/hoje',limparContexto:true};
+    }
+    if(['indicadores','nutricao','relacionamentos'].includes(id)){
+      const out=responder(id==='indicadores'?'desempenho':id);
+      return {...out,id:'operacao_iad',limparContexto:true};
+    }
+    if(id==='pipelines'){
+      const M=global.IADMultiPipeline;
+      if(!M?.ready?.())return {id:'operacao_iad',resumo:'Catálogo de pipelines ainda não disponível',linhas:[linha('Abra o Pipeline para carregar o catálogo confirmado.',f.rota)],limparContexto:true};
+      const ps=M.listar().filter(p=>p.tenant_id===e.tenant&&p.ativo);
+      return {id:'operacao_iad',resumo:ps.length+' pipeline(s) ativo(s)',linhas:ps.slice(0,12).map(p=>linha(p.nome,p.padrao?'#/pipeline':(/^[0-9a-f-]{36}$/i.test(p.id)?'#/pipeline/'+p.id:'#/pipeline'))),maisEm:f.rota,limparContexto:true};
+    }
+    const d=Store.dados(),cs=new Map((d.contas||[]).filter(c=>c.tenantId===e.tenant).map(c=>[c.id,c.nome]));
+    const registros=(d[id]||[]).filter(o=>o.tenantId===e.tenant&&(id!=='oportunidades'||!o.desfecho));
+    return {id:'operacao_iad',resumo:registros.length+' · '+f.nome+' na carteira disponível',linhas:registros.slice(0,12).map(o=>linha(String(o.nome||o.titulo||'Sem identificação')+(id==='contatos'&&o.cargo?' · '+o.cargo:'')+(id==='oportunidades'&&cs.has(o.contaId)?' · '+cs.get(o.contaId):''),id==='oportunidades'?'#/op/'+o.id:f.rota)),maisEm:f.rota,limparContexto:true};
+  }
+
   global.IADConversa = {
+    catalogoOperacional,
+    consultarOperacao,
+    abrirOperacao,
     INTENCOES: INTENCOES,
     entender: entender,
     entenderAqui: entenderAqui,
