@@ -2,6 +2,8 @@
 import {ETAPAS,normalizar,criarCatalogoPadrao} from './multipipeline-core.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const safe=v=>typeof v==='string'&&UUID.test(v);
+// Oportunidades legadas usam IDs textuais (opp_...), não UUIDs de pipelines.
+const safeOp=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(v);
 const stages=p=>(p?.etapas||[]).filter(e=>e.ativo===true).sort((a,b)=>a.ordem-b.ordem);
 export function etapaUnica(p,f){const a=stages(p).filter(e=>e.funcao_comercial===f);return a.length===1?a[0]:null}
 export function catalogoValido(rows,t){
@@ -177,6 +179,8 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
  function mountBoard(root,id){
   if(!root?.isConnected)return;if(!ready()){unavailable(root);return}
   const p=pipeline(id);if(!p||p.padrao){root.textContent='Pipeline indisponível nesta empresa.';return}
+  // O aplicativo usa a mesma Lista e os mesmos cartões do pipeline padrão.
+  if(globalThis.IADViews?.pipeline){root.innerHTML=globalThis.IADViews.pipeline(p);return}
   const f=boardState[id]||(boardState[id]={status:'abertas',busca:'',limites:{}});
   root.replaceChildren();const top=el(doc,'div',undefined,'row');top.append(seletorPipeline(p),btn(doc,'+ Oportunidade',()=>App.novaOportunidade(null,{},p.id),'btn alt mini'),btn(doc,'Atualizar catálogo',refresh));root.append(top);
   const controls=el(doc,'div',undefined,'row'),q=input(doc,f.busca,v=>{f.busca=v;desenhar()});q.placeholder='Buscar oportunidade, conta ou campanha';
@@ -206,16 +210,35 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
  }
  function transferir(opId,validarAntes){
   const op=Store.oportunidade(opId);if(!ready()||!op||!Store.visivel(op,true)||op.tenantId!==tenant){alertar('Selecione a empresa da oportunidade e atualize o catálogo.');return}
-  const my=chave,dlg=el(doc,'dialog');dlg.className='revisao-ia';const body=el(doc,'div',undefined,'corpo');body.append(el(doc,'h2','Transferir oportunidade'),el(doc,'p',op.titulo));
+  const my=chave,origemId=op.pipelineId,etapaId=op.etapaId,desfecho=op.desfecho?.tipo,dlg=el(doc,'dialog');dlg.className='revisao-ia';const body=el(doc,'div',undefined,'corpo');body.append(el(doc,'h2','Transferir oportunidade'),el(doc,'p',op.titulo));
   const origem=info(op),available=listar().filter(p=>p.ativo&&p.id!==origem?.pipeline.id);body.append(el(doc,'p','Origem: '+(origem?.pipeline.nome||'—')+' / '+(origem?.etapa.nome||op.etapa),'mp-preview'));if(!available.length){alertar('Não há outro pipeline ativo nesta empresa. Crie ou reative um pipeline antes de transferir.');return}let pId=available[0]?.id,eId='';const holder=el(doc,'div'),terminal=op.desfecho?.tipo==='ganho';
   const redraw=()=>{const list=stages(pipeline(pId)).filter(e=>terminal?e.tipo==='ganha':e.tipo!=='ganha');eId=list[0]?.id||'';holder.replaceChildren(field(doc,'Etapa de destino',select(doc,list.map(e=>[e.id,e.nome]),eId,v=>eId=v)))};
   body.append(field(doc,'Pipeline de destino',select(doc,available.map(p=>[p.id,p.nome]),pId,v=>{pId=v;redraw()})),holder,el(doc,'p','A mesma oportunidade mantém conta, contatos, valor, responsável, tarefas, campanha, evidências e histórico. A etapa e o pipeline mudam; não é criada uma cópia.','small muted'));redraw();
-  const footer=el(doc,'div',undefined,'rodape');footer.append(btn(doc,'Cancelar',()=>dlg.close()),btn(doc,'Transferir',()=>{if(typeof validarAntes==='function'){const problema=validarAntes();if(problema){alertar(problema);return;}}if(!atual()||my!==chave||!Store.visivel(op,true)||!preparar(pId,eId,op.tenantId,terminal)){alertar('Destino indisponível.');return}dlg.close();App.moverEtapaPersonalizada(opId,pId,eId,true)},'btn'));
+  const footer=el(doc,'div',undefined,'rodape');footer.append(btn(doc,'Cancelar',()=>dlg.close()),btn(doc,'Transferir',()=>{if(typeof validarAntes==='function'){const problema=validarAntes();if(problema){alertar(problema);return;}}const atualOp=Store.oportunidade(opId);if(!atual()||my!==chave||!atualOp||atualOp.pipelineId!==origemId||atualOp.etapaId!==etapaId||atualOp.desfecho?.tipo!==desfecho||!Store.visivel(atualOp,true)||!preparar(pId,eId,op.tenantId,terminal)){alertar('Destino indisponível.');return}dlg.close();App.moverEtapaPersonalizada(opId,pId,eId,true)},'btn'));
   dlg.append(body,footer);dlg.addEventListener('close',()=>dlg.remove());doc.body.append(dlg);dlg.showModal();
  }
  function contexto(op){const x=info(op);return x?{id:x.pipeline.id,nome:x.pipeline.nome,etapaAtual:x.etapa.nome,funcaoComercial:x.etapa.funcao_comercial,etapas:stages(x.pipeline).map(e=>({id:e.id,nome:e.nome,funcaoComercial:e.funcao_comercial,ordem:e.ordem}))}:null}
- function seletorHTML(esc){const ativos=listar().filter(p=>p.ativo);return ativos.length?'<label class="campo mp-seletor"><span>Pipeline comercial</span><select aria-label="Pipeline comercial" onchange="App.ir(this.value)" data-ajuda="Selecione o quadro que deseja visualizar. Não transfere oportunidades.">'+ativos.map(p=>'<option value="'+esc(p.padrao?'#/pipeline':'#/pipeline/'+p.id)+'"'+(p.padrao?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':''}
- function transferirHTML(op){return ready()&&safe(op.id)&&op.tenantId===tenant&&cat.filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':''}
+ function seletorHTML(esc,selecionado){const ativos=listar().filter(p=>p.ativo);return ativos.length?'<label class="campo mp-seletor"><span>Pipeline comercial</span><select aria-label="Pipeline comercial" onchange="App.ir(this.value)" data-ajuda="Selecione o quadro que deseja visualizar. Não transfere oportunidades.">'+ativos.map(p=>'<option value="'+esc(p.padrao?'#/pipeline':'#/pipeline/'+p.id)+'"'+((selecionado?p.id===selecionado.id:p.padrao)?' selected':'')+'>'+esc(p.nome)+'</option>').join('')+'</select></label>':''}
+ function transferirHTML(op){return ready()&&safeOp(op.id)&&op.tenantId===tenant&&cat.filter(p=>p.ativo).length>1?'<button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.transferirPipeline(\''+op.id+'\')">Transferir pipeline</button>':''}
+ function filtroQuadro(op,p){return ready()&&!!pipeline(p?.id)&&op.tenantId===tenant&&op.pipelineId===p.id}
+ function pipelineDaTela(){const h=String(loc.hash||'');return h.startsWith('#/pipeline/')?pipeline(h.slice(11)):null}
+ function etapaDaTela(id){return stages(pipelineDaTela()).find(e=>e.id===id)}
+ function opcoesDaTela(){const p=pipelineDaTela();return p?stages(p).map(e=>({valor:e.id,rotulo:e.nome})):null}
+ function novaAcao(p,e){return "App.novaOportunidade(null,{"+(e?"etapaId:'"+e.id+"'":"")+"},'"+p.id+"')"}
+ function tituloKanbanHTML(op,esc){return isCustom(op)&&safeOp(op.id)?'<button type="button" class="link titulo" onclick="event.stopPropagation();App.abrir(\''+op.id+'\')">'+esc(op.titulo)+'</button>':''}
+ function controlesEtapaHTML(op,esc){const x=info(op);if(!x||x.pipeline.padrao||!safeOp(op.id))return '';if(op.desfecho)return '<span class="pill">'+esc(op.desfecho.tipo)+'</span>';const p=x.pipeline;
+  return '<select aria-label="Mover '+esc(op.titulo)+'" onclick="event.stopPropagation()" onchange="event.stopPropagation();App.moverEtapaPersonalizada(\''+op.id+'\',\''+p.id+'\',this.value)">'+options(p).map(e=>'<option value="'+e.valor+'"'+(e.valor===op.etapaId?' selected':'')+'>'+esc(e.rotulo)+'</option>').join('')+'</select><button type="button" class="btn ghost mini" onclick="event.stopPropagation();App.encerrar(\''+op.id+'\')">Encerrar</button>'}
+ function kanbanHTML(p,rs,limites,lote,card,esc,U){
+  if(!ready()||!pipeline(p.id))return '';
+  const cols=stages(p),idx=new Map(cols.map(e=>[e.id,{total:0,valor:0,rows:[]} ])),sem=[];
+  for(const r of rs){const b=idx.get(r.op.etapaId);if(!b){sem.push(r);continue}b.total++;b.valor+=Number(r.op.valor)||0;if(b.rows.length<(limites[r.op.etapaId]||lote))b.rows.push(r)}
+  const html=cols.map(e=>{const b=idx.get(e.id),rest=b.total-b.rows.length,mais=rest?'<button type="button" class="btn ghost mini kanban-mais" onclick="App.pipelineMaisKanban(\''+e.id+'\')">+ '+Math.min(lote,rest)+' cartões</button>':'';
+   const terminal=e.tipo==='ganha',attrs=terminal?'':' ondragover="event.preventDefault()" ondrop="App.soltarPersonalizado(event,\''+p.id+'\',\''+e.id+'\')"';
+   const cor=/^#[0-9a-f]{6}$/i.test(e.cor)?e.cor:'#64748B';
+   return '<section class="coluna"'+attrs+'><header style="border-top:4px solid '+cor+'"><div class="row" style="gap:6px"><strong>'+esc(e.nome)+'</strong><span class="espaco"></span>'+(terminal?'':'<button class="mais" title="Cadastro rápido nesta etapa" onclick="'+novaAcao(p,e)+'">+</button>')+'</div><span class="tiny muted">'+b.total+' negociações · '+U.compacto(b.valor)+'</span><div class="tiny muted kanban-visibilidade">'+(b.total?'Mostrando '+b.rows.length+' de '+b.total:'Sem negociações')+'</div>'+mais+'</header><div class="cartoes">'+(b.rows.map(r=>card(r,[])).join('')||'<div class="vazio tiny">—</div>')+'</div>'+mais+'</section>';
+  }).join('');
+  return '<div class="kanban">'+html+'</div>'+(sem.length?'<section class="card"><strong>Oportunidades sem etapa reconhecida</strong>'+sem.map(r=>card(r,[])).join('')+'</section>':'')+'<p class="tiny muted">Até '+lote+' cartões por coluna inicialmente. Arraste ou escolha a etapa no cartão. Venda exige o encerramento do negócio.</p>';
+ }
  function itemListaHTML(op,card,selecao){const b=!selecao&&transferirHTML(op);return b?'<div class="mp-lista-item">'+card+b+'</div>':card}
- return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh,seletorHTML,transferirHTML,itemListaHTML,painel:(est,id,esc)=>painelPorPipeline(est,listar(),id,esc)};
+ return {ensure,ready,limpar,listar,pipeline,info,isCustom,defaultFilter,label,route,destino,preparar,options,menu,mountConfig,mountBoard,transferir,contexto,refresh,seletorHTML,transferirHTML,itemListaHTML,filtroQuadro,pipelineDaTela,etapaDaTela,opcoesDaTela,novaAcao,tituloKanbanHTML,controlesEtapaHTML,kanbanHTML,painel:(est,id,esc)=>painelPorPipeline(est,listar(),id,esc)};
 }

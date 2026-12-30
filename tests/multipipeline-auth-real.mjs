@@ -104,7 +104,10 @@ try{
  const sellerUI=await login(seller);
  const page=sellerUI.page;
  await page.locator('nav.tabs a[data-iad-multipipeline]').filter({hasText:pipeline.nome}).click();
- await page.locator('#iad-multipipeline-root').getByRole('button',{name:'Oportunidade teste',exact:true}).waitFor({timeout:45000});
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Oportunidade teste/}).first().waitFor({timeout:45000});
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Kanban/}).click();
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:'Oportunidade teste',exact:true}).waitFor();
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:'Transferir pipeline',exact:true}).waitFor();
  const move=page.getByLabel('Mover Oportunidade teste',{exact:true});
  await move.selectOption(es[2].id);
  await page.waitForFunction(({id,stage})=>window.IADStore.oportunidade(id)?.etapaId===stage,{id,stage:es[2].id});
@@ -117,7 +120,15 @@ try{
  assert.ok(serverConfirmed,'movimentação pelo App/Store/CAS não confirmada no banco');
  await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(({id,stage})=>window.IADMultiPipeline?.ready()&&window.IADStore.oportunidade(id)?.etapaId===stage,{id,stage:es[2].id},{timeout:45000});
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Kanban/}).click();
  await page.locator('#iad-multipipeline-root .coluna').nth(2).getByRole('button',{name:'Oportunidade teste',exact:true}).waitFor();
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Lista/}).click();
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Oportunidade teste/}).first().waitFor();
+ await page.locator('#iad-multipipeline-root').getByLabel('Pipeline comercial').selectOption('#/pipeline');
+ await page.waitForFunction(()=>location.hash==='#/pipeline');
+ await page.getByLabel('Pipeline comercial').selectOption('#/pipeline/'+p);
+ await page.locator('#iad-multipipeline-root').getByRole('button',{name:/Oportunidade teste/}).first().waitFor();
+ console.log('MP_PARIDADE_PASS: Lista, Kanban, seletor, mudança persistida.');
  // IaD: fluxo real no aplicativo com JWT, PostgREST e banco descartável.
  // Nada é escrito pela proposta nem pela abertura do formulário.
  async function perguntarIad(pg,texto){
@@ -159,7 +170,10 @@ try{
  console.log('IAD_INTERFACE_AUTH_PASS: avatar decodificado, acesso global, grupos, catálogo, expansão, manual e 360/768/1440px.');
  const tarefaTitulo='Preparar diagnóstico IaD '+tag;
  const tarefasIad=()=>ok('/rest/v1/tarefas?oportunidade_id=eq.'+id,'GET',s);
- let iad=await perguntarIad(page,'Listar pipelines');
+ let iad=await perguntarIad(page,'Como está este pipeline?');
+ await iad.getByText('Oportunidade teste',{exact:true}).waitFor();
+ await iad.locator('[data-fechar]').click();
+ iad=await perguntarIad(page,'Listar pipelines');
  assert.match(await iad.locator('[data-resposta]').textContent(),/pipelines ativos/);
  iad=await perguntarIad(page,'Preparar tarefa para Oportunidade teste: '+tarefaTitulo);
  await iad.locator('[data-operacao-iad]').waitFor();

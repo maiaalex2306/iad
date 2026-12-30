@@ -508,6 +508,7 @@
        sair: quem confere uma conta antes de marcar precisa voltar para o que
        já tinha marcado. */
     if (hash !== '#/pipeline' && hash.indexOf('#/op/') !== 0) V.esquecerSelecaoDoPipeline();
+    if(hash!==rolagemAnterior&&hash.startsWith('#/pipeline')&&rolagemAnterior?.startsWith('#/pipeline')){V.pipelineFiltrar({etapa:''});V.esquecerSelecaoDoPipeline();}
 
     /* A faixa entra DENTRO do conteúdo, e não entre a barra e ele: no desktop
        o topo é fixo, quem fica antes do <main> nasce embaixo dele, e a faixa
@@ -1009,7 +1010,7 @@
   }
 
   function repintarTarefas() { return repintarConteudo('#/tarefas', V.tarefas); }
-  function repintarPipeline() { return repintarConteudo('#/pipeline', V.pipeline); }
+  function repintarPipeline() { const p=global.IADMultiPipeline?.pipelineDaTela?.();return p?repintarConteudo(location.hash,()=>'<section id="iad-multipipeline-root" aria-live="polite">'+V.pipeline(p)+'</section>'):repintarConteudo('#/pipeline', V.pipeline); }
   function repintarNutricao() { return repintarConteudo('#/nutricao', V.nutricao); }
 
   /* Concluir várias contando o que aconteceu em cada uma: abre o relato da
@@ -3258,11 +3259,12 @@
        arrastava ficava parado numa janela "Lendo este negócio…" por vários
        segundos, sem poder fazer mais nada — e o que ele queria, que era mudar
        a etapa, já estava decidido antes de a IA abrir a boca. */
+    soltarPersonalizado: function(ev,p,e){ev.preventDefault();const id=ev.dataTransfer.getData('text/plain'),op=Store.oportunidade(id);if(op&&op.pipelineId===p&&!op.desfecho)App.moverEtapaPersonalizada(id,p,e);},
     transferirPipeline: function(opId,validarAntes){global.IADMultiPipeline?.transferir(opId,validarAntes);},
     moverEtapaPersonalizada: function(opId,pipelineId,etapaId,transferencia){
       const op=Store.oportunidade(opId),M=global.IADMultiPipeline;
       if(!op||!Store.visivel(op,true)||!M)return;
-      if(op.desfecho&&!transferencia)return;
+      if(!transferencia&&(op.desfecho||op.pipelineId!==pipelineId))return;
       const dest=M.preparar(pipelineId,etapaId,op.tenantId,op.desfecho?.tipo==='ganho');
       if(!dest||op.desfecho?.tipo==='ganho'&&dest.etapa!=='Venda'){alert('Destino indisponível para esta oportunidade.');return;}
       if(op.pipelineId===dest.pipelineId&&op.etapaId===dest.etapaId)return;
@@ -11050,7 +11052,8 @@
       if (op) ultimo = op.id;
       else ultimo = '';
       const tela=ROTAS.find(r=>r.hash===hash)?.nome || (hash.startsWith('#/pipeline/')?'Pipeline comercial':'');
-      contexto.textContent = op ? 'Contexto: ' + op.titulo : 'Contexto: carteira autorizada' + (tela?' · Tela: '+tela:'');
+      const M=global.IADMultiPipeline,p=hash==='#/pipeline'?M?.listar?.().find(x=>x.padrao&&x.ativo):M?.pipelineDaTela?.();
+      contexto.textContent = op ? 'Contexto: ' + op.titulo : 'Contexto: carteira autorizada' + (tela?' · Tela: '+tela:'')+(p?' · '+p.nome+' · Resumo, riscos, prioridades, perdas e campanhas deste pipeline; outras consultas mantêm o escopo original.':'');
       // Identificação visual da tela, não autorização nem filtragem semântica adicional.
     }
     function registrarPergunta(texto) {
@@ -11083,6 +11086,7 @@
       if (r.escolher || r.precisa || r.limparContexto) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
+      if(r.abrirConfigPipeline){const b=document.createElement('button');b.type='button';b.className='btn alt';b.textContent='Abrir configuração de pipelines';b.setAttribute('data-config-pipeline-iad','');area.appendChild(b);}
       if(r.proposta){const b=document.createElement('button');b.type='button';b.className='btn primario';b.textContent=r.proposta.rotulo;b.setAttribute('data-operacao-iad',r.proposta.id);area.appendChild(b);}
       if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
         const btn = document.createElement('button');
@@ -11218,6 +11222,7 @@
 
       if(ev.target.closest('[data-catalogo-iad]')){campo.value='O que você pode fazer?';perguntar();return;}
       if(ev.target.closest('[data-manual-iad]')){dlg.close();App.irNoManual('m-iad-cognitiva');return;}
+      if(ev.target.closest('[data-config-pipeline-iad]')){if(!A.ehGestor())return;dlg.close();App.ir('#/dados');App.abaConfig('pipelines');return;}
       const acaoIad=ev.target.closest('[data-operacao-iad]');
       if(acaoIad){
         if(acaoIad.disabled)return;acaoIad.disabled=true;
@@ -11284,7 +11289,7 @@
         return;
       }
       const chip = ev.target.closest('[data-intencao]');
-      if (chip) { ++sequencia; campo.value = ''; if (registrarPergunta(chip.textContent.trim())) mostrar(chip.getAttribute('data-intencao')); return; }
+      if (chip) { const pedido=++sequencia; campo.value = '';const texto=chip.textContent.trim();if(registrarPergunta(texto)){const responderChip=()=>{if(!valido()||pedido!==sequencia)return;const r=operador?.resolver(texto,String(global.location.hash||''));if(r)pintar(r);else mostrar(chip.getAttribute('data-intencao'));};if(operador)responderChip();else operadorPronto.then(responderChip);}return; }
 
       /* A empresa tinha duas negociações abertas e a pessoa escolheu uma. A
          pergunta era a mesma; só faltava saber de qual. */
