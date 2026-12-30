@@ -10944,21 +10944,10 @@
     try { localStorage.setItem(VISTO_HOJE, usuarioId + '|' + Store.hoje()); } catch (e) {}
   }
 
-  /* A IaD. Um rosto desenhado à mão em SVG, não um emoji e não uma imagem:
-     emoji muda de cara em cada sistema, imagem é mais um arquivo para o
-     service worker guardar. Isto acompanha a paleta e pesa nada. */
+  /* Avatar único, otimizado e disponível no cache da PWA. */
   function personagem(tamanho) {
-    const t = tamanho || 56;
-    return '<svg class="rosto-iad" width="' + t + '" height="' + t + '" viewBox="0 0 64 64" ' +
-      'role="img" aria-label="IaD">' +
-      '<circle class="antena-fio" cx="32" cy="8" r="3"/>' +
-      '<path class="antena" d="M32 11 V17"/>' +
-      '<rect class="cabeca" x="10" y="17" width="44" height="38" rx="13"/>' +
-      '<circle class="olho" cx="24" cy="34" r="4"/>' +
-      '<circle class="olho" cx="40" cy="34" r="4"/>' +
-      '<path class="boca" d="M24 44 Q32 50 40 44"/>' +
-      '<circle class="luz" cx="32" cy="8" r="1.6"/>' +
-      '</svg>';
+    const t = tamanho || 64;
+    return '<img class="rosto-iad" src="assets/iad-avatar.webp" width="' + t + '" height="' + t + '" alt="IaD">';
   }
 
   function primeiroNome(u) {
@@ -10973,15 +10962,21 @@
     if (existente) { existente.querySelector('[data-pergunta]')?.focus(); return; }
     marcarQueFalou(u.id);
 
-    /* Só as perguntas da carteira inteira viram botão. As que pedem o nome de
-       uma empresa não cabem num chip — elas entram na dica abaixo, escrita com
-       uma conta que a pessoa tem de verdade. Exemplo com nome inventado ensina
-       a escrever errado. */
-    const sugestoes = C.INTENCOES.filter(function (i) { return i.chip; }).map(function (i) {
-      return '<button type="button" class="btn ghost mini" data-intencao="' +
-        U.esc(i.id) + '">' + U.esc(i.chip) + '</button>';
-    }).join('') + (C.opcoesRadar?.() || []).map(function(i){
-      return '<button type="button" class="btn ghost mini" data-radar-iad="'+U.esc(i.id)+'">'+U.esc(i.chip)+'</button>';
+    // Todas as consultas existentes, organizadas sem alterar suas intenções.
+    const itensIad=C.INTENCOES.filter(i=>i.chip).map(i=>({id:i.id,chip:i.chip,radar:false}))
+      .concat((C.opcoesRadar?.()||[]).map(i=>({...i,radar:true})));
+    const gruposIad=[
+      ['Produtividade',['compromissos_atrasados','ligacoes_hoje','tarefas_hoje','foco','semana']],
+      ['Gestão e resultados',['aprendizado_historico','desempenho','previsao_mes','carteira']],
+      ['Oportunidades',['fechamentos','melhor','pior','sem_evidencia','nutricao']],
+      ['Relacionamentos',['relacionamentos','decisor','pistas','forgotten','upsell']]
+    ];
+    const agrupados=new Set(gruposIad.flatMap(g=>g[1]));
+    const extras=itensIad.filter(i=>!agrupados.has(i.id));if(extras.length)gruposIad.push(['Outras consultas',extras.map(i=>i.id)]);
+    const sugestoes=gruposIad.map(([titulo,ids])=>{
+      const itens=itensIad.filter(i=>ids.includes(i.id));if(!itens.length)return '';
+      return '<details class="iad-grupo"><summary>'+U.esc(titulo)+' ('+itens.length+')</summary><div class="sugestoes">'+itens.map(i=>
+        '<button type="button" class="btn ghost mini" '+(i.radar?'data-radar-iad':'data-intencao')+'="'+U.esc(i.id)+'">'+U.esc(i.chip)+'</button>').join('')+'</div></details>';
     }).join('');
 
     const exemplo = C.exemploComNome();
@@ -10996,24 +10991,19 @@
     dlg.setAttribute('aria-label','IaD — apoio à decisão comercial');
     dlg.innerHTML =
       '<div class="corpo">' +
-        '<div class="fala-iad">' + personagem(56) +
-          '<div><strong>IaD · ' + U.esc(primeiroNome(u)) + '</strong>' +
-          '<span class="small muted">Inteligência para melhores decisões</span></div>' +
+        '<div class="fala-iad">' + personagem(64) +
+          '<div><strong>IaD</strong><span class="small muted">Inteligência, decisão e execução comercial</span><span class="small muted">Olá, ' + U.esc(primeiroNome(u)) + '.</span></div>' +
           '<button class="btn ghost mini iad-expandir" type="button" data-expandir aria-pressed="false">Expandir</button>' +
         '</div>' +
-        '<div class="sugestoes">' + sugestoes + '</div>' +
-        dica +
-        '<p class="small muted" data-contexto-iad></p>' +
+        '<p class="small muted iad-contexto" data-contexto-iad></p>' +
+        '<div class="iad-composer"><label class="campo"><span>O que você deseja realizar?</span>' +
+          '<input type="text" data-pergunta autocomplete="off" placeholder="Pergunte ou solicite uma ação"></label>' +
+          '<div class="iad-comandos"><button type="button" class="btn ghost mini" data-catalogo-iad>O que posso fazer?</button><button type="button" class="btn ghost mini" data-manual-iad>Como usar a IaD</button></div>' +
+          '<p class="small muted iad-orientacao">Perguntar: consultas e operações, IA somente se necessária. Consultar estratégia com IA: análise da estratégia aprovada, com a API da empresa.</p></div>' +
         '<div class="iad-historico" data-historico aria-label="Histórico desta conversa"></div>' +
-        (global.IADNuvem?.memoriaEscopo?.() ? '<details data-memoria-iad><summary>Consultas salvas</summary><p class="small muted">Somente perguntas salvas por você nesta empresa. As respostas são recalculadas.</p><button type="button" class="btn ghost mini" data-salvar-consulta disabled>Salvar última pergunta</button><p class="small muted" data-memoria-status role="status"></p><div data-memoria-lista></div></details>' : '') +
-        /* A caixa de texto vem ANTES da resposta, e não depois: resposta longa
-           no celular empurraria o campo para fora da tela, e a segunda
-           pergunta é justamente o que faz disto uma conversa. */
-        '<label class="campo"><span>Sua pergunta</span>' +
-          '<input type="text" data-pergunta autocomplete="off" ' +
-          'placeholder="Quais minhas tarefas do dia?"></label>' +
-        '<p class="small muted">Digite “O que você pode fazer?” para consultar as operações da IaD.</p>' +
         '<div data-resposta role="status" aria-live="polite"></div>' +
+        '<h3>Consultas rápidas</h3><div class="iad-grupos">'+sugestoes+'</div>' + dica +
+        (global.IADNuvem?.memoriaEscopo?.() ? '<details data-memoria-iad><summary>Consultas salvas</summary><p class="small muted">Somente perguntas salvas por você nesta empresa. As respostas são recalculadas.</p><button type="button" class="btn ghost mini" data-salvar-consulta disabled>Salvar última pergunta</button><p class="small muted" data-memoria-status role="status"></p><div data-memoria-lista></div></details>' : '') +
       '</div>' +
       '<div class="rodape">' +
         '<button class="btn" type="button" data-fechar>Fechar</button>' +
@@ -11059,7 +11049,9 @@
       const op = Store.dados().oportunidades.find(function(o){return !o.desfecho && hash === '#/op/' + o.id;});
       if (op) ultimo = op.id;
       else ultimo = '';
-      contexto.textContent = op ? 'Contexto: ' + op.titulo : 'Contexto: carteira autorizada';
+      const tela=ROTAS.find(r=>r.hash===hash)?.nome || (hash.startsWith('#/pipeline/')?'Pipeline comercial':'');
+      contexto.textContent = op ? 'Contexto: ' + op.titulo : 'Contexto: carteira autorizada' + (tela?' · Tela: '+tela:'');
+      // Identificação visual da tela, não autorização nem filtragem semântica adicional.
     }
     function registrarPergunta(texto) {
       if (!valido()) return false;
@@ -11224,6 +11216,8 @@
         return;
       }
 
+      if(ev.target.closest('[data-catalogo-iad]')){campo.value='O que você pode fazer?';perguntar();return;}
+      if(ev.target.closest('[data-manual-iad]')){dlg.close();App.irNoManual('m-iad-cognitiva');return;}
       const acaoIad=ev.target.closest('[data-operacao-iad]');
       if(acaoIad){
         if(acaoIad.disabled)return;acaoIad.disabled=true;
