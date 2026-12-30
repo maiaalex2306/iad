@@ -51,7 +51,7 @@ test('PERF-36K1: o Manual não é analisado no shell inicial', () => {
   assert.match(app, /carregarOpcional\('IADViewsManual',\s*'views-manual\.js'\)/);
   assert.match(app, /rota\.hash === '#\/playbook'/);
   assert.match(app, /location\.hash !== '#\/playbook'/);
-  assert.ok(manual.length > 235000 && manual.length < 290000, 'Manual completo e carregado apenas sob demanda');
+  assert.ok(manual.length > 235000 && manual.length < 340000, 'Manual completo e carregado apenas sob demanda');
   assert.ok(core.length < 530000);
 });
 
@@ -65,7 +65,7 @@ test('PERF-36K1: capitulos anteriores preservados e novidades documentadas sem d
   assert.match(actual,/Manual do IAD CRM/);
   for(const name of ['m-regra','m-oito','m-regua','m-caminho','m-dia',
     'm-fila','m-potencial','m-nutricao','m-lh','m-telas','m-pipeline',
-    'm-conversas','m-ia','m-limites','m-cadencia']) {
+    'm-conversas','m-ia','m-limites','m-cadencia','m-iad-cognitiva','m-multipipeline']) {
     assert.ok(actual.includes('id="'+name+'"'),'secao historica ausente: '+name);
   }
   for(const name of ['m-novidades','m-inteligencia','m-mercado-novo',
@@ -104,4 +104,11 @@ test('PERF-36K1: referências críticas não alteradas', () => {
   assert.match(app, /token !== geracaoDoManual/);
   assert.match(app, /!A\.atual\(\)/);
   assert.match(app, /!global\.IADNuvem\.sessao\(\)/);
+});
+
+test('Capítulos 02 e 03: presença única, índice, exemplos e navegação interna',()=>{
+ const ctx=setup();vm.runInNewContext(read('src/views.js'),ctx);vm.runInNewContext(read('src/views-manual.js'),ctx);const html=ctx.IADViews.playbook();
+ for(const id of ['m-iad-cognitiva','m-multipipeline']){assert.equal(html.split('id="'+id+'"').length-1,1);assert.ok(html.includes("App.irNoManual('"+id+"')"));}
+ for(const term of ['+ Novo pipeline','Salvar pipeline','Configuração confirmada no servidor.','Direcionamento de campanhas','Salvar rota','Transferir pipeline','Arquivar','Reativar','2 a 100 colunas','Somente a última','Consultas salvas'])assert.ok(html.includes(term),term);
+ assert.equal((html.match(/<h3>03\./g)||[]).length,12);assert.equal((html.match(/<h3>02\./g)||[]).length,12);
 });
