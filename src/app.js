@@ -11042,7 +11042,10 @@
         global.IADNuvem?.contextoIA?.().assinatura || null]);
     }
     const escopo = assinatura();
-    const operador=global.IADOperacoes?.criar({Store,N:global.IADNuvem,Conversa:C});
+    // Não acrescentar script ao shell de login: carregar a fundação somente ao abrir a IaD.
+    let operador=global.IADOperacoes?.criar({Store,N:global.IADNuvem,Conversa:C});
+    const operadorPronto=operador?Promise.resolve():import(new URL('src/iad-operacoes.js',document.baseURI).href)
+      .then(()=>{if(valido())operador=global.IADOperacoes?.criar({Store,N:global.IADNuvem,Conversa:C});}).catch(()=>{});
     function valido() {
       if (!dlg.isConnected || !dlg.open) return false;
       if (assinatura() === escopo) return true;
@@ -11182,6 +11185,8 @@
       if (!registrarPergunta(texto)) return;
       campo.value = '';
       const pedido = ++sequencia;
+      const resolverPergunta=()=>{
+      if(!valido()||pedido!==sequencia)return;
       const operacao=operador?.resolver(texto,String(global.location.hash||''));
       if(operacao){pintar(operacao);return;}
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
@@ -11205,6 +11210,8 @@
         if (!valido() || pedido !== sequencia) return;
         responderA(r);
       }).catch(function(){ if (pedido === sequencia) naoEntendi(); });
+      };
+      if(operador)resolverPergunta();else{pensando();operadorPronto.then(resolverPergunta);}
     }
 
     dlg.addEventListener('click', function (ev) {
