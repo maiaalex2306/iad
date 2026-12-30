@@ -1131,7 +1131,7 @@
 
   function listarPipelines(tenant) {
     if(!/^[0-9a-f-]{36}$/i.test(String(tenant||'')))return Promise.reject(Error('Empresa inválida'));
-    const base='/rest/v1/pipelines?select=id,tenant_id,nome,padrao,ativo,revisao,pipeline_etapas(id,tenant_id,pipeline_id,nome,ordem,funcao_comercial,tipo,cor,ativo)&tenant_id=eq.'+encodeURIComponent(tenant)+'&order=id.asc';
+    const base='/rest/v1/pipelines?select=id,tenant_id,nome,padrao,recebimento_padrao,ativo,revisao,pipeline_etapas(id,tenant_id,pipeline_id,nome,ordem,funcao_comercial,tipo,cor,ativo)&tenant_id=eq.'+encodeURIComponent(tenant)+'&order=id.asc';
     const all=[];
     function page(offset){return chamar(base+'&limit=100&offset='+offset).then(rows=>{
       if(!Array.isArray(rows))throw Error('Catálogo não confirmado');all.push(...rows);

@@ -13,7 +13,8 @@ export function catalogoValido(rows,t){
   const es=new Set(),etapas=p.pipeline_etapas.map(e=>{if(!safe(e.id)||es.has(e.id)||e.tenant_id!==t||e.pipeline_id!==p.id||!ETAPAS.includes(e.funcao_comercial))throw Error('Etapa inválida');es.add(e.id);return e});
   return {...p,etapas};
  });
- if(cat.filter(p=>p.padrao&&p.ativo).length!==1)throw Error('Pipeline padrão não confirmado');
+ if(cat.filter(p=>p.padrao&&p.ativo).length!==1)throw Error('Modelo original IaD não confirmado');
+ if(cat.filter(p=>p.recebimento_padrao===true&&p.ativo).length!==1||cat.some(p=>p.recebimento_padrao&&!p.ativo))throw Error('Pipeline padrão de recebimento não confirmado');
  return cat;
 }
 export function resolverOportunidade(cat,op){
@@ -89,59 +90,68 @@ export function criarRuntime({N,Store,A,App,render,doc=globalThis.document,loc=g
 
  function mountRotas(root){
   const sec=el(doc,'section',undefined,'card mp-secao'),my=chave;
-  sec.id='mp-rotas';sec.append(el(doc,'h3','Direcionamento de campanhas'),el(doc,'p','Opcional. Determine onde entram as novas oportunidades. Sem campanha ou regra compatível, novas entradas sem destino explícito seguem o padrão. Negócios existentes não são transferidos.','small muted'));
-  sec.append(ajudaMP('De onde vem o nome da campanha?','O Linked Helper ou CSV pode trazer campaign, campaign_name, list ou list_name. Escolha nomes encontrados na carteira autorizada ou nas regras já cadastradas. Se ainda não importou, digite o nome futuro exatamente como será recebido. Maiúsculas e espaços nas extremidades não fazem diferença. Não invente nome para registros sem campanha.'));
-  const list=el(doc,'div'),form=el(doc,'div',undefined,'mp-form'),msg=el(doc,'p','');msg.setAttribute('role','status');
-  let name='',funcao='Prospecção',pid='',eid='',rows=[],salvando=false;
-  const destinos=el(doc,'div',undefined,'mp-grid'),preview=el(doc,'p','','mp-preview'),camp=input(doc,'',v=>{name=v;resumo()});
-  camp.placeholder='Nome recebido do Linked Helper ou CSV';camp.setAttribute('list','mp-campanhas');camp.maxLength=300;
-  const dl=el(doc,'datalist');dl.id='mp-campanhas';const sugestoes=el(doc,'div');
-  const func=select(doc,ETAPAS.map(x=>[x,x]),funcao,v=>{funcao=v;optionsDestino()});
-  const save=btn(doc,'Salvar rota',async()=>{
-   if(salvando)return;
-   if(!atual()||chave!==my||!name.trim()||name.trim().length>300||!pid||!eid){msg.textContent='Informe uma campanha e escolha um destino compatível.';return}
-   const dados={p_tenant:tenant,p_campanha:name,p_funcao:funcao,p_pipeline:pid,p_etapa:eid};
-   salvando=true;save.disabled=true;msg.textContent='Salvando…';
-   try{await N.gestaoRPC('iad_pipeline_rota_salvar',dados);await load();if(sec.isConnected&&atual()&&my===chave){if(!rows.some(r=>r.campanha===dados.p_campanha.trim().toLowerCase()&&r.funcao_comercial===dados.p_funcao&&r.pipeline_id===dados.p_pipeline&&r.etapa_id===dados.p_etapa))throw Error('Rota não confirmada na releitura. Atualize antes de tentar novamente.');msg.textContent='Rota salva.'}}
-   catch(e){if(sec.isConnected)msg.textContent=e.message}finally{salvando=false;save.disabled=false}
+  sec.id='mp-rotas';const padrao=cat.find(p=>p.recebimento_padrao&&p.ativo);
+  sec.append(el(doc,'h3','Direcionamento de campanhas'),el(doc,'p','Configure somente as exceções. Todas as novas entradas sem destino explícito e sem campanha selecionada chegam a '+padrao.nome+'. Nenhum negócio existente será transferido.','mp-preview'));
+  sec.append(ajudaMP('De onde vêm as campanhas?','Nomes recebidos do Linked Helper ou CSV e identificados na carteira autorizada ou em regras já cadastradas. Escolha várias campanhas ou informe o nome de uma campanha futura. Maiúsculas e espaços nas extremidades não fazem diferença.'));
+  let rows=[],sel=new Set(),nomes=new Map(),pid=padrao.id,busy=false,loaded=false,filtro='';
+  const list=el(doc,'div',undefined,'mp-selecao-campanhas'),status=el(doc,'p','','small muted'),msg=el(doc,'p',''),resumo=el(doc,'p','','mp-preview'),mapa=el(doc,'div',undefined,'mp-mapa-campanhas');msg.setAttribute('role','status');
+  const search=input(doc,'',v=>{filtro=v.toLowerCase().trim();desenhar()});search.placeholder='Pesquisar campanhas';search.setAttribute('aria-label','Pesquisar campanhas');
+  const future=input(doc,'',()=>{});future.placeholder='Nome exato de campanha futura (opcional)';future.maxLength=300;
+  const ps=listar().filter(p=>p.ativo),dest=select(doc,ps.map(p=>[p.id,p.nome]),pid,id=>{if(busy)return;const alterado=JSON.stringify([...sel].sort())!==JSON.stringify(rows.filter(r=>r.pipeline_id===pid).map(r=>r.campanha).sort());if(alterado&&!globalThis.confirm('Descartar a seleção ainda não salva?')){dest.value=pid;return}pid=id;selecionarAtuais()});
+  const add=btn(doc,'Adicionar campanha futura',()=>{if(busy||!loaded)return;const nome=future.value.trim(),key=nome.toLowerCase();if(!nome||nome.length>300){msg.textContent='Informe um nome de campanha válido.';return}nomes.set(key,nome);sel.add(key);future.value='';filtro='';search.value='';desenhar()});
+  const all=btn(doc,'Selecionar resultados',()=>{if(busy||!loaded)return;for(const [key,nome] of nomes)if(nome.toLowerCase().includes(filtro))sel.add(key);desenhar()});
+  const clear=btn(doc,'Limpar seleção',()=>{if(busy||!loaded)return;sel.clear();desenhar()});
+  const save=btn(doc,'Salvar direcionamento',async()=>{
+   if(busy||!loaded||!atual()||my!==chave)return;
+   const nomesEscolhidos=[...sel],anterior=rows.filter(r=>r.pipeline_id===pid).map(r=>r.campanha),mudam=rows.filter(r=>sel.has(r.campanha)&&r.pipeline_id!==pid),removidas=anterior.filter(c=>!sel.has(c));
+   if((mudam.length||removidas.length)&&!globalThis.confirm(mudam.length+' campanha(s) passarão a este pipeline e '+removidas.length+' retornarão ao padrão de recebimento. Confirmar?'))return;
+   const esperado=Object.fromEntries(rows.map(r=>[r.campanha,r.pipeline_id])),alvo=pid,tenantAtual=tenant;
+   busy=true;dest.disabled=true;desenhar();msg.textContent='Salvando…';
+   try{await N.gestaoRPC('iad_pipeline_campanhas_salvar',{p_tenant:tenantAtual,p_pipeline:alvo,p_campanhas:nomesEscolhidos,p_esperado:esperado});await load();if(!sec.isConnected||!atual()||my!==chave)return;
+    if(JSON.stringify(rows.filter(r=>r.pipeline_id===alvo).map(r=>r.campanha).sort())!==JSON.stringify(nomesEscolhidos.sort()))throw Error('Gravação não confirmada na releitura. Atualize antes de repetir.');
+    msg.textContent='Direcionamento confirmado no servidor.';
+   }catch(e){if(sec.isConnected&&atual()&&my===chave)msg.textContent=e.message}
+   finally{busy=false;dest.disabled=false;if(sec.isConnected&&atual()&&my===chave)desenhar()}
   },'btn');
-  function resumo(){const p=pipeline(pid),e=stages(p).find(x=>x.id===eid);preview.textContent=name.trim()&&p&&e?'Nova oportunidade da campanha '+name.trim()+' em '+funcao+' → '+p.nome+' / '+e.nome+'. Somente novas entradas sem destino explícito.':'Informe a campanha e escolha um destino compatível para conferir a regra.'}
-  function optionsDestino(){
-   const ps=listar().filter(p=>p.ativo&&stages(p).some(e=>e.funcao_comercial===funcao));
-   if(!ps.some(p=>p.id===pid))pid=ps[0]?.id||'';
-   const es=stages(pipeline(pid)).filter(e=>e.funcao_comercial===funcao);
-   if(!es.some(e=>e.id===eid))eid=es[0]?.id||'';
-   destinos.replaceChildren(field(doc,'Pipeline de destino',select(doc,ps.map(p=>[p.id,p.nome]),pid,v=>{pid=v;optionsDestino()})),field(doc,'Coluna de destino',select(doc,es.map(e=>[e.id,e.nome]),eid,v=>{eid=v;resumo()})));
-   if(!ps.length)destinos.append(el(doc,'p','Nenhum destino ativo tem essa função comercial.','small muted'));resumo();
+  function desenhar(){
+   list.replaceChildren();const porNome=new Map(rows.map(r=>[r.campanha,r.pipeline_id]));
+   for(const [key,nome] of [...nomes].sort((a,b)=>a[1].localeCompare(b[1]))){if(!nome.toLowerCase().includes(filtro))continue;const label=el(doc,'label',undefined,'mp-campanha'),box=el(doc,'input');box.type='checkbox';box.checked=sel.has(key);box.disabled=busy||!loaded;box.onchange=()=>{if(box.checked)sel.add(key);else sel.delete(key);desenhar()};label.append(box,el(doc,'span',nome),el(doc,'small',porNome.has(key)?'Destino atual: '+(pipeline(porNome.get(key))?.nome||'indisponível'):'Recebimento padrão','muted'));list.append(label)}
+   if(!list.children.length)list.append(el(doc,'p',loaded?'Nenhuma campanha encontrada.':'Carregando campanhas…','small muted'));
+   status.textContent=sel.size+' selecionadas · '+nomes.size+' campanhas identificadas';
+   resumo.textContent=sel.size+' campanha(s) explicitamente destinadas a '+(pipeline(pid)?.nome||'—')+'. As demais sem direcionamento seguem '+padrao.nome+'. Desmarcar uma campanha já atribuída a este pipeline devolve suas futuras entradas ao padrão.';
+   save.disabled=busy||!loaded;all.disabled=clear.disabled=add.disabled=busy||!loaded;
   }
-  form.append(field(doc,'Campanha',camp),dl,sugestoes,el(doc,'p','Escolha uma sugestão ou digite o nome exato. Campo vazio não cria uma regra; a importação normal continua.','small muted'),field(doc,'Função comercial de entrada',func),ajudaMP('Qual função escolher?','Prospecção: entrada inicial. Conexão: resposta elegível do lead. Uma campanha pode ter regras distintas para essas situações. Outras funções só se aplicam quando a nova oportunidade chega naquela função. O sistema não muda a função para encaixar uma rota.'),destinos,ajudaMP('Como escolher o destino?','O pipeline precisa estar ativo e a coluna deve ter a mesma função comercial de entrada. Se houver várias colunas compatíveis, escolha uma. Salvar novamente a mesma campanha e função atualiza a regra futura.'),preview,save,msg);
-  optionsDestino();
+  function selecionarAtuais(){sel=new Set(rows.filter(r=>r.pipeline_id===pid).map(r=>r.campanha));desenhar()}
   async function load(){
-   const result=await N.gestaoRPC('iad_pipeline_rotas_listar',{p_tenant:tenant});
+   const result=await N.gestaoRPC('iad_pipeline_campanhas_listar',{p_tenant:tenant});
    if(!atual()||chave!==my||!sec.isConnected)return;
-   rows=result.filter(r=>r.tenant_id===tenant);
-   dl.replaceChildren();for(const n of campanhasDisponiveis(rows)){const o=el(doc,'option');o.value=n;dl.append(o)}
-   sugestoes.replaceChildren(el(doc,'p',dl.children.length?dl.children.length+' nomes identificados na carteira autorizada e nas regras.':'Nenhuma campanha identificada. Pode informar um nome futuro.','small muted'));
-   list.replaceChildren();
-   if(!rows.length)list.append(el(doc,'p','Nenhuma rota personalizada. As novas entradas sem destino explícito seguem o pipeline padrão.'));
-   const grupos=new Map();for(const r of rows){if(!grupos.has(r.campanha))grupos.set(r.campanha,[]);grupos.get(r.campanha).push(r)}
-   for(const [nome,rs] of grupos){const g=el(doc,'div',undefined,'mp-item');g.append(el(doc,'strong',nome));for(const r of rs){const p=pipeline(r.pipeline_id),e=stages(p).find(e=>e.id===r.etapa_id);const line=el(doc,'div',undefined,'row');
-    line.append(el(doc,'span',r.campanha+' · '+r.funcao_comercial+' → '+(p?.nome||'—')+' / '+(e?.nome||'—')),btn(doc,'Editar rota',()=>{name=r.campanha;camp.value=name;funcao=r.funcao_comercial;func.value=funcao;pid=r.pipeline_id;eid=r.etapa_id;optionsDestino();camp.focus()}),btn(doc,'Remover rota',async()=>{if(salvando||!atual()||chave!==my||!globalThis.confirm('Retornar ao direcionamento padrão para novas oportunidades?'))return;salvando=true;try{await N.gestaoRPC('iad_pipeline_rota_salvar',{p_tenant:tenant,p_campanha:r.campanha,p_funcao:r.funcao_comercial,p_pipeline:null,p_etapa:null});await load();if(sec.isConnected&&atual()&&my===chave){if(rows.some(x=>x.campanha===r.campanha&&x.funcao_comercial===r.funcao_comercial))throw Error('Remoção não confirmada. Atualize.');msg.textContent='Rota removida.'}}catch(e){if(sec.isConnected)msg.textContent=e.message}finally{salvando=false}}));g.append(line)}list.append(g)}
+   if(!Array.isArray(result)||result.some(r=>r.tenant_id!==tenant||!pipeline(r.pipeline_id)||!r.campanha))throw Error('Direcionamento indisponível ou fora do contexto.');
+   rows=result;nomes=new Map(campanhasDisponiveis(rows).map(n=>[n.trim().toLowerCase(),n]));
+   for(const r of rows)if(!nomes.has(r.campanha))nomes.set(r.campanha,r.campanha);
+   loaded=true;mapa.replaceChildren(el(doc,'strong','Destinos atuais'));
+   if(!rows.length)mapa.append(el(doc,'p','Nenhuma exceção. Todas as novas entradas automáticas seguem o padrão.','small muted'));
+   for(const p of ps){const cs=rows.filter(r=>r.pipeline_id===p.id);if(!cs.length)continue;mapa.append(el(doc,'p',p.nome+': '+cs.map(r=>nomes.get(r.campanha)||r.campanha).join(', '),'small'))}
+   selecionarAtuais();
   }
-  sec.append(list,form);root.append(sec);load().catch(e=>{if(sec.isConnected)msg.textContent=e.message});
+  const toolbar=el(doc,'div',undefined,'row');toolbar.append(all,clear);
+  const nova=el(doc,'div',undefined,'row');nova.append(future,add);
+  sec.append(mapa,field(doc,'Pipeline de destino',dest),el(doc,'p','Selecione todas as campanhas que devem entrar neste pipeline. Uma campanha pode pertencer a um único destino.','small muted'),search,toolbar,status,list,nova,ajudaMP('Como a coluna de entrada é escolhida?','O servidor usa a coluna da mesma função comercial recebida (por exemplo, Prospecção ou Conexão), pela ordem do pipeline. Se não existir essa função para uma entrada aberta, usa a primeira coluna aberta. Venda só entra em Venda; mudar a coluna não comprova uma decisão do comprador.'),resumo,save,msg);
+  root.append(sec);desenhar();load().catch(e=>{if(sec.isConnected)msg.textContent=e.message});
  }
  function mountConfig(root){
   if(!root?.isConnected)return;if(!ready()){unavailable(root);return}
   if(!A.ehGestor()){root.textContent='Somente gestores ou administradores podem configurar pipelines.';return}
   root.replaceChildren();
-  const top=el(doc,'section',undefined,'card mp-secao');top.append(el(doc,'h3','Pipelines comerciais da empresa'),el(doc,'p','Crie processos diferentes quando o percurso de compra realmente mudar. Para separar apenas campanhas, segmentos ou responsáveis, considere os filtros existentes.','small muted'));
+  const top=el(doc,'section',undefined,'card mp-secao');top.append(el(doc,'h3','Pipelines comerciais da empresa'),el(doc,'p','Ative os processos que utiliza e defina exatamente um como padrão de recebimento. O modelo original IaD é protegido; não precisa ser o padrão de recebimento.','small muted'));
   const controles=el(doc,'div',undefined,'row');controles.append(btn(doc,'+ Novo pipeline',()=>{if(saving)return;setDraft(null);aviso='';mountConfig(root)},'btn alt mini'),btn(doc,'Atualizar',refresh),btn(doc,'Manual de pipelines',()=>App.irNoManual?.('m-multipipeline')));top.append(controles);
-  for(const item of cat){const row=el(doc,'div',undefined,'mp-item'),header=el(doc,'div',undefined,'row');header.append(el(doc,'strong',item.nome),el(doc,'span',(item.padrao?'Padrão · ':'')+(item.ativo?'Ativo':'Arquivado'),'pill'),el(doc,'span',stages(item).length+' etapas','small muted'));row.append(header);
+  for(const item of cat){const row=el(doc,'div',undefined,'mp-item'),header=el(doc,'div',undefined,'row');header.append(el(doc,'strong',item.nome),el(doc,'span',(item.padrao?'Modelo IaD · ':'')+(item.recebimento_padrao?'Padrão de recebimento · ':'')+(item.ativo?'Ativo':'Inativo'),'pill'),el(doc,'span',stages(item).length+' etapas','small muted'));row.append(header);
    const actions=el(doc,'div',undefined,'row');
    if(item.ativo)actions.append(btn(doc,'Abrir pipeline',()=>irPipeline(item)));
+   if(item.ativo&&!item.recebimento_padrao)actions.append(btn(doc,'Definir como padrão',async()=>{if(saving||!atual()||!globalThis.confirm('Novas entradas sem exceção passarão a '+item.nome+'. Oportunidades existentes não serão movidas. Confirmar?'))return;const my=chave,anterior=cat.find(p=>p.recebimento_padrao)?.id;saving=true;try{await N.gestaoRPC('iad_pipeline_definir_recebimento',{p_tenant:tenant,p_pipeline:item.id,p_anterior:anterior});await ensure(true);if(!atual()||my!==chave)return;if(!cat.some(p=>p.id===item.id&&p.recebimento_padrao))throw Error('Padrão não confirmado; atualize.');aviso='Pipeline padrão de recebimento confirmado.';saving=false;menu();render()}catch(e){if(atual()&&my===chave)alertar(e.message)}finally{if(my===chave)saving=false}}));
+   if(item.recebimento_padrao)row.append(el(doc,'p','Recebe todas as campanhas não direcionadas e entradas sem campanha. Escolha outro padrão antes de desativar.','small muted'));
    if(!item.padrao&&item.ativo)actions.append(btn(doc,'Editar',()=>{if(!saving){setDraft(item);aviso='';mountConfig(root)}}));
    if(stages(item).length>=2)actions.append(btn(doc,'Duplicar modelo',()=>{if(!saving){setDraft(item,true);aviso='';mountConfig(root)}}));
-   if(!item.padrao)actions.append(btn(doc,item.ativo?'Arquivar':'Reativar',async()=>{if(saving)return;if(item.ativo&&!globalThis.confirm('Arquivar? O servidor recusa pipelines com oportunidades ou rotas vinculadas.'))return;const my=chave;saving=true;try{await N.gestaoRPC('iad_pipeline_ativar',{p_tenant:tenant,p_pipeline:item.id,p_revisao:item.revisao,p_ativo:!item.ativo});if(atual()&&my===chave){if(selected===item.id){draft=null;selected=null}await ensure(true);saving=false;menu();render()}}catch(e){if(atual()&&my===chave)alertar(e.message)}finally{if(my===chave)saving=false}}));
+   if(!item.padrao&&!item.recebimento_padrao)actions.append(btn(doc,item.ativo?'Desativar':'Ativar',async()=>{if(saving)return;if(item.ativo&&!globalThis.confirm('Arquivar? O servidor recusa pipelines com oportunidades ou rotas vinculadas.'))return;const my=chave;saving=true;try{await N.gestaoRPC('iad_pipeline_ativar',{p_tenant:tenant,p_pipeline:item.id,p_revisao:item.revisao,p_ativo:!item.ativo});if(atual()&&my===chave){if(selected===item.id){draft=null;selected=null}await ensure(true);saving=false;menu();render()}}catch(e){if(atual()&&my===chave)alertar(e.message)}finally{if(my===chave)saving=false}}));
    row.append(actions);top.append(row);
   }
   if(aviso){const p=el(doc,'p',aviso,'mp-preview');p.setAttribute('role','status');top.append(p)}root.append(top);

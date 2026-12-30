@@ -3217,7 +3217,8 @@
 
         const op = Store.criarOportunidade({
           contaId: contaId, titulo: d.titulo, valor: U.numeroDigitado(d.valor),
-          etapa: etapa, fechamentoPrevisto: d.fechamentoPrevisto || ''
+          etapa: etapa, fechamentoPrevisto: d.fechamentoPrevisto || '',
+          ...(()=>{const M=global.IADMultiPipeline,p=M?.ready()?M.listar().find(p=>p.padrao&&p.ativo):null,e=p?.etapas?.find(e=>e.ativo&&e.funcao_comercial===etapa);return p&&e?{pipelineId:p.id,etapaId:e.id}:{};})()
         });
 
         if (d.contatoNome) {
@@ -3594,7 +3595,10 @@
        volta junto — perder o título porque faltava a empresa seria trocar um
        aborrecimento por outro. */
     novaOportunidade: function (contaId, valores, pipelineId) {
-      const M=global.IADMultiPipeline,pipeline=pipelineId?M?.pipeline(pipelineId):null;
+      const M=global.IADMultiPipeline;
+      // Quadro escolhido manualmente é destino explícito; importações usam roteamento do servidor.
+      if(!pipelineId&&global.location.hash==='#/pipeline'&&M?.ready())pipelineId=M.listar().find(p=>p.padrao&&p.ativo)?.id;
+      const pipeline=pipelineId?M?.pipeline(pipelineId):null;
       if(pipelineId&&!pipeline){alert('Pipeline indisponível nesta empresa.');return;}
       const contas = pipeline?Store.dados().contas.filter(c=>c.tenantId===pipeline.tenant_id):Store.dados().contas;
 
@@ -11195,6 +11199,8 @@
           if(r?.erro)area.textContent=r.erro;else pintar(r);
         }).catch(()=>{if(valido()&&pedido===sequencia)area.textContent='Não foi possível concluir a consulta composta.';});return;
       }
+      const entradas = C.consultaEntradas?.(texto);
+      if(entradas){pintar(entradas);return;}
       const definicao = C.conhecimento?.(texto);
       if (definicao) { pintar(definicao); return; }
       const radar=C.intencaoRadar?.(texto);

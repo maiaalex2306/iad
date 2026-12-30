@@ -470,6 +470,53 @@
     linhas.push(linha('Desfechos e motivos cadastrados, sem filtro temporal. Diferenças são associações descritivas; investigue evidências antes de alterar a estratégia.','#/painel'));
     return {resumo:'Aprendizado histórico da empresa',linhas,maisEm:'#/painel'};
   }
+  // Entrada comercial = criação registrada, não vencimento nem movimentação.
+  function consultaEntradas(texto) {
+    const t=achatar(texto);
+    const op=/\b(oportunidades?|negociacoes?|negocios?)\b/.test(t);
+    const conta=/\b(contas?|empresas?|clientes?)\b/.test(t);
+    const contato=/\b(contatos?|leads?)\b/.test(t);
+    const lh=/\b(linked ?helper|linkleads|lh)\b/.test(t);
+    const entrada=/\b(entraram|entrou|entradas?|recebi|recebemos|recebid[oa]s?|nov[oa]s?|criad[oa]s?|cadastrad[oa]s?|importad[oa]s?|importacao|importacoes|chegaram|chegou)\b/.test(t);
+    if(!(op||conta||contato||lh)||!entrada)return null;
+    // Não reinterpretar pedidos de alteração ou múltiplas entidades como uma contagem.
+    if(/^\s*(crie|criar|cadastre|cadastrar|importe|importar|transferir|mover)\b/.test(t))return null;
+    if(/\b(tarefas?|compromissos?)\b/.test(t))return {id:'entradas',resumo:'Consulta de entradas',limparContexto:true,linhas:[linha('Separe a consulta de novas entradas da consulta de tarefas, para obter contagens distintas.')]};
+    const hoje=Store.hoje(),dia=(n)=>{const d=new Date(hoje+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+    let de=hoje,ate=hoje,periodo='hoje';
+    const dias=/\bultimos (\d{1,3}) dias\b/.exec(t);
+    if(dias&&Number(dias[1])>=1&&Number(dias[1])<=365){de=dia(1-Number(dias[1]));periodo='últimos '+dias[1]+' dias'}
+    else if(/\bontem\b/.test(t)){de=ate=dia(-1);periodo='ontem'}
+    else if(/\b(esta semana|nesta semana|essa semana|na semana)\b/.test(t)){const d=new Date(hoje+'T12:00:00Z');de=dia(-((d.getUTCDay()+6)%7));periodo='esta semana'}
+    else if(/\b(este mes|neste mes|esse mes|no mes)\b/.test(t)){de=hoje.slice(0,7)+'-01';periodo='este mês'}
+    else if(!/\b(hoje|dia de hoje)\b/.test(t))return {id:'entradas',resumo:'Qual período das novas entradas?',limparContexto:true,linhas:[linha('Informe hoje, ontem, esta semana, este mês ou últimos N dias (até 365). Não vou confundir entradas com tarefas ou mudanças de etapa.')]};
+    const d=Store.dados(),visivel=o=>typeof Store.visivel!=='function'||Store.visivel(o,true);
+    const novas=x=>typeof x.criadoEm==='string'&&x.criadoEm.slice(0,10)>=de&&x.criadoEm.slice(0,10)<=ate;
+    const deLH=o=>/\b(linked ?helper|linkleads|lh)\b/.test(achatar(o.origem||''));
+    const ops=(d.oportunidades||[]).filter(o=>visivel(o)&&novas(o)&&(!lh||deLH(o)));
+    const contasPorId=new Map((d.contas||[]).filter(visivel).map(c=>[c.id,c]));
+    const ids=new Set(ops.map(o=>o.contaId).filter(Boolean));
+    let rs,titulo,rota;
+    if(contato&&!op&&!conta){
+      if(lh)return {id:'entradas',resumo:'Contatos recebidos pelo LinkedHelper',limparContexto:true,linhas:[linha('A origem individual da importação de cada contato não está comprovada neste relatório. Consulte os registros de importação; contatos novos não equivalem a oportunidades novas.','#/linkedin-leads')]};
+      rs=(d.contatos||[]).filter(o=>visivel(o)&&novas(o));titulo='contatos cadastrados';rota='#/cadastros';
+    }else if(conta&&!op){
+      rs=[...contasPorId.values()].filter(c=>novas(c)&&(!lh||ids.has(c.id)));titulo=lh?'contas novas com oportunidade nova de origem LinkedHelper':'contas novas cadastradas';rota='#/contas';
+    }else{rs=ops;titulo='oportunidades criadas'+(lh?' via LinkedHelper':'');rota='#/pipeline'}
+    rs.sort((a,b)=>String(b.criadoEm).localeCompare(String(a.criadoEm))||String(a.id).localeCompare(String(b.id)));
+    return {id:'entradas',resumo:rs.length+' '+titulo+' — '+periodo,limparContexto:true,maisEm:rota,linhas:[
+      linha('Período de criação registrado: '+data(de)+(ate!==de?' a '+data(ate):'')+'. Carteira autorizada.'),
+      ...(op||!conta&&!contato?[linha(ids.size+' contas distintas vinculadas às oportunidades novas.')]:[]),
+      ...rs.slice(0,50).map(x=>linha((x.titulo||x.nome||'Sem identificação')+(x.campanha?' · '+x.campanha:'')+(x.origem?' · '+x.origem:''),x.titulo?'#/op/'+x.id:rota)),
+      ...(rs.length>50?[linha('Exibindo 50 de '+rs.length+' registros.',rota)]:[]),
+      linha('Conta ou oportunidade criada não é o mesmo que contato recebido, reimportação, atualização ou mudança de etapa. Os resultados refletem os dados sincronizados.')
+    ]};
+  }
+  function tarefaCompativel(t,id){
+    if(!['tarefas_hoje','semana'].includes(id))return true;
+    if(/\b(tarefas?|agenda|compromissos?|atividades?)\b/.test(t))return true;
+    return /^(minha semana|o que (?:tenho|preciso fazer) (?:para )?hoje|o que tenho (?:para )?amanha|o que tenho (?:para )?esta semana)[?!. ]*$/.test(t);
+  }
   const INTENCOES = [
     {id:'aprendizado_historico',chip:'Aprendizado de vendas',exemplos:['o que aprendemos com vendas ganhas e perdidas','o que aprendemos com os resultados comerciais'],palavras:['aprendizado historico','aprendizado de vendas','aprendemos com'],responder:aprendizadoHistorico},
     {id:'desempenho',chip:'Desempenho histórico',exemplos:['qual meu desempenho histórico','resumo histórico de vendas'],palavras:['desempenho historico'],responder:desempenhoRegistrado},
@@ -1001,7 +1048,8 @@
     const t = achatar(texto);
     const pontos = candidatas.map(function (i) {
       let n = 0;
-      i.palavras.forEach(function (p) { if (t.indexOf(achatar(p)) !== -1) n++; });
+      i.palavras.forEach(function (p) { const w=achatar(p); if (!/^(hoje|dia|semana|amanha|agora|quanto|total|como|quem)$/.test(w) && (' '+t.replace(/[^a-z0-9]+/g,' ')+' ').includes(' '+w+' ')) n++; });
+      if(!tarefaCompativel(t,i.id))return {id:i.id,n:0};
       /* O exemplo inteiro batendo vale mais do que palavra solta. */
       i.exemplos.forEach(function (e) { if (t.indexOf(achatar(e)) !== -1) n += 3; });
       return { id: i.id, n: n };
@@ -1150,7 +1198,7 @@
       if (!r || r.erro || !r.campos) return null;
       const id = String(r.campos.intencao || '').trim();
       const i = porId(id);
-      if (!i) return null;
+      if (!i || !tarefaCompativel(achatar(texto),id)) return null;
       if (!i.comAlvo) return { id: id, alvo: null };
 
       /* O nome vem da IA, a empresa vem da carteira. Ela pode ter lido
@@ -1185,7 +1233,7 @@
     let contexto=ultimo||'',resolvidas=0;
     for(const pergunta of partes){
       if(escopo()!==token)return {erro:'Carteira alterada durante a consulta.'};
-      let r=conhecimento(pergunta);
+      let r=consultaEntradas(pergunta)||conhecimento(pergunta);
       const radar=!r&&intencaoRadar(pergunta);
       if(radar)r=await consultarRadar(radar,carregarRadar);
       else if(!r){
@@ -1258,6 +1306,7 @@
   global.IADConversa = {
     INTENCOES: INTENCOES,
     entender: entender,
+    consultaEntradas: consultaEntradas,
     entenderAqui: entenderAqui,
     responder: responder,
     responderAoAlvo: responderAoAlvo,
