@@ -8,6 +8,8 @@ on:
       - 'src/nuvem.js'
       - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
       - 'tests/iad-memoria-rls.sql'
+      - 'tests/iad-lh-relatorio-rls.sql'
+      - 'nuvem/migrations/20261230_iad_lh_relatorio_recebimentos.sql'
       - 'src/app.js'
       - 'src/store.js'
       - 'src/engine.js'
@@ -20,6 +22,8 @@ on:
       - 'src/nuvem.js'
       - 'nuvem/migrations/20261229_iad_consultas_salvas.sql'
       - 'tests/iad-memoria-rls.sql'
+      - 'tests/iad-lh-relatorio-rls.sql'
+      - 'nuvem/migrations/20261230_iad_lh_relatorio_recebimentos.sql'
       - 'src/conversa.js'
       - 'src/iad-operacoes.js'
       - 'tests/iad-operacoes.test.cjs'
@@ -55,3 +59,5 @@ jobs:
       - run: |
           docker cp nuvem/migrations/20261229_iad_consultas_salvas.sql ${{ job.services.postgres.id }}:/tmp/iad-consultas-salvas.sql
           docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 < tests/iad-memoria-rls.sql
+          docker cp nuvem/migrations/20261230_iad_lh_relatorio_recebimentos.sql ${{ job.services.postgres.id }}:/tmp/iad-lh-relatorio.sql
+          docker exec -i ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 < tests/iad-lh-relatorio-rls.sql

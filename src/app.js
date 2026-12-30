@@ -11187,6 +11187,8 @@
       const pedido = ++sequencia;
       const resolverPergunta=()=>{
       if(!valido()||pedido!==sequencia)return;
+      const pedidoLH=!C.partesCombinadas?.(texto).length&&C.pedidoRecebimentosLH?.(texto);
+      if(pedidoLH){area.textContent='Consultando recebimentos registrados no servidor…';C.consultarRecebimentosLH(pedidoLH).then(r=>{if(valido()&&pedido===sequencia)pintar(r)}).catch(()=>{if(valido()&&pedido===sequencia)area.textContent='Recebimentos indisponíveis. Nenhum número foi estimado.';});return;}
       const operacao=operador?.resolver(texto,String(global.location.hash||''));
       if(operacao){pintar(operacao);return;}
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
