@@ -3,7 +3,7 @@ import {clienteCopias} from './estrategia-lote-copia.mjs';
 // Nenhuma ação externa é realizada. O gestor controla classificação e aprovação.
 import {openLinkedInQueue,metaOf,saveMeta,pageOf,putLead,deleteCampaign,recuperarCopiaLocal,listarMetasLote} from './linkedin-queue-db.mjs';
 import {MSG_IDS,CLASSES_LOTE,PROMPT_QUALIFICACAO_VERSAO,VERSAO_MUPAC,PROTOCOLO_MUPAC,compilarPoliticaMupac,PROTOCOLO_MENSAGENS_REPARO,LIMITES_MENSAGENS_LINKEDIN,normalizarTextoEditorial,prepararReparoEditorial,LOTE_TAMANHOS,normalizarConsumoIA,acumularConsumoIA} from './estrategia-core.mjs';
-import {MAX_LOTE_BYTES,importarLote,entradaLead,fichaMestreLote,historicoMateriaisLote,aplicarLote,classificacaoAtual,ondasLote,separarClassificacaoParcial,separarMensagensParciais,processarQualificacaoResiliente,criarCacheMupac,candidatosRevisaoMupac,historicoClassificacao,ordenarPrioridadeMupac,aprovarClassificacao,liberacaoOperacional,registrarLiberacaoOperacional,prontoParaProducao,sequenciaCompleta,indicadoresLote,painelOperacional,leadsParaEtapa,exportarLote,exportarRascunhosABC,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,estadoCentralUnificada,planoQualidadeAutomatica,mesclarQualidadeAutomatica,exportarABCExcel,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
+import {MAX_LOTE_BYTES,importarLote,entradaLead,fichaMestreLote,historicoMateriaisLote,aplicarLote,classificacaoAtual,ondasLote,separarClassificacaoParcial,separarMensagensParciais,processarQualificacaoResiliente,criarCacheMupac,agruparFilaMupac,prepararExemplosLote,candidatosRevisaoMupac,historicoClassificacao,ordenarPrioridadeMupac,aprovarClassificacao,liberacaoOperacional,registrarLiberacaoOperacional,prontoParaProducao,sequenciaCompleta,indicadoresLote,painelOperacional,leadsParaEtapa,exportarLote,exportarRascunhosABC,exportarAmostraLote,conciliarRetorno,exportarCamposLH,qualidadeGlobal,qualidadeRevisada,coorteExportada,registrarCoorte,registrarRetorno,selecionarAmostra,assinaturaAmostra,amostraAprovada,diagnosticoImportacao,estadoCentralUnificada,planoQualidadeAutomatica,mesclarQualidadeAutomatica,exportarABCExcel,JORNADA_MENSAGENS,exemplosParaGeracao,verificarRedacao,respostasConferidas} from './estrategia-lote-core.mjs';
 const e=(tag,t='',cl='')=>{const n=document.createElement(tag);n.textContent=t;if(cl)n.className=cl;return n;};
 const help=(n,t,h)=>{n.dataset.ajudaTitulo=t;n.dataset.ajuda=h;return n;};
 const b=(t,fn,h=t)=>{const n=help(e('button',t,'btn ghost'),t,h);n.type='button';n.addEventListener('click',fn);return n;};
@@ -25,12 +25,12 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
  const scope=somenteImportacao?baseScope:{...baseScope,ownerFilter:briefing.id};
  const live=()=>valido()&&root.isConnected;
  const cloud=nuvem&&!somenteImportacao?clienteCopias(nuvem,usuario,briefing):null;let copias=[],copiaEscolhida='',cloudMsg='',cloudAberta=false;
- let progresso=null;let db,meta,rows=[],busy=false,stop=false,alterado=false,page=0,msg='',exportacaoEscolhida='',classeFiltro='',paginaRetorno=0,qualidadeFiltro='',liberacaoBusca='',liberacaoPagina=0;
+ let progresso=null;let db,meta,rows=[],indiceRows=new Map(),busy=false,stop=false,alterado=false,page=0,msg='',exportacaoEscolhida='',classeFiltro='',paginaRetorno=0,qualidadeFiltro='',liberacaoBusca='',liberacaoPagina=0;
  const alive=()=>{if(!valido())throw Error('Sessão alterada.');};
  const lerLinhas=async (escopo,m)=>{const lista=[];if(m?.campaign){let from=0;while(true){alive();const rs=await pageOf(db,escopo,m.campaign,from,100);if(!rs.length)break;lista.push(...rs);from=rs.at(-1).linha+1;}}return lista;};
  let bases=[];
  const registrar=(evento,detalhe='',extra={})=>{try{logEvento(evento,detalhe,{...extra,revisao:briefing.revisao,campanha:campanhaId});}catch{}};
- const load=async()=>{meta=await metaOf(db,scope);rows=(await lerLinhas(scope,meta)).map(r=>({...r,campanhaId}));
+ const load=async()=>{meta=await metaOf(db,scope);rows=(await lerLinhas(scope,meta)).map(r=>({...r,campanhaId}));indiceRows=new Map(rows.map((r,i)=>[r.id,i]));
   bases=!somenteImportacao&&!meta?.campaign?(await listarMetasLote(db,scope)).filter(x=>x.scope.ownerFilter!==scope.ownerFilter&&x.meta.campanhaId===campanhaId&&(x.meta.segmento===segmento||(permitirLegado&&x.meta.segmento==null&&Number(x.meta.revisao)===Number(briefing.revisao)))):[];
  };
  const recuperarBase=async origem=>{
@@ -51,7 +51,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
 
  const escopoFicha={tenant_id:usuario.tenantId,briefing_id:briefing.id,campanha_id:campanhaId,revisao:briefing.revisao};
  const comFicha=r=>({...r,fichaMestre:fichaMestreLote(r,meta?.header||[],escopoFicha,meta||{})});
- const atualizar=async r=>{alive();const novo=comFicha(r);await putLead(db,novo);alterado=true;const i=rows.findIndex(v=>v.id===novo.id);if(i>=0)rows[i]=novo;};
+ const atualizar=async r=>{alive();const novo=comFicha(r);await putLead(db,novo);alterado=true;const i=indiceRows.get(novo.id);if(i!==undefined)rows[i]=novo;};
  const entradaFicha=(r,acao,header)=>entradaLead(acao==='classificar_lote'?r:comFicha(r),acao,header);
  let consumoPendente=[];
  const iaLote=async pedido=>{const resposta=await ia(pedido);consumoPendente.push(...normalizarConsumoIA(resposta?.consumo));return resposta;};
@@ -83,7 +83,7 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
    const politica=compilarPoliticaMupac(briefing.conteudo?.campanha,{briefingId:briefing.id,revisao:briefing.revisao,campanhaId:briefing.conteudo?.campanha_id});if(!politica)throw Error('Política comercial indisponível no briefing aprovado.');
    inform('Classificando em fila contínua, com até duas chamadas simultâneas. Cada resposta válida será gravada imediatamente.');desenharLote();
    const cache=criarCacheMupac(rows,meta.header,politica);let reaproveitados=0;
-   const resultado=await processarQualificacaoResiliente({alvos,n,continuar:()=>!stop&&live(),solicitar:async batch=>{
+   const resultado=await processarQualificacaoResiliente({alvos:agruparFilaMupac(alvos,meta.header),n,continuar:()=>!stop&&live(),solicitar:async batch=>{
     const locais=[],pendentes=[];for(const lead of batch){const salvo=cache.recuperar(lead);if(salvo)locais.push(salvo);else pendentes.push(lead);}
     if(!pendentes.length)return {validos:locais,recuperar:[]};
     const r=await iaLote({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:pendentes.map(l=>entradaFicha(l,acao,meta.header)),versao_prompt:VERSAO_MUPAC,protocolo_qualificacao:PROTOCOLO_MUPAC,cache_prompt:alvos.length>=20});
@@ -97,13 +97,13 @@ export async function montarLote({root,usuario,briefing,ia,valido,etapa,analisar
   }
   if(acao==='mensagens_lote'){
    inform('Criando mensagens individuais. Cada sequência concluída será salva automaticamente.');desenharLote();
-   const reparos=new Map(),falhasEditoriais=new Map(),motivosEditoriais=new Map(),limitesEditoriais=new Map();
+   const reparos=new Map(),falhasEditoriais=new Map(),motivosEditoriais=new Map(),limitesEditoriais=new Map(),lerExemplos=prepararExemplosLote(rows,meta.amostra,alvos);
    const resultado=await processarQualificacaoResiliente({alvos,n:1,continuar:()=>!stop&&live(),solicitar:async batch=>{
-    const lead=rows.find(r=>r.id===batch[0].id)||batch[0];
+    const lead=rows[indiceRows.get(batch[0].id)]||batch[0];
     const anteriores=reparos.get(lead.id)||(regenerar?(apenasMensagem&&lead.mensagens?lead.mensagens.map(m=>m.id===apenasMensagem?{...m,texto:'',estado:'pendente'}:m):[]):lead.mensagens||[]);
-    const entrada=entradaFicha(lead,acao,meta.header);
+    const entrada=entradaFicha(lead,acao,meta.header),exemplos=lerExemplos(lead);
     if(apenasMensagem&&!reparos.has(lead.id)&&prepararReparoEditorial(entrada,anteriores).gerar.some(id=>id!==apenasMensagem))throw Error('Há outros textos incompletos. Conclua a sequência antes de recriar somente a conexão.');
-    const result=await iaLote({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:[entrada],protocolo_mensagens:PROTOCOLO_MENSAGENS_REPARO,mensagens_preservadas:anteriores,problemas_editoriais:motivosEditoriais.get(lead.id)||lead.reparoEditorial||[],max_campos_editoriais:limitesEditoriais.get(lead.id)||7,cache_prompt:true,...(ids?{mostrar_prompt:true}:{}),...(amostraAprovada(rows,meta.amostra)?{exemplos:exemplosParaGeracao(rows,meta.amostra,batch)}:{})});
+    const result=await iaLote({acao,briefing_id:briefing.id,revisao:briefing.revisao,leads:[entrada],protocolo_mensagens:PROTOCOLO_MENSAGENS_REPARO,mensagens_preservadas:anteriores,problemas_editoriais:motivosEditoriais.get(lead.id)||lead.reparoEditorial||[],max_campos_editoriais:limitesEditoriais.get(lead.id)||7,cache_prompt:true,...(ids?{mostrar_prompt:true}:{}),...(exemplos.length?{exemplos}:{})});
     alive();if(result.briefing_id!==briefing.id||Number(result.revisao)!==Number(briefing.revisao)||result.protocolo_mensagens!==PROTOCOLO_MENSAGENS_REPARO)throw Error('A versão de criação das mensagens mudou. Atualize o IaD; resultados anteriores preservados.');
     const parte=separarMensagensParciais([lead],result,meta.header);
     if(parte.parcial){reparos.set(lead.id,parte.parcial);motivosEditoriais.set(lead.id,parte.problemas);falhasEditoriais.set(lead.id,parte.problemas.map(x=>x.id+': '+x.erros.join('; ')).join(' | '));if(['LIMITE_SAIDA','JSON_INVALIDO'].includes(parte.recuperar[0]?.motivo))limitesEditoriais.set(lead.id,limitesEditoriais.has(lead.id)?1:3);if(!sequenciaCompleta(lead))await atualizar({...lead,mensagens:parte.parcial,reparoEditorial:parte.problemas,auditoria:null,aprovacao:null});}

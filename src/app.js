@@ -3258,7 +3258,7 @@
        arrastava ficava parado numa janela "Lendo este negócio…" por vários
        segundos, sem poder fazer mais nada — e o que ele queria, que era mudar
        a etapa, já estava decidido antes de a IA abrir a boca. */
-    transferirPipeline: function(opId){global.IADMultiPipeline?.transferir(opId);},
+    transferirPipeline: function(opId,validarOperacao){global.IADMultiPipeline?.transferir(opId,validarOperacao);},
     moverEtapaPersonalizada: function(opId,pipelineId,etapaId,transferencia){
       const op=Store.oportunidade(opId),M=global.IADMultiPipeline;
       if(!op||!Store.visivel(op,true)||!M)return;
@@ -4976,6 +4976,7 @@
       );
 
       U.formulario(op ? 'Nova tarefa' : 'Criar tarefa', campos, {}, function (d, docs) {
+        if(typeof o.validarOperacao==='function'&&!o.validarOperacao()){alert('Contexto alterado. Prepare novamente a tarefa na IaD.');return;}
         if (!d.titulo) { alert('A tarefa precisa de um assunto.'); return; }
 
         const alvo = op || resolverNegocioDaTarefa(d);
@@ -10981,7 +10982,7 @@
         U.esc(i.id) + '">' + U.esc(i.chip) + '</button>';
     }).join('') + (C.opcoesRadar?.() || []).map(function(i){
       return '<button type="button" class="btn ghost mini" data-radar-iad="'+U.esc(i.id)+'">'+U.esc(i.chip)+'</button>';
-    }).join('');
+    }).join('') + '<button type="button" class="btn ghost mini" data-catalogo-iad>O que a IaD pode fazer?</button>';
 
     const exemplo = C.exemploComNome();
     const dica = exemplo
@@ -11084,6 +11085,16 @@
       if (r.escolher || r.precisa || r.limparContexto) ultimo = '';
       pendente = r.id || pendente;
       area.innerHTML = V.respostaDaConversa(r);
+      const turno=sequencia;
+      for(const ticket of r.operacoes||[]){
+        const btn=document.createElement('button');btn.type='button';btn.className='btn ghost';btn.textContent=ticket.rotulo;
+        btn.addEventListener('click',()=>{
+          if(!valido()||turno!==sequencia||!area.contains(btn)||btn.disabled)return;
+          btn.disabled=true;
+          try{C.abrirOperacao(ticket,{tarefa:(id,validar)=>App.novaTarefa(id,null,{validarOperacao:validar}),transferir:(id,validar)=>App.transferirPipeline(id,validar)});dlg.close();}
+          catch(e){const p=document.createElement('p');p.className='small muted';p.textContent=String(e?.message||'Operação não preparada.');area.appendChild(p);}
+        });area.appendChild(btn);
+      }
       if (r.id === 'acelerar' && r.alvo && !r.escolher && !r.precisa) {
         const btn = document.createElement('button');
         btn.type = 'button'; btn.className = 'btn ghost';
@@ -11177,6 +11188,8 @@
       if (!registrarPergunta(texto)) return;
       campo.value = '';
       const pedido = ++sequencia;
+      const operacao=C.consultarOperacao?.(texto,String(global.location.hash||''));
+      if(operacao){pintar(operacao);return;}
       /* O casamento local responde na hora quando dá. Só o que sobra vai para
          a rede, e aí sim a tela avisa que está esperando. */
       if(C.partesCombinadas?.(texto).length){
@@ -11210,6 +11223,7 @@
         return;
       }
 
+      if(ev.target.closest('[data-catalogo-iad]')){campo.value='Catálogo de operações';perguntar();return;}
       if(ev.target.closest('[data-salvar-consulta]')){if(ultimaPergunta)operarMemoria('salvar',{pergunta:ultimaPergunta});return;}
       const radar = ev.target.closest('[data-radar-iad]');
       if(radar){if(registrarPergunta(radar.textContent.trim())){campo.value='';lerRadar(radar.getAttribute('data-radar-iad'),++sequencia);}return;}

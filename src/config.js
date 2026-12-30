@@ -46,4 +46,4 @@ window.IAD_LINKEDIN_LEADS_ENABLED = true;
 window.IAD_ESTRATEGIA_ENABLED = true;
 /* MultiPipeline candidato: não publicar antes da homologação integrada. */
 window.IAD_MULTIPIPELINE_ENABLED = true;
-window.IADVersao = { numero: 'v286.184', data: '2026-12-29' };
+window.IADVersao = { numero: 'v286.186', data: '2026-12-29' };

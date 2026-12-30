@@ -125,6 +125,58 @@ const server=http.createServer((req,res)=>{
       assert.ok(d.scroll<=d.client+2,'overflow horizontal em '+width+'px: '+JSON.stringify(d));
       sizeChecks.push(width);
     }
+    // A conversa real reutiliza o formulário de tarefa do CRM. A sessão e
+    // o adaptador são sintéticos, a rede externa continua bloqueada.
+    await page.setViewportSize({width:1440,height:900});
+    await page.evaluate(()=>{
+      const N=window.IADNuvem;
+      window.iadQaNuvem={sessao:N.sessao,contextoIA:N.contextoIA,conectado:N.conectado};
+      N.sessao=()=>({user:{id:'ri03-user'},access_token:'fixture-only'});
+      N.contextoIA=()=>({tenant:'tenant-a',assinatura:'fixture:tenant-a:ri03-user'});
+      N.conectado=()=>true;
+      window.App.conversar();
+    });
+    const conversa=page.locator('dialog.conversa[open]');
+    const perguntar=async q=>{await conversa.locator('[data-pergunta]').fill(q);await conversa.locator('[data-perguntar]').click();};
+    await conversa.getByRole('button',{name:'O que a IaD pode fazer?'}).click();
+    assert.match(await conversa.locator('[data-resposta]').textContent(),/Preparar nova tarefa/);
+    await perguntar('Listar contas');
+    assert.match(await conversa.locator('[data-resposta]').textContent(),/Fábrica Azul/);
+    assert.doesNotMatch(await conversa.locator('[data-resposta]').textContent(),/SEGREDO-TENANT-B/);
+    assert.equal(await conversa.locator('[data-resposta] img').count(),0);
+    await perguntar('Criar tarefa para Fábrica Azul');
+    assert.match(await conversa.locator('[data-resposta]').textContent(),/Mais de uma negociação/);
+    assert.equal(await conversa.getByRole('button',{name:'Abrir nova tarefa para revisão'}).count(),0);
+    await perguntar('Criar tarefa para Recuperar contato');
+    const tarefasAntes=await page.evaluate(()=>IADStore.obter().tarefas.length);
+    await conversa.getByRole('button',{name:'Abrir nova tarefa para revisão'}).click();
+    const form=page.locator('dialog[open]').filter({has:page.getByRole('heading',{name:'Nova tarefa',exact:true})});
+    await form.waitFor();
+    assert.equal(await page.evaluate(()=>IADStore.obter().tarefas.length),tarefasAntes);
+    await form.getByRole('button',{name:'Cancelar',exact:true}).click();
+    await form.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>IADStore.obter().tarefas.length),tarefasAntes);
+    await page.evaluate(()=>App.conversar());
+    await perguntar('Criar tarefa para Recuperar contato');
+    await conversa.getByRole('button',{name:'Abrir nova tarefa para revisão'}).click();
+    await form.waitFor();
+    await form.locator('[name="titulo"]').fill('Tarefa obsoleta');
+    await page.evaluate(()=>IADStore.semSincronizar(()=>IADStore.salvar()));
+    await form.getByRole('button',{name:'Salvar',exact:true}).click();
+    await form.waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>IADStore.obter().tarefas.length),tarefasAntes);
+    await page.evaluate(()=>App.conversar());
+    await perguntar('Criar tarefa para Recuperar contato');
+    await conversa.getByRole('button',{name:'Abrir nova tarefa para revisão'}).click();
+    await form.waitFor();
+    await form.locator('[name="titulo"]').fill('Tarefa confirmada QA');
+    // Isolar somente a sincronização; criação e confirmação usam o código real.
+    await page.evaluate(()=>{const S=IADStore;window.iadQaStore={criarTarefa:S.criarTarefa,atualizarTarefa:S.atualizarTarefa};for(const k of Object.keys(window.iadQaStore)){const orig=window.iadQaStore[k];S[k]=(...args)=>{let resultado;S.semSincronizar(()=>{resultado=orig(...args);});return resultado;};}});
+    await form.getByRole('button',{name:'Salvar',exact:true}).click();
+    await page.waitForFunction(()=>IADStore.obter().tarefas.some(t=>t.titulo==='Tarefa confirmada QA'&&t.oportunidadeId==='o2'));
+    assert.equal(await page.evaluate(()=>IADStore.obter().tarefas.length),tarefasAntes+1);
+    await page.evaluate(()=>{Object.assign(IADNuvem,window.iadQaNuvem);Object.assign(IADStore,window.iadQaStore);});
+    console.log('IAD_FUNDACAO_BROWSER_PASS: catálogo, isolamento, homônimo, cancelamento, revisão obsoleta e tarefa confirmada em Store sintético.');
     assert.deepEqual(errors,[],'erros JS não esperados: '+errors.join(' | '));
     console.log('RI03_COMMAND_CENTER_BROWSER_PASS '+JSON.stringify({
       route:'#/inteligencia',screens:sizeChecks,tenantIsolation:true,

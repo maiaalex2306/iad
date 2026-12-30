@@ -133,3 +133,87 @@ test('Aprendizado distingue desfechos atuais, legados, desistências e ausência
  const ans=JSON.stringify(C.responder('aprendizado_historico'));
  assert.match(ans,/Ganhos: 0 · perdas: 1/);assert.doesNotMatch(ans,/999999/);
 });
+
+
+function operacionalFixture(){
+ const f=fixture(),{W,S}=f;
+ W.IADNuvem.sessao=()=>({user:{id:'user'},access_token:'teste'});
+ W.IADNuvem.conectado=()=>true;
+ W.IAD_ESTRATEGIA_ENABLED=true;W.IAD_MULTIPIPELINE_ENABLED=true;W.IAD_MARKET_ENABLED=true;W.IAD_RI_ENABLED=true;W.IAD_LINKEDIN_LEADS_ENABLED=true;
+ W.IADMultiPipeline={ready:()=>true,info:()=>({}),label:o=>o.etapa,listar:()=>[{id:'p-a',tenant_id:'A',nome:'Principal',ativo:true,padrao:true},{id:'p-b',tenant_id:'B',nome:'SIGILO',ativo:true,padrao:true}]};
+ return f;
+}
+test('Fundação: catálogo real, consultas de contas, contatos e oportunidades sem IA, isolamento e áreas por papel',()=>{
+ const {W,S,C,make,calls,setRole}=operacionalFixture();
+ const a=make('1','Alfa'),b=make('2','SIGILO','B');
+ S.criarContato({id:'c1',nome:'Pessoa A',contaId:a.contaId,tenantId:'A'});S.criarContato({id:'c2',nome:'SIGILO',contaId:b.contaId,tenantId:'B'});
+ S.criarTarefa({id:'ta',titulo:'Tarefa A',oportunidadeId:a.id,tenantId:'A'});S.criarTarefa({id:'tb',titulo:'SIGILO',oportunidadeId:b.id,tenantId:'B'});
+ for(const q of ['listar contas','listar contatos','listar oportunidades','listar tarefas','listar pipelines','catálogo de operações','consultar indicadores','consultar nutrição','consultar relacionamentos']){
+  const out=C.consultarOperacao(q);assert.ok(out,q);assert.doesNotMatch(JSON.stringify(out),/SIGILO/);
+ }
+ assert.match(JSON.stringify(C.consultarOperacao('listar contas')),/Alfa/);
+ assert.match(JSON.stringify(C.consultarOperacao('listar contatos')),/Pessoa A/);
+ assert.match(JSON.stringify(C.consultarOperacao('listar pipelines')),/Principal/);
+ assert.match(JSON.stringify(C.consultarOperacao('listar tarefas')),/Tarefa A/);
+ assert.ok(C.catalogoOperacional().some(x=>x.id==='preparar_tarefa'));
+ setRole('usuario');assert.ok(!C.catalogoOperacional().some(x=>x.id==='mlv'||x.id==='mercado'));
+ assert.match(JSON.stringify(C.consultarOperacao('abrir inteligência de mercado')),/não está disponível/);
+ assert.equal(calls.length,0);
+ assert.equal(C.consultarOperacao('O que é Challenger Sales?'),null);
+});
+test('Fundação: planejamento composto, sem alterações e sem chamada de IA',()=>{
+ const {S,C,make,calls}=operacionalFixture();make('1','Alfa');const antes=S.revisao();
+ const x=C.consultarOperacao('Planejar meu dia');
+ assert.match(x.resumo,/Plano do dia/);assert.match(JSON.stringify(x),/Nenhuma atividade foi criada/);
+ assert.equal(S.revisao(),antes);assert.equal(calls.length,0);
+});
+test('Fundação: tarefa e transferência usam somente formulário original, token privado de uso único, validação na confirmação',()=>{
+ const {W,S,C,make,calls,setScope}=operacionalFixture(),o=make('1','Alfa');
+ const before=S.revisao(),out=C.consultarOperacao('Criar tarefa para Alfa');
+ assert.equal(out.operacoes.length,1);let guard,abertas=0;
+ const adapters={tarefa:(id,validar)=>{assert.equal(id,o.id);guard=validar;abertas++;}};
+ assert.throws(()=>C.abrirOperacao({...out.operacoes[0]},adapters),/inválida/);
+ const r=C.abrirOperacao(out.operacoes[0],adapters);assert.equal(r.gravado,false);assert.equal(abertas,1);assert.equal(S.revisao(),before);assert.equal(guard(),true);
+ assert.throws(()=>C.abrirOperacao(out.operacoes[0],adapters),/já utilizada/);
+ const p=C.consultarOperacao('Transferir oportunidade Projeto Alfa');
+ let g2;C.abrirOperacao(p.operacoes[0],{transferir:(id,g)=>{assert.equal(id,o.id);g2=g;}});
+ assert.equal(g2(),true);
+ setScope({tenant:'B',assinatura:'B:user'});assert.equal(guard(),false);assert.equal(g2(),false);assert.equal(calls.length,0);
+});
+test('Fundação: alvo inexistente, homônimo, sessão ausente, alteração de revisão e contexto explícito não escrevem',()=>{
+ const {W,S,C,make,setScope,setRole}=operacionalFixture();
+ const a=make('1','Alfa'),b=make('2','Alfa'),hidden=make('3','SIGILO','B');
+ assert.equal(C.consultarOperacao('Criar tarefa para SIGILO').operacoes,undefined);
+ assert.equal(C.consultarOperacao('Criar tarefa para Alfa').operacoes,undefined);
+ assert.equal(C.consultarOperacao('Criar tarefa para oportunidade atual','#/hoje').operacoes,undefined);
+ const x=C.consultarOperacao('Criar tarefa para oportunidade atual','#/op/'+a.id);
+ assert.equal(x.operacoes.length,1);
+ S.criarTarefa({titulo:'Atividade existente',oportunidadeId:a.id,tenantId:'A'});
+ let called=0;
+ assert.throws(()=>C.abrirOperacao(x.operacoes[0],{tarefa:()=>called++}),/mudou/);assert.equal(called,0);
+ const y=C.consultarOperacao('Criar tarefa para oportunidade atual','#/op/'+b.id);
+ setRole('usuario');assert.throws(()=>C.abrirOperacao(y.operacoes[0],{tarefa:()=>called++}),/mudou/);
+ W.IADNuvem.conectado=()=>false;
+ assert.equal(C.consultarOperacao('Criar tarefa para oportunidade atual','#/op/'+b.id).operacoes,undefined);
+ assert.equal(called,0);
+ assert.equal(C.consultarOperacao('Criar tarefa para Alfa; transferir oportunidade Alfa'),null);
+ assert.equal(C.consultarOperacao('Não criar tarefa para Alfa'),null);
+});
+test('Fundação: integração do formulário original valida autorização antes de gravar e não usa SQL livre',()=>{
+ const app=fs.readFileSync('src/app.js','utf8'),multi=fs.readFileSync('src/multipipeline-view.mjs','utf8');
+ const inicio=app.indexOf("U.formulario(op ? 'Nova tarefa' : 'Criar tarefa'");
+ const guarda=app.indexOf("typeof o.validarOperacao==='function'",inicio);
+ const gravar=app.indexOf('Store.criarTarefa({',inicio);
+ assert.ok(inicio>=0&&guarda>inicio&&gravar>guarda);
+ const transfer=multi.slice(multi.indexOf('function transferir(opId,validarOperacao)'));
+ assert.ok(transfer.indexOf("!validarOperacao()")<transfer.indexOf('App.moverEtapaPersonalizada'));
+ assert.match(app,/C\.abrirOperacao\(ticket,\{tarefa:/);
+ assert.match(app,/C\.consultarOperacao\?\.\(texto/);
+});
+
+test('Fundação: vínculo de conta cruzado não permite preparar ação',()=>{
+ const {S,C,make}=operacionalFixture(),a=make('1','Alfa'),b=make('2','SIGILO','B');
+ S.atualizarOportunidade(a.id,{contaId:b.contaId});
+ const out=C.consultarOperacao('Criar tarefa para oportunidade atual','#/op/'+a.id);
+ assert.equal(out.operacoes,undefined);assert.doesNotMatch(JSON.stringify(out),/SIGILO/);
+});
